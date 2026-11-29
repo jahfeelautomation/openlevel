@@ -89,6 +89,26 @@ npm test
 npm run build
 ```
 
+## Let an AI agent work your CRM (MCP)
+
+`mcp/` is a small MCP server that lets an AI agent (Claude Code, Codex, or any MCP client) work OpenLevel as one operator.
+It can find and add contacts, add notes, tags, tasks and custom field values, and build pipelines and move deals through them.
+It cannot delete or archive anything and it cannot send a message: those tools do not exist in it.
+
+1. Make an operator for the agent and give it only the locations it should see.
+   The agent gets exactly the access that operator has, so a location it is not given answers 403.
+2. Put that operator's password alone in a file only you can read.
+3. Install and register it:
+
+```bash
+cd mcp && npm install
+claude mcp add openlevel   -e OPENLEVEL_URL=https://your-openlevel.example.com   -e OPENLEVEL_EMAIL=agent@example.com   -e OPENLEVEL_PASSWORD_FILE=/path/to/password   -- node /path/to/openlevel/mcp/server.mjs
+```
+
+The password is read from the file at each login and kept out of the environment, tool arguments and logs.
+Sessions last 8 hours and the server logs in again by itself when one runs out.
+Run its tests with `npm test` inside `mcp/`.
+
 ## License
 MIT
 

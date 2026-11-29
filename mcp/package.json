@@ -1,0 +1,14 @@
+{
+  "name": "openlevel-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server that lets an AI agent manage OpenLevel contacts, notes, tags, tasks and pipelines. No delete, no sending.",
+  "type": "module",
+  "bin": { "openlevel-mcp": "server.mjs" },
+  "scripts": { "start": "node server.mjs", "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "^3.25.0"
+  }
+}
