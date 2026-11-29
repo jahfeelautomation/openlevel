@@ -8,9 +8,14 @@
 //   OPENLEVEL_EMAIL          the operator's login email
 //   OPENLEVEL_PASSWORD_FILE  path to a file holding only the password
 //
-// Deliberately absent: deleting or archiving anything, and sending any message.
-// Every tool here either reads, or adds and updates CRM records an operator can
-// change back by hand.
+// Deliberately absent: tools that delete or archive records, or send a message.
+// Every tool here reads, adds or edits. Taking off a tag and clearing a custom
+// field count as edits.
+//
+// Creating an opportunity fires the opportunity_created trigger, the same as in
+// the web app, so any live workflow on that trigger will run. Workflow SMS and
+// email steps are recorded on the timeline, not delivered. Check this note
+// before connecting a carrier to the workflow runner.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
@@ -188,7 +193,7 @@ export function buildServer(client) {
 
   tool(
     'update_opportunity',
-    'Move an opportunity to another stage, mark it won, lost or abandoned, or change its name, value or contact.',
+    'Change one thing about an opportunity (deal): its stage, OR its status (won, lost, abandoned, open), OR its details (name, value, contact). Use a separate call for each; a mixed call is refused and changes nothing.',
     {
       location,
       opportunityId: z.string().min(1),
@@ -199,7 +204,16 @@ export function buildServer(client) {
       contactId: z.string().nullable().optional(),
     },
     async ({ location: loc, opportunityId, ...patch }) => {
-      if (!Object.values(patch).some((v) => v !== undefined)) throw new Error('give at least one field to change')
+      const given = (...keys) => keys.some((k) => patch[k] !== undefined)
+      const kinds = [given('stageId'), given('status'), given('name', 'valueCents', 'contactId')].filter(Boolean).length
+      if (kinds === 0) throw new Error('give at least one field to change')
+      // The API applies only one of these per request and still answers ok, so a
+      // mixed call would report changes that were never saved.
+      if (kinds > 1) {
+        throw new Error(
+          'one kind of change per call: stageId, or status, or details (name, valueCents, contactId). Nothing was changed. Send each as its own call.',
+        )
+      }
       return client.request('PATCH', L(loc, `/opportunities/${encodeURIComponent(opportunityId)}`), patch)
     },
   )

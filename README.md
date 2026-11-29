@@ -1,34 +1,46 @@
 # OpenLevel
 
-**The Open-Source, AI-First Alternative to GoHighLevel**
+**The open source CRM your AI agent can work.**
 
-OpenLevel is a lightweight, modern web app and CRM designed specifically to be driven by AI agents. Instead of fighting with legacy interfaces and massive SaaS subscriptions, OpenLevel gives you the core CRM engine (contacts, pipelines, locations, custom fields) on a modern stack that is actually a joy to use and infinitely customizable.
+OpenLevel is for people who run follow-up for one or more service businesses and want an AI agent to do the CRM data entry.
+Tell your agent what happened. It adds the contact, writes the note, sets the follow-up task and moves the deal. You open OpenLevel and check the work.
+
+You host it, you can change any part of it, and it is an open source alternative to GoHighLevel.
+
+[Try it with an agent](#try-it-with-an-agent) on made-up data, on your own computer.
+
+## Demo
+
+[![Claude uses the OpenLevel MCP server to add a contact, a note and a task, and to move a deal. Each change then shows in the app.](docs/assets/openlevel-demo.gif)](docs/assets/openlevel-demo.mp4)
+
+A real Claude run on made-up demo data, sped up with details shortened. Click it for the full-quality video (42 seconds, no sound).
 
 ## Screenshots
 
-### Dashboard
-![Dashboard](docs/assets/01_dashboard.jpg)
+These show the app a person uses, with the same demo data.
 
-### Contacts & CRM
-![Contacts](docs/assets/02_contacts.jpg)
+### Conversations
+![Conversations inbox](docs/assets/conversations.jpg)
 
-### Calendars (Month View)
-![Calendars](docs/assets/03_calendars.jpg)
+### Deals
+![Deals board with the 482 Oakland Ave deal in Contacted](docs/assets/deals.jpg)
+
+### Calendar
+![Calendar agenda](docs/assets/calendar.jpg)
 
 ### Automations
-![Automations](docs/assets/04_automations.jpg)
+![An automation in the workflow builder](docs/assets/automations.jpg)
 
-## Why OpenLevel?
-If you've ever wanted to build your own "Done-For-You" Ops agency without paying massive white-labeling fees to proprietary software companies, OpenLevel is your starting point. It provides the core plumbing you need to run high-ticket bespoke automation services for your clients.
+## What is in it
 
-We use a "One API, Two Clients" pattern:
-- `server/` - The backend API (Hono, SQLite/Postgres, Drizzle ORM).
-- `src/` - The web application SPA (Vite, React, Tailwind).
-- `openconnector/` - The mobile application (Expo, React Native, NativeWind).
+One API with two clients:
+- `server/` is the API (Hono and Postgres).
+- `src/` is the web app (Vite, React and Tailwind).
+- `openconnector/` is the mobile app (Expo, React Native and NativeWind).
 
-* **Multi-Tenant:** Built for agencies. Manage multiple locations/clients easily.
-* **Modern Stack:** Built on React, Tailwind, and Hono.
-* **AI-First:** Native routing for AI Agents (Anthropic, OpenAI) to take actions on behalf of your clients.
+An MCP server in `mcp/` lets an AI agent use the same API, with its own login.
+
+Each business is its own location. Every signed-in location route (`/api/loc/...`) checks that the operator has access to that location.
 
 ## Getting Started
 
@@ -40,7 +52,7 @@ You need [Node.js](https://nodejs.org/) 22 or newer. No database, Docker or API 
     cd openlevel
     npm ci
     ```
-2. Start the API in one terminal. It runs an in-memory Postgres (PGlite), loads demo data, and stubs the AI and messaging calls so everything works offline:
+2. Start the API in one terminal. It runs an in-memory Postgres (PGlite), loads demo data, and uses stand-ins for the AI and Chatwoot ([how the demo works](docs/openlevel-local-run.md)):
     ```bash
     npm run dev:local
     ```
@@ -52,9 +64,61 @@ You need [Node.js](https://nodejs.org/) 22 or newer. No database, Docker or API 
 
 Demo data resets every time the API restarts.
 
+## Try it with an agent
+
+This uses the made-up demo data on your own computer. Keep both terminals from Getting Started running.
+
+1. In a third terminal, from the `openlevel` folder, install the MCP server and save the published demo password to a file outside the repo:
+    ```bash
+    npm install --prefix mcp
+    node -e "require('fs').writeFileSync(require('path').join(require('os').homedir(),'openlevel-demo-password.txt'),'openlevel')"
+    ```
+2. Connect it to your agent. For Claude Code, replace both full paths:
+    ```bash
+    claude mcp add openlevel-demo -e OPENLEVEL_URL=http://localhost:8790 -e OPENLEVEL_EMAIL=admin@acmecorp.com -e OPENLEVEL_PASSWORD_FILE=/full/path/to/openlevel-demo-password.txt -- node /full/path/to/openlevel/mcp/server.mjs
+    ```
+    Any other MCP client needs the same command (`node` and the path to `server.mjs`) and the same three settings.
+3. Start a new agent session in that folder and paste this:
+
+    > Use the openlevel-demo tools. Riley Carter (riley@example.com, 404-555-0119) called. Riley co-owns 482 Oakland Ave with Sam Smith and wants an offer this week. Add Riley as a contact. Add a note with what Riley said. Add a task to call Riley back tomorrow. Move the 482 Oakland Ave deal to Contacted and keep Sam as its contact. Then list what you changed.
+
+**It worked if**, in the web app:
+- Contacts has one Riley Carter, with the email, phone number, the note and a call back task due tomorrow.
+- 482 Oakland Ave is in Contacted, still open, with the same value and Sam Smith still linked.
+- Nothing else changed, and the agent's list matches what you see.
+
+**It did not work if** there are two Riley Carters, another deal moved, or the agent says it did something you cannot find in the app.
+When that happens, trust the app and not the agent's summary. Restart the API to reset the demo data.
+
+## What the agent can and cannot do
+
+| | |
+|---|---|
+| **Can read** | Locations its operator can access, and their contacts, notes, tasks, pipelines and deals |
+| **Can add or edit** | Contacts (add only), notes (add only), tasks, tags, custom field values, pipelines (add only) and deals |
+| **Has no tool for** | Deleting or archiving records, or sending messages |
+
+- Taking off a tag and clearing a custom field count as edits, so the agent can do both.
+- A deal update changes one kind of thing at a time: the stage, the status, or the details. The MCP server refuses a mixed update before anything changes.
+- Creating a deal can start an automation you have turned on for new deals. SMS and email steps in automations are currently written to the contact's timeline, not delivered.
+- These limits are for the MCP server. OpenLevel itself can send messages, for example when you reply in Conversations or send a campaign with a sender connected.
+
+The tests in `mcp/server.test.mjs` call every tool and check that none of them calls a delete, archive or send route. The one exception is the route that takes a tag off a contact.
+
+## Where your data goes
+
+- **Your records** are in the Postgres database you connect. With `npm run dev:local` they are in memory and are gone when the API stops.
+- **How long they are kept** is up to you. OpenLevel has no scheduled cleanup of CRM records, and archiving a contact does not erase it.
+- **Who can reach them:** operators you give access to, and anyone with access to your server or database. Location access is checked in the API. There are no Postgres row-level security rules, so keep database access private.
+- **Without an operator login:** pages you share, such as forms, booking pages, proposals, courses and communities, use public routes that need no operator login. Treat what you put on them as something anyone with the link could see. Connected services use webhooks. The optional `/federation` routes are off unless you set `FEDERATION_SERVICE_TOKEN`. Whoever holds that token picks the location, so treat it like a master key.
+- **Your own agent** runs wherever you run it. What its tools return goes to the AI provider that agent uses, under your account with them.
+- **OpenLevel's built-in AI** (reply drafts and the assistant) is separate from your own agent. It sends what it needs to Anthropic, with a key you set for each business. Automatic replies are saved as drafts for your approval by default. If you change a location to autonomous replies, its AI can change records and try to send replies without approval.
+- **`npm run dev:local`** uses a canned AI reply and a fake Chatwoot sender. Your own agent in the test above is still real, so use only the demo data.
+- **Anything else you connect**, such as Chatwoot, an email or SMS sender, social accounts or payments, gets the data it needs to do its job.
+
 ### Running against a real Postgres
 
-Copy `.env.example` to `.env` and fill it in (`DATABASE_URL`, `SESSION_SECRET`, and the optional Chatwoot and Anthropic keys). Then:
+Copy `.env.example` to `.env` and fill it in (`DATABASE_URL`, `SESSION_SECRET`, `CHATWOOT_WEBHOOK_SECRET`, and an optional Anthropic key for each business). Then:
 
 ```bash
 npm run migrate      # create the schema
@@ -85,20 +149,17 @@ npm test
 npm run build
 ```
 
-## Let an AI agent work your CRM (MCP)
+## Connect an agent to your own OpenLevel
 
-`mcp/` is a small MCP server that lets an AI agent (Claude Code, Codex, or any MCP client) work OpenLevel as one operator.
-It can find and add contacts, add notes, tags, tasks and custom field values, and build pipelines and move deals through them.
-It cannot delete or archive anything and it cannot send a message: those tools do not exist in it.
+Do this after the local test above works.
 
 1. Make an operator for the agent and give it only the locations it should see.
    The agent gets exactly the access that operator has, so a location it is not given answers 403.
 2. Put that operator's password alone in a file only you can read.
-3. Install and register it:
+3. Register the server with your own address, login and full paths:
 
 ```bash
-cd mcp && npm install
-claude mcp add openlevel   -e OPENLEVEL_URL=https://your-openlevel.example.com   -e OPENLEVEL_EMAIL=agent@example.com   -e OPENLEVEL_PASSWORD_FILE=/path/to/password   -- node /path/to/openlevel/mcp/server.mjs
+claude mcp add openlevel -e OPENLEVEL_URL=https://your-openlevel.example.com -e OPENLEVEL_EMAIL=agent@example.com -e OPENLEVEL_PASSWORD_FILE=/full/path/to/password -- node /full/path/to/openlevel/mcp/server.mjs
 ```
 
 The password is read from the file at each login and kept out of the environment, tool arguments and logs.

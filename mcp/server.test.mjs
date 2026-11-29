@@ -64,6 +64,33 @@ test('no tool can delete or send', async () => {
   for (const n of names) assert.doesNotMatch(n, /delete|archive|send|message|sms|email_out/)
 })
 
+test('calling every tool never reaches a delete, archive or send route', async () => {
+  const samples = {
+    location: 'l', contactId: 'c1', taskId: 't1', opportunityId: 'o1', pipelineId: 'p1', stageId: 's1',
+    name: 'N', body: 'B', tag: 'vip', key: 'k', value: 'v', title: 'T', stages: ['A', 'B'],
+  }
+  const api = fakeApi({
+    'POST /api/loc/l/pipelines': () => ({ pipeline: { id: 'p1', stages: [{ id: 's0' }] } }),
+    'PATCH /api/loc/l/pipelines/stages/s0': () => ({ ok: true }),
+    'POST /api/loc/l/pipelines/p1/stages': () => ({ ok: true }),
+  })
+  const mcp = await connect(api)
+  const { tools } = await mcp.listTools()
+  for (const t of tools) {
+    const args = Object.fromEntries((t.inputSchema.required ?? []).map((k) => [k, samples[k]]))
+    if (t.name === 'create_contact') args.name = 'N'
+    if (t.name === 'update_task') args.completed = true
+    if (t.name === 'update_opportunity') args.stageId = 's1'
+    const before = api.calls.length
+    await mcp.callTool({ name: t.name, arguments: args })
+    assert.ok(api.calls.length > before, `${t.name} made no request, so this test did not cover it`)
+  }
+  const sent = api.calls.map((c) => `${c.method} ${c.path}`)
+  for (const s of sent) assert.doesNotMatch(s, /archive|conversations|messages|send|bulk|workflows/)
+  // The one DELETE takes a tag off a contact; the contact itself stays.
+  assert.deepEqual(sent.filter((s) => s.startsWith('DELETE')), ['DELETE /api/loc/l/contacts/c1/tags/vip'])
+})
+
 test('logs in once, reuses the token, and logs in again after a 401', async () => {
   const api = fakeApi({ 'GET /api/locations': () => ({ locations: [{ id: 'loc_a' }] }) })
   const mcp = await connect(api)
@@ -142,6 +169,26 @@ test('an empty update is refused before any call', async () => {
   const r = await mcp.callTool({ name: 'update_opportunity', arguments: { location: 'l', opportunityId: 'o1' } })
   assert.equal(r.isError, true)
   assert.equal(api.calls.length, 0)
+})
+
+test('a mixed deal update is refused before any call, so no half-change is reported as done', async () => {
+  const api = fakeApi({ 'PATCH /api/loc/l/opportunities/o1': () => ({ ok: true }) })
+  const mcp = await connect(api)
+  const update = (patch) => mcp.callTool({ name: 'update_opportunity', arguments: { location: 'l', opportunityId: 'o1', ...patch } })
+  for (const patch of [
+    { stageId: 's2', status: 'won' },
+    { stageId: 's2', valueCents: 100 },
+    { status: 'won', name: 'New name' },
+    { stageId: 's2', contactId: null },
+  ]) {
+    const r = await update(patch)
+    assert.equal(r.isError, true)
+    assert.match(r.content[0].text, /one kind of change per call/)
+  }
+  assert.equal(api.calls.length, 0)
+  // Details belong together, so they still go in one call.
+  assert.ok(!(await update({ name: 'New name', valueCents: 100, contactId: null })).isError)
+  assert.deepEqual(api.calls.at(-1).body, { name: 'New name', valueCents: 100, contactId: null })
 })
 
 test('create_pipeline renames the starter stage and adds the rest in order', async () => {

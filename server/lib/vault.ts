@@ -2,7 +2,7 @@
  * Resolve a secret by name.
  *
  * Slice 1: reads from process.env, mapping a vault item name like
- * "Alex:chatwoot:api_token" to the env key Alex_CHATWOOT_API_TOKEN.
+ * "Alex:chatwoot:api_token" to the env key ALEX_CHATWOOT_API_TOKEN.
  *
  * Later (D-36): this swaps for the Vaultwarden machine API. The agent never
  * sees a raw secret — this layer fetches the value and hands it only to the

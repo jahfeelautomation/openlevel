@@ -36,7 +36,7 @@ const devClaude: ClaudeClient = {
     const ask = typeof lastUser?.content === 'string' ? lastUser.content.trim() : ''
     const text =
       `Thanks for reaching out${ask ? ` about "${ask.slice(0, 50)}${ask.length > 50 ? '…' : ''}"` : ''}! ` +
-      `I'd love to help. What's the best number and time to reach you? — Alex`
+      `I'd love to help. What's the best number and time to reach you? Alex`
     return { stopReason: 'end_turn', content: [{ type: 'text', text }] }
   },
 }
@@ -78,8 +78,8 @@ async function main() {
   const db = new PgliteDatabase(pg)
 
   // Dev secrets so the env-backed resolveSecret() finds them by name.
-  process.env.Alex_ANTHROPIC_API_KEY ||= 'dev-stub-anthropic-key'
-  process.env.Alex_CHATWOOT_API_TOKEN ||= 'dev-stub-chatwoot-token'
+  process.env.ALEX_ANTHROPIC_API_KEY ||= 'dev-stub-anthropic-key'
+  process.env.ALEX_CHATWOOT_API_TOKEN ||= 'dev-stub-chatwoot-token'
 
   await seedDatabase(db)
   await prerunWelcomeWorkflow(db)

@@ -72,7 +72,7 @@ export async function seedDatabase(db: Database): Promise<void> {
      VALUES ($1,$2,$3,$4,$5,$6)`,
     [
       locId,
-      'Alex — Cash Offers',
+      'Alex Cash Offers',
       'Alex',
       'Alex',
       JSON.stringify({ color: '#4f46e5' }),
@@ -154,7 +154,7 @@ export async function seedDatabase(db: Database): Promise<void> {
       phone: '+14045550173',
       cwConv: '102',
       inbound: ['Is the cash offer still good?'],
-      outbound: 'Yes! It is. Sending the paperwork over now — give it a quick look when you can.',
+      outbound: 'Yes! It is. Sending the paperwork over now. Give it a quick look when you can.',
     },
     {
       name: 'Sam Smith',
@@ -237,7 +237,7 @@ export async function seedDatabase(db: Database): Promise<void> {
     })
     const pinned = await contactNotes.create({
       contactId: marcusId,
-      body: 'Prefers a text over a call — works second shift, so reach out before 2pm.',
+      body: 'Prefers a text over a call. Works second shift, so reach out before 2pm.',
       author: 'AL',
     })
     await contactNotes.update(marcusId, pinned.id, { pinned: true })
@@ -261,7 +261,7 @@ export async function seedDatabase(db: Database): Promise<void> {
     await contactTasks.create({
       contactId: marcusId,
       title: 'Send the revised cash offer for 482 Oakland Ave',
-      body: 'Bumped the number after the roof note. Text it, do not call before 2pm.',
+      body: 'Bumped the number after the roof note. Text it before 2pm, do not call.',
       dueAt: dueAt(-1, 15), // overdue, yesterday
     })
     await contactTasks.create({
@@ -325,10 +325,10 @@ export async function seedDatabase(db: Database): Promise<void> {
   }[] = [
     { name: '482 Oakland Ave', contact: 'Sam Smith', stageId: 'st_new', valueCents: 185_000_00, status: 'open' },
     { name: 'Duplex on 5th', contact: 'Jordan Doe', stageId: 'st_contacted', valueCents: 240_000_00, status: 'open' },
-    { name: 'Tanya — single family', contact: 'Taylor Reed', stageId: 'st_offer', valueCents: 162_000_00, status: 'open' },
+    { name: 'Reed single family', contact: 'Taylor Reed', stageId: 'st_offer', valueCents: 162_000_00, status: 'open' },
     { name: 'Maple St rental', contact: null, stageId: 'st_contract', valueCents: 119_500_00, status: 'open' },
     // One closed-won deal so the final stage and the "Won value" KPI aren't empty.
-    { name: 'Cedar Ct — closed', contact: 'Jordan Doe', stageId: 'st_won', valueCents: 142_000_00, status: 'won' },
+    { name: 'Cedar Ct', contact: 'Jordan Doe', stageId: 'st_won', valueCents: 142_000_00, status: 'won' },
   ]
   for (const o of seedOpps) {
     const opp = await opportunities.create({
@@ -426,7 +426,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   }[] = [
     {
       calendarId: inspections.id,
-      title: 'Inspection — 482 Oakland Ave',
+      title: 'Inspection: 482 Oakland Ave',
       start: new Date(now.getTime() + 2 * 60 * 60_000), // ~2h from now, today
       durationMin: 60,
       contact: 'Sam Smith',
@@ -443,12 +443,12 @@ export async function seedDatabase(db: Database): Promise<void> {
     },
     {
       calendarId: inspections.id,
-      title: 'Walkthrough — single family',
+      title: 'Walkthrough: single family',
       start: at(1, 14),
       durationMin: 60,
       contact: 'Taylor Reed',
       status: 'scheduled',
-      locationText: 'Tanya — single family',
+      locationText: 'Reed single family',
     },
     {
       calendarId: consults.id,
@@ -460,7 +460,7 @@ export async function seedDatabase(db: Database): Promise<void> {
     },
     {
       calendarId: inspections.id,
-      title: 'Inspection — Maple St rental',
+      title: 'Inspection: Maple St rental',
       start: at(6, 9),
       durationMin: 60,
       contact: null,
@@ -632,7 +632,7 @@ export async function seedDatabase(db: Database): Promise<void> {
     { type: 'wait', config: { minutes: 5 } },
     {
       type: 'send_sms',
-      config: { body: "You're booked! See you then — reply here if anything changes." },
+      config: { body: "You're booked! See you then. Reply here if anything changes." },
     },
   ])
 
@@ -1142,7 +1142,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   // 1) Signed — Tanya accepted the management retainer. send → sign, both logged.
   const propTanyaContent = {
     intro:
-      "Thanks for the great call, Tanya. Here's exactly what we'll run for you and what it costs — no surprises.",
+      "Thanks for the great call, Taylor. Here's exactly what we'll run for you and what it costs. No surprises.",
     line_items: [
       { description: 'Onboarding & setup (one-time)', quantity: 1, unit_amount: 150000 },
       { description: 'Monthly management', quantity: 1, unit_amount: 125000 },
@@ -1178,7 +1178,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   //    public signable page has a fixed demo URL for screenshots.
   const propMarcusContent = {
     intro:
-      "Here's the growth plan we discussed for 482 Oakland Ave and your other listings, Marcus. Review and sign below to get started.",
+      "Here's the growth plan we discussed for 482 Oakland Ave and your other listings, Sam. Review and sign below to get started.",
     line_items: [
       { description: 'Strategy & setup (one-time)', quantity: 1, unit_amount: 350000 },
       { description: 'Monthly management', quantity: 1, unit_amount: 125000 },
@@ -1626,7 +1626,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   await communityComments.create({
     postId: tanyaWin.id,
     memberId: coachAlex.id,
-    body: 'So happy for you, Tanya. You made the whole thing easy on your end too.',
+    body: 'So happy for you, Taylor. You made the whole thing easy on your end too.',
   })
   if (memberByContact['Sam Smith']) {
     await communityComments.create({
@@ -1897,14 +1897,14 @@ export async function seedDatabase(db: Database): Promise<void> {
       durationSeconds: 143,
       recordingUrl: 'https://storage.vapi.example/recordings/call_vapi_demo_tanya.wav',
       transcript:
-        'AI: Hi Tanya, this is the assistant for Alex — Cash Offers, following up on your request about the house on 7th Street. Is now still a good time?\n' +
-        'Tanya: Sure, I have a few minutes.\n' +
+        'AI: Hi Taylor, this is the assistant for Alex Cash Offers, following up on your request about the house on 7th Street. Is now still a good time?\n' +
+        'Taylor: Sure, I have a few minutes.\n' +
         'AI: Great. Alex reviewed the photos you sent and would like to walk the property before confirming an offer. Would Thursday afternoon or Friday morning work better?\n' +
-        'Tanya: Friday morning works.\n' +
+        'Taylor: Friday morning works.\n' +
         'AI: Perfect — I have you down for Friday at 10am. Alex confirms every offer personally after the walkthrough, so there is nothing to sign before then.\n' +
-        'Tanya: Sounds good, thank you.',
+        'Taylor: Sounds good, thank you.',
       summary:
-        'Tanya confirmed a Friday 10am walkthrough for the 7th Street property. No offer amount was quoted; Alex confirms personally after the visit.',
+        'Taylor confirmed a Friday 10am walkthrough for the 7th Street property. No offer amount was quoted; Alex confirms personally after the visit.',
       provider: 'vapi',
       externalId: 'call_vapi_demo_tanya',
       hoursAgo: 26,
