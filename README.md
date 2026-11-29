@@ -11,9 +11,9 @@ You host it, you can change any part of it, and it is an open source alternative
 
 ## Demo
 
-[![Claude uses the OpenLevel MCP server to add a contact, a note and a task, and to move a deal. Each change then shows in the app.](docs/assets/openlevel-demo.gif)](docs/assets/openlevel-demo.mp4)
+[![Claude uses the OpenLevel MCP server to add a contact, a note and a task, and to move a deal. Each change then shows in the app.](docs/assets/openlevel-demo.gif)](https://github.com/jahfeelautomation/openlevel/raw/master/docs/assets/openlevel-demo.mp4)
 
-A real Claude run on made-up demo data, sped up with details shortened. Click it for the full-quality video (42 seconds, no sound).
+A real Claude run on made-up demo data, sped up with details shortened. Click it to download the full-quality video (42 seconds, no sound, 2.5 MB).
 
 ## Screenshots
 
