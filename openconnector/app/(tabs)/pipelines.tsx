@@ -62,7 +62,7 @@ export default function PipelinesScreen() {
 
         {item.contact && (
           <View className="flex-row items-center mt-1">
-            <SymbolView name="person.fill" size={14} tintColor="#9ca3af" style={{ marginRight: 6 }} />
+            <SymbolView name={{ ios: 'person.fill', android: 'person', web: 'person' }} size={14} tintColor="#9ca3af" style={{ marginRight: 6 }} />
             <Text className="text-zinc-400 text-sm">
               {item.contact.name || item.contact.phones?.[0] || 'Unknown Contact'}
             </Text>
@@ -87,7 +87,7 @@ export default function PipelinesScreen() {
         </View>
       ) : pipelines.length === 0 ? (
         <View className="flex-1 items-center justify-center">
-          <SymbolView name="chart.bar.fill" size={48} tintColor="#52525b" />
+          <SymbolView name={{ ios: 'chart.bar.fill', android: 'bar_chart', web: 'bar_chart' }} size={48} tintColor="#52525b" />
           <Text className="text-zinc-500 mt-4 text-base">No pipelines found</Text>
         </View>
       ) : (

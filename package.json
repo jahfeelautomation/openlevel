@@ -8,12 +8,11 @@
   },
   "scripts": {
     "dev": "vite",
-    "dev:server": "tsx watch server/index.ts",
+    "dev:server": "tsx watch --env-file-if-exists=.env server/index.ts",
     "dev:local": "tsx watch server/dev-server.ts",
     "build": "vite build",
-    "migrate": "tsx db/migrate.ts",
-    "seed": "tsx db/seed.ts",
-    "shoot": "node scripts/shoot.mjs",
+    "migrate": "tsx --env-file-if-exists=.env db/migrate.ts",
+    "seed": "tsx --env-file-if-exists=.env db/seed.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

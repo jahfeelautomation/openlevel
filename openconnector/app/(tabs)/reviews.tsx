@@ -41,7 +41,7 @@ export default function ReviewsScreen() {
       <View className="bg-zinc-900 rounded-xl p-4 mb-3 mx-4 border border-zinc-800">
         <View className="flex-row justify-between mb-2">
           <View className="flex-row items-center">
-            <SymbolView name="star.fill" size={16} tintColor="#eab308" />
+            <SymbolView name={{ ios: 'star.fill', android: 'star', web: 'star' }} size={16} tintColor="#eab308" />
             <Text className="text-white font-bold text-lg ml-1">{item.rating}</Text>
           </View>
           <Text className="text-zinc-500 text-sm">
@@ -67,7 +67,7 @@ export default function ReviewsScreen() {
         <Text className="text-2xl font-bold text-white">Reviews</Text>
         {stats && (
           <View className="flex-row items-center">
-            <SymbolView name="star.fill" size={16} tintColor="#eab308" style={{ marginRight: 4 }} />
+            <SymbolView name={{ ios: 'star.fill', android: 'star', web: 'star' }} size={16} tintColor="#eab308" style={{ marginRight: 4 }} />
             <Text className="text-white font-bold text-lg">{stats.average.toFixed(1)}</Text>
             <Text className="text-zinc-500 ml-1">({stats.total})</Text>
           </View>
@@ -80,7 +80,7 @@ export default function ReviewsScreen() {
         </View>
       ) : reviews.length === 0 ? (
         <View className="flex-1 items-center justify-center">
-          <SymbolView name="star.bubble.fill" size={48} tintColor="#52525b" />
+          <SymbolView name={{ ios: 'star.bubble.fill', android: 'reviews', web: 'reviews' }} size={48} tintColor="#52525b" />
           <Text className="text-zinc-500 mt-4 text-base">No reviews yet</Text>
         </View>
       ) : (

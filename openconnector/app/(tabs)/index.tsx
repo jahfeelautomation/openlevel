@@ -76,7 +76,7 @@ export default function ConversationsScreen() {
         </View>
       ) : conversations.length === 0 ? (
         <View className="flex-1 items-center justify-center">
-          <SymbolView name="tray" size={48} tintColor="#52525b" />
+          <SymbolView name={{ ios: 'tray', android: 'inbox', web: 'inbox' }} size={48} tintColor="#52525b" />
           <Text className="text-zinc-500 mt-4 text-base">No conversations found</Text>
         </View>
       ) : (

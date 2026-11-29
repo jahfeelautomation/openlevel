@@ -50,7 +50,7 @@ export default function CalendarScreen() {
         </View>
         
         <View className="flex-row items-center mb-1">
-          <SymbolView name="clock.fill" size={16} tintColor="#9ca3af" style={{ marginRight: 8 }} />
+          <SymbolView name={{ ios: 'clock.fill', android: 'schedule', web: 'schedule' }} size={16} tintColor="#9ca3af" style={{ marginRight: 8 }} />
           <Text className="text-zinc-300">
             {startsAt.toLocaleDateString()} • {startsAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </Text>
@@ -58,7 +58,7 @@ export default function CalendarScreen() {
 
         {item.contact && (
           <View className="flex-row items-center mt-1">
-            <SymbolView name="person.fill" size={16} tintColor="#9ca3af" style={{ marginRight: 8 }} />
+            <SymbolView name={{ ios: 'person.fill', android: 'person', web: 'person' }} size={16} tintColor="#9ca3af" style={{ marginRight: 8 }} />
             <Text className="text-zinc-400">
               {item.contact.name || item.contact.phones?.[0] || 'Unknown Contact'}
             </Text>
@@ -80,7 +80,7 @@ export default function CalendarScreen() {
         </View>
       ) : appointments.length === 0 ? (
         <View className="flex-1 items-center justify-center">
-          <SymbolView name="calendar" size={48} tintColor="#52525b" />
+          <SymbolView name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} size={48} tintColor="#52525b" />
           <Text className="text-zinc-500 mt-4 text-base">No appointments</Text>
         </View>
       ) : (

@@ -34,18 +34,64 @@ We use a "One API, Two Clients" pattern:
 * **Modern Stack:** Built on React, Tailwind, and Hono.
 * **AI-First:** Native routing for AI Agents (Anthropic, OpenAI) to take actions on behalf of your clients.
 
-### Running the Mobile App (OpenConnector)
-
-1.  Navigate to the app directory:
-    ```bash
-    cd openconnector
-    ```
-
 ## Getting Started
 
-1. Clone the repository
-2. Run `npm install`
-3. Run `npm run dev` to start the local development server.
+You need [Node.js](https://nodejs.org/) 22 or newer. No database, Docker or API key is needed to try it locally.
+
+1. Clone the repository and install:
+    ```bash
+    git clone https://github.com/jahfeelautomation/openlevel.git
+    cd openlevel
+    npm ci
+    ```
+2. Start the API in one terminal. It runs an in-memory Postgres (PGlite), loads demo data, and stubs the AI and messaging calls so everything works offline:
+    ```bash
+    npm run dev:local
+    ```
+3. Start the web app in a second terminal:
+    ```bash
+    npm run dev
+    ```
+4. Open http://localhost:5273 and sign in with `admin@acmecorp.com` / `openlevel`.
+
+Demo data resets every time the API restarts.
+
+### Running against a real Postgres
+
+Copy `.env.example` to `.env` and fill it in (`DATABASE_URL`, `SESSION_SECRET`, and the optional Chatwoot and Anthropic keys). Then:
+
+```bash
+npm run migrate      # create the schema
+npm run seed         # optional: load the demo tenant
+npm run dev:server   # API on :8790 with the real integrations
+npm run dev          # web app on :5273
+```
+
+Change the demo password before putting anything online.
+
+### Running the Mobile App (OpenConnector)
+
+The mobile app talks to the same API, so start `npm run dev:local` first.
+
+```bash
+cd openconnector
+npm ci
+npm start            # then press a for Android, i for iOS, or w for web
+```
+
+On the Android emulator the app reaches your computer's API at `10.0.2.2:8790` automatically.
+
+### Checks
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
 
 ## License
 MIT
+
+---
+
+Built by Bryan Alva. Need an AI agent for your business? [jahfeel.ai](https://jahfeel.ai)

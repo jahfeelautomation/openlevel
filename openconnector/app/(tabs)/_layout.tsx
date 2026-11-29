@@ -73,7 +73,7 @@ export default function TabLayout() {
           title: 'Pipelines',
           tabBarIcon: ({ color }) => (
             <SymbolView
-              name={{ ios: 'chart.bar.fill', android: 'bar-chart', web: 'bar-chart' }}
+              name={{ ios: 'chart.bar.fill', android: 'bar_chart', web: 'bar_chart' }}
               tintColor={color}
               size={24}
             />

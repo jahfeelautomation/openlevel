@@ -70,7 +70,7 @@ export default function ConversationDetail() {
     <SafeAreaView className="flex-1 bg-zinc-950" edges={['top', 'bottom']}>
       <View className="px-4 py-3 flex-row items-center border-b border-zinc-800">
         <TouchableOpacity onPress={() => router.back()} className="mr-3">
-          <SymbolView name={{ ios: 'chevron.left', android: 'chevron-left', web: 'chevron-left' }} size={24} tintColor="#3b82f6" />
+          <SymbolView name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={24} tintColor="#3b82f6" />
         </TouchableOpacity>
         <Text className="text-xl font-bold text-white flex-1">{contactName}</Text>
       </View>
@@ -111,7 +111,7 @@ export default function ConversationDetail() {
               {isSending ? (
                 <ActivityIndicator color="white" />
               ) : (
-                <SymbolView name="paperplane.fill" size={20} tintColor={replyBody.trim() ? "white" : "#52525b"} />
+                <SymbolView name={{ ios: 'paperplane.fill', android: 'send', web: 'send' }} size={20} tintColor={replyBody.trim() ? "white" : "#52525b"} />
               )}
             </TouchableOpacity>
           </View>

@@ -54,7 +54,7 @@ export default function ContactsScreen() {
             <Text className="text-zinc-400 text-sm">{item.emails[0]}</Text>
           ) : null}
         </View>
-        <SymbolView name="chevron.right" size={20} tintColor="#52525b" />
+        <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={20} tintColor="#52525b" />
       </TouchableOpacity>
     )
   }
@@ -71,7 +71,7 @@ export default function ContactsScreen() {
         </View>
       ) : contacts.length === 0 ? (
         <View className="flex-1 items-center justify-center">
-          <SymbolView name="person.2.fill" size={48} tintColor="#52525b" />
+          <SymbolView name={{ ios: 'person.2.fill', android: 'group', web: 'group' }} size={48} tintColor="#52525b" />
           <Text className="text-zinc-500 mt-4 text-base">No contacts found</Text>
         </View>
       ) : (

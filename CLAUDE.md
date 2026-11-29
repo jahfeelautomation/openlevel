@@ -1,8 +1,7 @@
 # CLAUDE.md — Open Level
 
 ## Source of Truth
-Project notes live in shared memory (`C:\Users\bryan\.openclaw\workspace\ai-context\memory\`). Open the `project_openlevel_*` entries from `MEMORY-INDEX.md`, starting with `project_openlevel_scope_locked.md`.
-OpenLevel stays separate from the client portal: see D-46 in `ai-context\rules\DECISIONS_ACTIVE.md`.
+This repo is the source of truth: the code, `README.md`, and `openconnector/CLAUDE.md` for the mobile app.
 
 ## Architecture & Routing
 This project consists of two main clients that connect to a single backend API (mimicking GoHighLevel).
@@ -10,9 +9,9 @@ This project consists of two main clients that connect to a single backend API (
 | Component | Path | Description |
 |-----------|------|-------------|
 | **Web App** | `src/` | React/Vite front-end for agencies/admins (GoHighLevel equivalent). |
-| **Mobile App** | `mobile/` | Expo/React Native app for users on the go (LeadConnector equivalent). See `mobile/CLAUDE.md`. |
+| **Mobile App** | `openconnector/` | Expo/React Native app for users on the go (LeadConnector equivalent). See `openconnector/CLAUDE.md`. |
 | **Backend API** | `server/` | Node/Hono API backend and database (shared). |
 
 ## Rules
-- Standard ICM methodology applies here.
-- Any major architectural changes must be reflected in the Second Brain.
+- Run `npm run typecheck`, `npm test` and `npm run build` before committing.
+- Keep both clients working against the one API when the API changes.
