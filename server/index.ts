@@ -1,10 +1,10 @@
 import { pathToFileURL } from 'node:url'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
-import { Pool } from 'pg'
 import type { AppEnv } from './app-env'
 import { PgDatabase } from './db/database'
 import type { Database } from './db/database'
+import { createPool } from './db/pool'
 import type { ClaudeClient } from './jobs/agent-reply'
 import {
   enqueueAgentReply,
@@ -240,7 +240,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 async function bootstrap() {
   const config = loadConfig()
   if (!config.DATABASE_URL) throw new Error('DATABASE_URL is required to boot the server')
-  const pool = new Pool({ connectionString: config.DATABASE_URL })
+  const pool = createPool(config.DATABASE_URL)
   const db = new PgDatabase(pool)
 
   // Jobs: pg-boss runs the agent-reply + workflow-dispatch workers; routes and
