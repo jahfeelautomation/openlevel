@@ -8,6 +8,7 @@ import { createApp } from './index'
 import type { ClaudeClient } from './jobs/agent-reply'
 import { dispatchWorkflowEvent } from './jobs/workflow-dispatcher'
 import { runWorkflow } from './jobs/workflow-runner'
+import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import type { sendChatwootMessage } from './lib/chatwoot-client'
 
 /**
@@ -83,6 +84,7 @@ async function main() {
 
   await seedDatabase(db)
   await prerunWelcomeWorkflow(db)
+  startWorkflowSweeper({ db })
 
   const app = createApp({
     db,
@@ -92,7 +94,7 @@ async function main() {
     claude: devClaude,
     sendMessage: devSendMessage,
     // No pg-boss against pglite — run the dispatch in-process so triggers fire
-    // (and `wait` steps defer via the runner's default setTimeout) right here.
+    // right here. The sweeper above continues runs after their `wait` steps.
     dispatch: async (e) => {
       await dispatchWorkflowEvent({ db }, e)
     },

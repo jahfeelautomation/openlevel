@@ -397,6 +397,26 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
 CREATE INDEX IF NOT EXISTS runs_by_workflow
   ON workflow_runs(location_id, workflow_id, started_at DESC);
 
+-- Durable execution. Everything needed to continue a run lives on its row, so a
+-- restart loses nothing. action_snapshot is the run's own copy of its steps and
+-- next_position is the next one to do. A worker holds a run through claim_token
+-- until claim_expires_at; after that another worker may take over. event_key
+-- stops a redelivered event from starting the same workflow twice. Rows from
+-- before these columns existed keep next_position NULL and are never resumed.
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS action_snapshot jsonb;
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS next_position int;
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS resume_at timestamptz;
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS requires_live boolean NOT NULL DEFAULT true;
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS event_key text;
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS claim_token text;
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS claim_expires_at timestamptz;
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS runs_by_event
+  ON workflow_runs(location_id, workflow_id, event_key) WHERE event_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS runs_due
+  ON workflow_runs((COALESCE(resume_at, claim_expires_at)))
+  WHERE next_position IS NOT NULL AND status IN ('waiting', 'running');
+
 -- Sites & Funnels (slice 8): a funnel is an ordered set of hosted pages (steps).
 -- The opt_in step's public form captures a lead -> contact -> contact_created.
 CREATE TABLE IF NOT EXISTS funnels (
