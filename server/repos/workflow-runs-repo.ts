@@ -1,4 +1,5 @@
 import { nanoid } from 'nanoid'
+import type { Database } from '../db/database'
 import { LocationScopedRepo } from './base-repo'
 
 export type RunStatus = 'running' | 'waiting' | 'completed' | 'failed'
@@ -23,59 +24,258 @@ export interface WorkflowRun {
   finished_at: string | null
 }
 
+/** A step as it was when the run started. Its position is its index. */
+export interface RunAction {
+  type: string
+  config: Record<string, unknown>
+}
+
 export interface WorkflowRunInput {
   workflowId: string
   contactId: string | null
   triggerType: string
+  actions: RunAction[]
+  /** True when the workflow must stay live for the run to keep going. */
+  requiresLive: boolean
+  /** Identifies the event that started the run; null when there isn't one. */
+  eventKey: string | null
+  token: string
+  claimExpiresAt: Date
+}
+
+/** A run this worker took over, with what it needs to continue. */
+export interface ClaimedRun {
+  run: WorkflowRun
+  actions: RunAction[]
+  position: number
+  attempts: number
+}
+
+/** Proof that a worker still holds a run, and which step it is on. */
+export interface RunClaim {
+  runId: string
+  token: string
+  position: number
+}
+
+/** What a step changes, saved in the same statement as the step's result. */
+export type StepEffect =
+  | { kind: 'add_tag'; contactId: string; tag: string }
+  | { kind: 'log_activity'; contactId: string; payload: Record<string, unknown> }
+
+// The fields the app sees. The engine's own columns are deliberately left out.
+const RUN_COLUMNS =
+  'id, location_id, workflow_id, contact_id, trigger_type, status, steps, started_at, finished_at'
+
+// Params: $1 location, $2 run id, $3 token, $4 position.
+const HOLDS_CLAIM = `location_id = $1 AND id = $2 AND claim_token = $3
+  AND next_position = $4::int AND status = 'running'`
+
+const MAY_RUN = `(NOT workflow_runs.requires_live OR EXISTS (
+  SELECT 1 FROM workflows w
+  WHERE w.id = workflow_runs.workflow_id AND w.location_id = workflow_runs.location_id
+    AND w.status = 'live'))`
+
+const RELEASE = 'claim_token = NULL, claim_expires_at = NULL'
+
+/**
+ * Take over the run that has been due longest, in any location: a wait or retry
+ * whose time has come, or a run whose worker stopped renewing its claim. Runs of
+ * a paused workflow are left alone. This is the one query that isn't tied to a
+ * location; everything done with the run afterwards uses the run's own location.
+ */
+export async function claimDueRun(
+  db: Database,
+  opts: { now: Date; token: string; claimExpiresAt: Date },
+): Promise<ClaimedRun | undefined> {
+  const rows = await db.query<
+    WorkflowRun & { action_snapshot: RunAction[]; next_position: number; attempts: number }
+  >(
+    `UPDATE workflow_runs
+     SET status = 'running', claim_token = $2, claim_expires_at = $3::timestamptz,
+         attempts = attempts + 1, resume_at = NULL
+     WHERE id = (
+       SELECT r.id FROM workflow_runs r
+       JOIN workflows w ON w.id = r.workflow_id AND w.location_id = r.location_id
+       WHERE r.next_position IS NOT NULL
+         AND ((r.status = 'waiting' AND r.resume_at <= $1::timestamptz)
+           OR (r.status = 'running' AND r.claim_expires_at <= $1::timestamptz))
+         AND (NOT r.requires_live OR w.status = 'live')
+       ORDER BY COALESCE(r.resume_at, r.claim_expires_at)
+       LIMIT 1
+       FOR UPDATE OF r SKIP LOCKED
+     )
+     RETURNING ${RUN_COLUMNS}, action_snapshot, next_position, attempts`,
+    [opts.now.toISOString(), opts.token, opts.claimExpiresAt.toISOString()],
+  )
+  const row = rows[0]
+  if (!row) return undefined
+  const { action_snapshot: actions, next_position: position, attempts, ...run } = row
+  return { run, actions, position, attempts }
 }
 
 export class WorkflowRunsRepo extends LocationScopedRepo {
-  async create(input: WorkflowRunInput): Promise<WorkflowRun> {
-    const id = nanoid()
+  /** Start a run already claimed by the caller. Returns undefined when this event
+   *  has already started this workflow. */
+  async create(input: WorkflowRunInput): Promise<WorkflowRun | undefined> {
     const rows = await this.scopedWrite<WorkflowRun>(
-      `INSERT INTO workflow_runs (id, location_id, workflow_id, contact_id, trigger_type)
-       VALUES ($2,$1,$3,$4,$5) RETURNING *`,
-      [id, input.workflowId, input.contactId, input.triggerType],
-    )
-    return rows[0]!
-  }
-
-  /**
-   * Append a single step result to the run's log and set its status. Uses jsonb
-   * `||` so it is a read-free atomic concat — never a read-modify-write that could
-   * lose a step under the (rare) overlapping resume of a waited workflow.
-   */
-  async appendStep(
-    runId: string,
-    step: WorkflowRunStep,
-    status: RunStatus,
-  ): Promise<WorkflowRun | undefined> {
-    const rows = await this.scopedWrite<WorkflowRun>(
-      `UPDATE workflow_runs SET steps = steps || $2::jsonb, status = $3
-       WHERE location_id = $1 AND id = $4 RETURNING *`,
-      [JSON.stringify([step]), status, runId],
+      `INSERT INTO workflow_runs
+         (id, location_id, workflow_id, contact_id, trigger_type, action_snapshot,
+          requires_live, event_key, claim_token, claim_expires_at, next_position, attempts)
+       VALUES ($2,$1,$3,$4,$5,$6::jsonb,$7,$8,$9,$10::timestamptz,0,1)
+       ON CONFLICT (location_id, workflow_id, event_key) WHERE event_key IS NOT NULL DO NOTHING
+       RETURNING ${RUN_COLUMNS}`,
+      [
+        nanoid(),
+        input.workflowId,
+        input.contactId,
+        input.triggerType,
+        JSON.stringify(input.actions),
+        input.requiresLive,
+        input.eventKey,
+        input.token,
+        input.claimExpiresAt.toISOString(),
+      ],
     )
     return rows[0]
   }
 
-  async finish(runId: string, status: RunStatus): Promise<WorkflowRun | undefined> {
+  async getByEvent(workflowId: string, eventKey: string): Promise<WorkflowRun | undefined> {
+    const rows = await this.scopedSelect<WorkflowRun>(
+      `SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE workflow_id=$2 AND event_key=$3`,
+      [workflowId, eventKey],
+    )
+    return rows[0]
+  }
+
+  /**
+   * Record a step, make its change and move to the next step in ONE statement, so
+   * a crash can't leave the change made but unrecorded (and then repeat it). It
+   * also renews the claim. Returns undefined, with nothing changed, when the
+   * claim was lost or the workflow was paused.
+   */
+  async advance(
+    claim: RunClaim,
+    step: WorkflowRunStep,
+    effect: StepEffect | null,
+    claimExpiresAt: Date,
+  ): Promise<WorkflowRun | undefined> {
+    const params: unknown[] = [
+      ...this.claimParams(claim),
+      JSON.stringify([step]),
+      claimExpiresAt.toISOString(),
+    ]
+    let effectSql = ''
+    if (effect?.kind === 'add_tag') {
+      params.push(effect.tag, effect.contactId)
+      effectSql = `, effect AS (
+        UPDATE contacts
+        SET tags = CASE WHEN $7::text = ANY(tags) THEN tags ELSE array_append(tags, $7::text) END,
+            updated_at = now()
+        WHERE location_id = $1 AND id = $8 AND EXISTS (SELECT 1 FROM advanced))`
+    } else if (effect?.kind === 'log_activity') {
+      params.push(nanoid(), effect.contactId, JSON.stringify(effect.payload))
+      effectSql = `, effect AS (
+        INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, payload)
+        SELECT $7::text, $1::text, $8::text, 'automation_action', 'workflows', $9::jsonb
+        WHERE EXISTS (SELECT 1 FROM advanced))`
+    }
     const rows = await this.scopedWrite<WorkflowRun>(
-      `UPDATE workflow_runs SET status = $2, finished_at = now()
-       WHERE location_id = $1 AND id = $3 RETURNING *`,
-      [status, runId],
+      `WITH advanced AS (
+         UPDATE workflow_runs
+         SET steps = steps || $5::jsonb, next_position = next_position + 1,
+             attempts = 1, claim_expires_at = $6::timestamptz
+         WHERE ${HOLDS_CLAIM} AND ${MAY_RUN}
+         RETURNING ${RUN_COLUMNS}
+       )${effectSql}
+       SELECT ${RUN_COLUMNS} FROM advanced`,
+      params,
+    )
+    return rows[0]
+  }
+
+  /** Record a wait and let go of the run until `resumeAt`. Same checks as advance. */
+  async startWait(
+    claim: RunClaim,
+    step: WorkflowRunStep,
+    resumeAt: Date,
+  ): Promise<WorkflowRun | undefined> {
+    const rows = await this.scopedWrite<WorkflowRun>(
+      `UPDATE workflow_runs
+       SET steps = steps || $5::jsonb, next_position = next_position + 1,
+           status = 'waiting', resume_at = $6::timestamptz, attempts = 0, ${RELEASE}
+       WHERE ${HOLDS_CLAIM} AND ${MAY_RUN}
+       RETURNING ${RUN_COLUMNS}`,
+      [...this.claimParams(claim), JSON.stringify([step]), resumeAt.toISOString()],
+    )
+    return rows[0]
+  }
+
+  /** Let go of a run whose workflow was paused, without using up an attempt. It
+   *  is due right away, but can't be claimed until the workflow is live again. */
+  async hold(claim: RunClaim, now: Date): Promise<WorkflowRun | undefined> {
+    const rows = await this.scopedWrite<WorkflowRun>(
+      `UPDATE workflow_runs
+       SET status = 'waiting', resume_at = $5::timestamptz,
+           attempts = GREATEST(attempts - 1, 0), ${RELEASE}
+       WHERE ${HOLDS_CLAIM}
+       RETURNING ${RUN_COLUMNS}`,
+      [...this.claimParams(claim), now.toISOString()],
+    )
+    return rows[0]
+  }
+
+  /** Let go of a run after an error, to try the same step again at `resumeAt`. */
+  async retryAt(claim: RunClaim, resumeAt: Date): Promise<WorkflowRun | undefined> {
+    const rows = await this.scopedWrite<WorkflowRun>(
+      `UPDATE workflow_runs
+       SET status = 'waiting', resume_at = $5::timestamptz, ${RELEASE}
+       WHERE ${HOLDS_CLAIM}
+       RETURNING ${RUN_COLUMNS}`,
+      [...this.claimParams(claim), resumeAt.toISOString()],
+    )
+    return rows[0]
+  }
+
+  async complete(claim: RunClaim): Promise<WorkflowRun | undefined> {
+    const rows = await this.scopedWrite<WorkflowRun>(
+      `UPDATE workflow_runs SET status = 'completed', finished_at = now(), ${RELEASE}
+       WHERE ${HOLDS_CLAIM}
+       RETURNING ${RUN_COLUMNS}`,
+      this.claimParams(claim),
+    )
+    return rows[0]
+  }
+
+  /** End a run as failed and record the step it stopped on. */
+  async fail(claim: RunClaim, step: WorkflowRunStep): Promise<WorkflowRun | undefined> {
+    const rows = await this.scopedWrite<WorkflowRun>(
+      `UPDATE workflow_runs
+       SET steps = steps || $5::jsonb, status = 'failed', finished_at = now(), ${RELEASE}
+       WHERE ${HOLDS_CLAIM}
+       RETURNING ${RUN_COLUMNS}`,
+      [...this.claimParams(claim), JSON.stringify([step])],
     )
     return rows[0]
   }
 
   listByWorkflow(workflowId: string, limit = 20): Promise<WorkflowRun[]> {
     return this.scopedSelect<WorkflowRun>(
-      'SELECT * FROM workflow_runs WHERE workflow_id=$2 ORDER BY started_at DESC LIMIT $3',
+      `SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE workflow_id=$2 ORDER BY started_at DESC LIMIT $3`,
       [workflowId, limit],
     )
   }
 
   async get(id: string): Promise<WorkflowRun | undefined> {
-    const rows = await this.scopedSelect<WorkflowRun>('SELECT * FROM workflow_runs WHERE id=$2', [id])
+    const rows = await this.scopedSelect<WorkflowRun>(
+      `SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE id=$2`,
+      [id],
+    )
     return rows[0]
+  }
+
+  /** $2 to $4 of HOLDS_CLAIM; scopedWrite supplies $1. */
+  private claimParams(claim: RunClaim): unknown[] {
+    return [claim.runId, claim.token, claim.position]
   }
 }

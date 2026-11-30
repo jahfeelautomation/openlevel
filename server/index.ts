@@ -14,6 +14,7 @@ import {
   startBoss,
 } from './jobs/boss'
 import type { WorkflowDispatch } from './jobs/workflow-dispatcher'
+import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import { createAnthropicClient } from './lib/anthropic'
 import type { sendChatwootMessage } from './lib/chatwoot-client'
 import { loadConfig } from './lib/config'
@@ -250,6 +251,8 @@ async function bootstrap() {
   // an agent-booked appointment fires appointment_booked like the public page.
   await registerAgentReplyWorker(boss, { db, claude: createAnthropicClient(), dispatch })
   await registerWorkflowDispatchWorker(boss, { db })
+  // Waits and retries are saved in the database; this continues them when due.
+  startWorkflowSweeper({ db })
 
   const app = createApp({
     db,

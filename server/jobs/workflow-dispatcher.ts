@@ -29,27 +29,44 @@ export type WorkflowDispatch = (event: WorkflowEvent) => void | Promise<void>
  *
  * Runs are started sequentially to keep ordering deterministic and avoid a
  * thundering herd on the shared DB; each run is itself cheap (a handful of
- * scoped queries) and a `wait` step defers via the scheduler rather than
- * blocking here.
+ * scoped queries) and a `wait` step saves its resume time rather than blocking
+ * here.
+ *
+ * One workflow that can't start doesn't hold up the others: the rest are tried
+ * first, then this throws so the event is retried. `eventKey` identifies the
+ * event across those retries, so a workflow it already started isn't run twice.
  */
 export async function dispatchWorkflowEvent(
   deps: WorkflowRunnerDeps,
   event: WorkflowEvent,
+  opts: { eventKey?: string } = {},
 ): Promise<WorkflowRun[]> {
   const live = await new WorkflowsRepo(deps.db, event.locationId).listLiveByTrigger(
     event.triggerType,
   )
 
   const runs: WorkflowRun[] = []
+  const errors: unknown[] = []
   for (const workflow of live) {
-    runs.push(
-      await runWorkflow(deps, {
-        locationId: event.locationId,
-        workflowId: workflow.id,
-        contactId: event.contactId,
-        triggerType: event.triggerType,
-      }),
-    )
+    try {
+      runs.push(
+        await runWorkflow(
+          deps,
+          {
+            locationId: event.locationId,
+            workflowId: workflow.id,
+            contactId: event.contactId,
+            triggerType: event.triggerType,
+          },
+          { requiresLive: true, eventKey: opts.eventKey },
+        ),
+      )
+    } catch (err) {
+      errors.push(err)
+    }
+  }
+  if (errors.length) {
+    throw new AggregateError(errors, `${errors.length} of ${live.length} workflows could not be run`)
   }
   return runs
 }

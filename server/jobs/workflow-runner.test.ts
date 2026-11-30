@@ -7,7 +7,7 @@ import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import { WorkflowRunsRepo } from '../repos/workflow-runs-repo'
 import { WorkflowsRepo } from '../repos/workflows-repo'
 import { type WorkflowActionInput } from '../repos/workflows-repo'
-import { MAX_TIMEOUT_MS, runWorkflow, timeoutChunks, waitMs } from './workflow-runner'
+import { resumeDueRuns, runWorkflow, waitMs } from './workflow-runner'
 
 const SCHEMA = readFileSync(fileURLToPath(new URL('../../db/schema.sql', import.meta.url)), 'utf8')
 
@@ -77,21 +77,19 @@ test('a contactless step is skipped, not failed, and the run still completes', a
   expect(run.steps[0]?.status).toBe('skipped')
 })
 
-test('wait pauses the run and a scheduled resume finishes the remaining steps', async () => {
+test('wait pauses the run, and it finishes the remaining steps once the wait is over', async () => {
   const { db, loc, contactId, workflowId } = await harness([
     { type: 'add_tag', config: { tag: 'before' } },
     { type: 'wait', config: { minutes: 30 } },
     { type: 'add_tag', config: { tag: 'after' } },
   ])
 
-  // Capture the deferred resume instead of really sleeping 30 minutes.
-  let resume: (() => Promise<unknown>) | null = null
-  const schedule = (thunk: () => Promise<unknown>) => {
-    resume = thunk
-  }
+  // Move a pretend clock instead of really sleeping 30 minutes.
+  let time = Date.parse('2026-01-01T00:00:00Z')
+  const deps = { db, now: () => new Date(time) }
 
   const paused = await runWorkflow(
-    { db, schedule },
+    deps,
     { locationId: loc, workflowId, contactId, triggerType: 'contact_created' },
   )
 
@@ -99,13 +97,12 @@ test('wait pauses the run and a scheduled resume finishes the remaining steps', 
   expect(paused.status).toBe('waiting')
   expect(paused.steps).toHaveLength(2)
   expect(paused.steps[1]?.type).toBe('wait')
-  let [c1] = await db.query<{ tags: string[] }>('SELECT tags FROM contacts WHERE id=$1', [contactId])
+  const [c1] = await db.query<{ tags: string[] }>('SELECT tags FROM contacts WHERE id=$1', [contactId])
   expect(c1?.tags).toContain('before')
   expect(c1?.tags).not.toContain('after')
 
-  // Fire the resume the scheduler captured.
-  expect(resume).toBeTruthy()
-  await resume!()
+  time += 30 * 60_000
+  await resumeDueRuns(deps)
 
   const finished = await new WorkflowRunsRepo(db, loc).get(paused.id)
   expect(finished?.status).toBe('completed')
@@ -114,39 +111,53 @@ test('wait pauses the run and a scheduled resume finishes the remaining steps', 
   expect(c2?.tags).toContain('after')
 })
 
-test('a workflow deleted during the wait fails the resume cleanly instead of throwing', async () => {
+test('a wait longer than a JavaScript timer can hold does not finish early', async () => {
+  const { db, loc, contactId, workflowId } = await harness([
+    { type: 'wait', config: { days: 30 } },
+    { type: 'add_tag', config: { tag: 'after' } },
+  ])
+  let time = Date.parse('2026-01-01T00:00:00Z')
+  const deps = { db, now: () => new Date(time) }
+  const runs = new WorkflowRunsRepo(db, loc)
+
+  const paused = await runWorkflow(
+    deps,
+    { locationId: loc, workflowId, contactId, triggerType: 'contact_created' },
+  )
+
+  time += waitMs({ days: 30 }) - 1
+  await resumeDueRuns(deps)
+  expect((await runs.get(paused.id))?.status).toBe('waiting')
+
+  time += 1
+  await resumeDueRuns(deps)
+  expect((await runs.get(paused.id))?.status).toBe('completed')
+})
+
+test('a workflow deleted during the wait never runs its remaining steps', async () => {
   const { db, loc, contactId, workflowId } = await harness([
     { type: 'add_tag', config: { tag: 'before' } },
     { type: 'wait', config: { minutes: 30 } },
     { type: 'add_tag', config: { tag: 'after' } },
   ])
-
-  let resume: (() => Promise<unknown>) | null = null
-  const schedule = (thunk: () => Promise<unknown>) => {
-    resume = thunk
-  }
+  let time = Date.parse('2026-01-01T00:00:00Z')
+  const deps = { db, now: () => new Date(time) }
 
   const paused = await runWorkflow(
-    { db, schedule },
+    deps,
     { locationId: loc, workflowId, contactId, triggerType: 'contact_created' },
   )
   expect(paused.status).toBe('waiting')
 
-  // The operator deletes the workflow while a run is paused on its wait step.
+  // Deleting a workflow deletes its runs, so there's nothing left to resume and
+  // the sweep must not throw.
   await db.query('DELETE FROM workflows WHERE id=$1', [workflowId])
+  time += 30 * 60_000
+  await resumeDueRuns(deps)
 
-  // Firing the captured resume must RESOLVE, not throw. The old code threw a
-  // "workflow not found" error here — and because the resume runs inside a
-  // fire-and-forget scheduled callback, that throw was an unhandled rejection.
-  expect(resume).toBeTruthy()
-  await resume!()
-
-  // The remaining step never ran (no 'after' tag), and the run is never left
-  // dangling in 'waiting' — it is closed out (or cascaded away with its workflow).
   const [c2] = await db.query<{ tags: string[] }>('SELECT tags FROM contacts WHERE id=$1', [contactId])
-  expect(c2?.tags ?? []).not.toContain('after')
-  const after = await new WorkflowRunsRepo(db, loc).get(paused.id)
-  expect(after?.status ?? 'failed').not.toBe('waiting')
+  expect(c2?.tags).toEqual(['before'])
+  expect(await new WorkflowRunsRepo(db, loc).get(paused.id)).toBeUndefined()
 })
 
 test('waitMs sums supported units into milliseconds; unparseable -> 0', () => {
@@ -157,24 +168,4 @@ test('waitMs sums supported units into milliseconds; unparseable -> 0', () => {
   expect(waitMs({ minutes: 1, seconds: 30 })).toBe(90_000)
   expect(waitMs({})).toBe(0)
   expect(waitMs({ minutes: -5 })).toBe(0) // negatives ignored, never a negative delay
-})
-
-test('timeoutChunks splits a multi-week wait into setTimeout-safe pieces', () => {
-  // A short wait fits in one setTimeout and is returned untouched.
-  expect(timeoutChunks(300_000)).toEqual([300_000])
-  // setTimeout stores its delay in a 32-bit int: a larger value silently clamps
-  // to 1ms and fires immediately, so a 30-day drip wait must be split or it
-  // would fire the follow-up almost instantly.
-  const ms = waitMs({ days: 30 })
-  expect(ms).toBeGreaterThan(MAX_TIMEOUT_MS)
-  const chunks = timeoutChunks(ms)
-  expect(chunks.length).toBeGreaterThan(1)
-  expect(chunks.every((c) => c <= MAX_TIMEOUT_MS)).toBe(true)
-  // No time is lost or invented across the chunks.
-  expect(chunks.reduce((a, b) => a + b, 0)).toBe(ms)
-  // A delay exactly at the ceiling stays one chunk; one past it splits in two.
-  expect(timeoutChunks(MAX_TIMEOUT_MS)).toEqual([MAX_TIMEOUT_MS])
-  expect(timeoutChunks(MAX_TIMEOUT_MS + 1)).toEqual([MAX_TIMEOUT_MS, 1])
-  // Zero / unparseable wait fires on the next tick.
-  expect(timeoutChunks(0)).toEqual([0])
 })

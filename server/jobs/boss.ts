@@ -79,9 +79,9 @@ export async function enqueueAgentReply(boss: PgBoss, payload: AgentReplyPayload
 /**
  * Register the worker that fans a workflow event out to its live workflows. Each
  * job runs `dispatchWorkflowEvent`, which starts one run per matching workflow.
- * Runs use the runner's default scheduler for `wait` steps (in-process timers);
- * making long waits survive a restart is a later refinement (the runner already
- * supports resume via runId + fromPosition — it's a scheduler swap, not a rewrite).
+ * A retried job keeps its id, so using the id as the event key means a retry
+ * never starts the same workflow twice. Once a run is saved, the sweeper
+ * (workflow-sweeper.ts) handles its waits and retries, not pg-boss.
  */
 export async function registerWorkflowDispatchWorker(
   boss: PgBoss,
@@ -89,7 +89,7 @@ export async function registerWorkflowDispatchWorker(
 ): Promise<void> {
   await boss.work<WorkflowEvent>(WORKFLOW_DISPATCH_QUEUE, SINGLE_JOB, async (jobs) => {
     for (const job of jobs) {
-      await dispatchWorkflowEvent(deps, job.data)
+      await dispatchWorkflowEvent(deps, job.data, { eventKey: job.id })
     }
   })
 }
