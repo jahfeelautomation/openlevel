@@ -24,13 +24,13 @@ async function silentPostgres({ login }: { login: boolean }): Promise<string> {
 afterEach(async () => {
   for (const socket of sockets) socket.destroy()
   sockets.clear()
+  vi.restoreAllMocks()
   await new Promise((resolve) => (server ? server.close(resolve) : resolve(undefined)))
 })
 
 /** 'stuck' if the query has neither finished nor failed after a second. */
 async function outcome(url: string): Promise<string> {
   const pool = createPool(url, 100)
-  pool.on('error', () => {}) // the sockets are cut on purpose after the test
   const query = pool.query('SELECT 1').then(
     () => 'answered',
     () => 'failed',
@@ -47,4 +47,18 @@ test('a query the database never answers fails instead of hanging', async () => 
 
 test('a connection the database never accepts fails instead of hanging', async () => {
   expect(await outcome(await silentPostgres({ login: false }))).toBe('failed')
+})
+
+// pg reports this as an 'error' event, which crashes the process if unhandled.
+test('losing an idle connection is logged instead of crashing the server', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const pool = createPool(await silentPostgres({ login: true }), 1000)
+  const client = await pool.connect()
+  client.release()
+  expect(pool.idleCount).toBe(1)
+
+  for (const socket of sockets) socket.destroy()
+  await vi.waitFor(() => expect(pool.idleCount).toBe(0))
+  // Only the message: the error itself carries the client and its login details.
+  expect(logged.mock.calls).toEqual([['idle database connection lost:', 'Connection terminated unexpectedly']])
 })

@@ -8,9 +8,14 @@ import { Pool } from 'pg'
  * why each workflow step is saved together with its effect.
  */
 export function createPool(connectionString: string, timeoutMs = 30_000): Pool {
-  return new Pool({
+  const pool = new Pool({
     connectionString,
     connectionTimeoutMillis: timeoutMs,
     query_timeout: timeoutMs,
   })
+  // Without a listener, losing an idle connection (say, when Postgres restarts)
+  // would crash the API. The pool has already dropped it and will open another.
+  // Log only the message: the error also carries the client and its login details.
+  pool.on('error', (err) => console.error('idle database connection lost:', err.message))
+  return pool
 }
