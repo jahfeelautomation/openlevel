@@ -101,4 +101,5 @@ these rules has been tested in the app or live.
   message test covers only how its event is built. No test covers the code in `index.ts` that queues it.
 - The other tests use in-memory Postgres, and the queue tests use a stand-in for the queue. Real Postgres, the real queue and two servers
   handling an event at the same moment have not been tested.
-- This contract does not cover waits, step retries, pausing or manual test runs. They have no contract yet.
+- This contract does not cover waits, step retries, pausing or real runs started by hand. They have no contract
+  yet. Dry runs, which change nothing, have [their own](../automation-dry-run/CONTEXT.md).

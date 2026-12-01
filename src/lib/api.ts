@@ -655,6 +655,16 @@ export interface WorkflowRunStep {
   detail: string
 }
 
+/** What one step would do in a dry run. Nothing was done. */
+export interface WorkflowPreviewStep {
+  position: number
+  type: string
+  outcome: 'run' | 'wait' | 'skip'
+  detail: string
+  /** The whole message, for steps that would log one. */
+  message?: { channel: 'sms' | 'email'; subject: string | null; body: string }
+}
+
 export interface WorkflowRun {
   id: string
   workflow_id: string
@@ -2258,6 +2268,13 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ actions }),
     }),
+  /** Dry run: what each saved step would do. Changes nothing. */
+  previewWorkflow: (loc: string, id: string, contactId: string | null) =>
+    req<{ steps: WorkflowPreviewStep[] }>(`/loc/${loc}/workflows/${id}/preview`, {
+      method: 'POST',
+      body: JSON.stringify({ contactId }),
+    }),
+  /** Real run: adds tags and logs messages, even on a draft. */
   testRunWorkflow: (loc: string, id: string, contactId: string | null) =>
     req<{ ok: true; run: WorkflowRun }>(`/loc/${loc}/workflows/${id}/run`, {
       method: 'POST',

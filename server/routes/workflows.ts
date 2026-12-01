@@ -3,8 +3,9 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
-import { runWorkflow as realRunWorkflow } from '../jobs/workflow-runner'
+import { previewWorkflow, runWorkflow as realRunWorkflow } from '../jobs/workflow-runner'
 import { ACTION_TYPES, TRIGGER_TYPES } from '../lib/automation-vocab'
+import { ContactsRepo } from '../repos/contacts-repo'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import { WorkflowRunsRepo } from '../repos/workflow-runs-repo'
 import { WorkflowsRepo } from '../repos/workflows-repo'
@@ -37,15 +38,16 @@ const actionsSchema = z.object({
   ),
 })
 
-// A manual test run enrolls one contact. contactId is optional/null so a run can
-// be exercised without a contact (contact-dependent steps then skip honestly).
+// A dry run or manual test run is for one contact. contactId is optional/null so
+// either works without one (contact-dependent steps then skip honestly).
 const runSchema = z.object({ contactId: z.string().min(1).nullable().optional() })
 
 /**
  * Automation workflows for the current location. Mounted behind operatorAuth +
  * locationAccess. Covers the builder layer (define a workflow, toggle draft/live,
- * replace its ordered step list) plus execution: POST /:id/run enrolls one
- * contact through the engine (works on a draft too — it's a manual test), and
+ * replace its ordered step list) plus execution: POST /:id/preview is a dry run
+ * that changes nothing, POST /:id/run enrolls one contact through the engine and
+ * makes real changes (works on a draft too — it's a manual test), and
  * GET /:id/runs returns the honest execution history. The runner is injectable
  * so tests can stub it; prod uses the real engine.
  */
@@ -94,8 +96,24 @@ export function workflowsRoute(deps: {
     return c.json({ ok: true, actions })
   })
 
-  // Manual test run: enroll a contact through the engine now, regardless of the
-  // workflow's draft/live status. Returns the run record (status reflects reality —
+  // Dry run: show what each saved step would do for a contact. Only reads. Kept
+  // apart from /run so leaving out an option can never start a real run.
+  app.post('/:id/preview', zValidator('json', runSchema), async (c) => {
+    const loc = c.get('locationId')
+    const id = c.req.param('id')
+    const workflow = await new WorkflowsRepo(deps.db, loc).get(id)
+    if (!workflow) return c.json({ error: 'not found' }, 404)
+
+    const { contactId } = c.req.valid('json')
+    const contact = contactId ? await new ContactsRepo(deps.db, loc).get(contactId) : null
+    if (contact === undefined) return c.json({ error: 'contact not found' }, 404)
+
+    const steps = await previewWorkflow(deps.db, { locationId: loc, workflowId: id, contact })
+    return c.json({ steps })
+  })
+
+  // Manual test run: enroll a contact through the engine now, with real changes,
+  // regardless of the workflow's draft/live status. Returns the run record (status reflects reality —
   // a `wait` step leaves it `waiting`).
   app.post('/:id/run', zValidator('json', runSchema), async (c) => {
     const loc = c.get('locationId')

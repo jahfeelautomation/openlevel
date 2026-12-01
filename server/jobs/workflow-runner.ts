@@ -6,6 +6,7 @@ import { CustomValuesRepo } from '../repos/custom-values-repo'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import {
   type ClaimedRun,
+  type LoggedMessage,
   type RunAction,
   type RunClaim,
   type StepEffect,
@@ -47,17 +48,18 @@ export function waitMs(config: Record<string, unknown>): number {
   return secs * 1000
 }
 
-function describeWait(config: Record<string, unknown>): string {
+/** A wait's length in words, such as "2 days 1 hour". Empty if no time is set. */
+function waitLength(config: Record<string, unknown>): string {
   const units: [string, unknown][] = [
     ['day', config.days],
     ['hour', config.hours],
     ['minute', config.minutes],
     ['second', config.seconds],
   ]
-  const parts = units
+  return units
     .filter(([, v]) => typeof v === 'number' && v > 0)
     .map(([label, v]) => `${v as number} ${label}${(v as number) === 1 ? '' : 's'}`)
-  return parts.length ? `Waiting ${parts.join(' ')}` : 'Waiting'
+    .join(' ')
 }
 
 /**
@@ -106,7 +108,13 @@ function planAction(
         effect: {
           kind: 'log_activity',
           contactId: contact.id,
-          payload: { action: action.type, channel: channel.toLowerCase(), subject, body, status: 'logged' },
+          payload: {
+            action: action.type,
+            channel: action.type === 'send_sms' ? 'sms' : 'email',
+            subject,
+            body,
+            status: 'logged',
+          },
         },
       }
     }
@@ -167,7 +175,7 @@ async function executeRun(
           position,
           type: 'wait',
           status: 'waiting',
-          detail: describeWait(action.config),
+          detail: `Waiting ${waitLength(action.config)}`.trim(),
         }
         const resumeAt = new Date(now().getTime() + waitMs(action.config))
         const waiting = await runsRepo.startWait(claim(), step, resumeAt)
@@ -237,6 +245,52 @@ export async function runWorkflow(
     return existing
   }
   return executeRun(deps, { run, actions, position: 0, attempts: 1 }, token)
+}
+
+/** What one step would do, worked out without doing it. */
+export interface WorkflowPreviewStep {
+  position: number
+  type: string
+  outcome: 'run' | 'wait' | 'skip'
+  detail: string
+  /** The whole message, for steps that would log one. */
+  message?: Pick<LoggedMessage, 'channel' | 'subject' | 'body'>
+}
+
+/**
+ * Dry run: list what each saved step would do for a contact. It only reads, and
+ * it plans steps with the same code as a real run. The caller checks that the
+ * workflow exists and loads the contact, both in this location.
+ */
+export async function previewWorkflow(
+  db: Database,
+  input: { locationId: string; workflowId: string; contact: Contact | null },
+): Promise<WorkflowPreviewStep[]> {
+  const { locationId, workflowId, contact } = input
+  const actions = await new WorkflowActionsRepo(db, locationId).listByWorkflow(workflowId)
+  const customValues = await new CustomValuesRepo(db, locationId).map()
+
+  return actions.map((action, position) => {
+    const base = { position, type: action.type }
+    if (action.type === 'wait') {
+      const length = waitLength(action.config)
+      const detail = length ? `Would wait ${length}` : 'No wait time set, so it would continue soon after'
+      return { ...base, outcome: 'wait', detail }
+    }
+
+    const { step, effect } = planAction(action, contact, position, customValues)
+    if (!effect) return { ...base, outcome: 'skip', detail: step.detail }
+    if (effect.kind === 'add_tag') {
+      return { ...base, outcome: 'run', detail: `Would add the tag "${effect.tag}"` }
+    }
+    const { channel, subject, body } = effect.payload
+    return {
+      ...base,
+      outcome: 'run',
+      detail: `Would log this ${channel === 'sms' ? 'SMS' : 'email'} without sending it`,
+      message: { channel, subject, body },
+    }
+  })
 }
 
 /**

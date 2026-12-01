@@ -111,7 +111,7 @@ export function RunsRail({
             <History className="mx-auto h-7 w-7 text-slate-300" />
             <p className="mt-2 text-xs font-medium text-slate-500">No runs yet</p>
             <p className="mt-0.5 text-[11px] text-slate-400">
-              Use “Test run” to push a contact through and watch each step execute.
+              Only real runs show up here. Dry runs don’t.
             </p>
           </div>
         ) : (
