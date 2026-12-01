@@ -52,7 +52,7 @@ You need [Node.js](https://nodejs.org/) 22 or newer. No database, Docker or API 
     cd openlevel
     npm ci
     ```
-2. Start the API in one terminal. It runs an in-memory Postgres (PGlite), loads demo data, and uses stand-ins for the AI and Chatwoot ([how the demo works](docs/openlevel-local-run.md)):
+2. Start the API in one terminal. It runs an in-memory Postgres (PGlite), loads demo data, and uses stand-ins for the AI, Chatwoot and campaign messages ([how the demo works](docs/openlevel-local-run.md)):
     ```bash
     npm run dev:local
     ```
@@ -113,7 +113,7 @@ The tests in `mcp/server.test.mjs` call every tool and check that none of them c
 - **Without an operator login:** pages you share, such as forms, booking pages, proposals, courses and communities, use public routes that need no operator login. Treat what you put on them as something anyone with the link could see. Connected services use webhooks. The optional `/federation` routes are off unless you set `FEDERATION_SERVICE_TOKEN`. Whoever holds that token picks the location, so treat it like a master key.
 - **Your own agent** runs wherever you run it. What its tools return goes to the AI provider that agent uses, under your account with them.
 - **OpenLevel's built-in AI** (reply drafts and the assistant) is separate from your own agent. It sends what it needs to Anthropic, with a key you set for each business. Automatic replies are saved as drafts for your approval by default. If you change a location to autonomous replies, its AI can change records and try to send replies without approval.
-- **`npm run dev:local`** uses a canned AI reply and a fake Chatwoot sender. Your own agent in the test above is still real, so use only the demo data.
+- **`npm run dev:local`** uses a canned AI reply and fake senders for Chatwoot and campaigns. Your own agent in the test above is still real, so use only the demo data.
 - **Anything else you connect**, such as Chatwoot, an email or SMS sender, social accounts or payments, gets the data it needs to do its job.
 
 ### Running against a real Postgres

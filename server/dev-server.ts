@@ -4,12 +4,13 @@ import { serve } from '@hono/node-server'
 import { PGlite } from '@electric-sql/pglite'
 import { seedDatabase } from '../db/seed'
 import { PgliteDatabase } from './db/pglite-database'
-import { createApp } from './index'
+import { type AppDeps, createApp } from './index'
 import { type ClaudeClient, handleAgentReply } from './jobs/agent-reply'
 import { dispatchWorkflowEvent } from './jobs/workflow-dispatcher'
 import { runWorkflow } from './jobs/workflow-runner'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
-import { ChatwootSendError, type sendChatwootMessage } from './lib/chatwoot-client'
+import type { sendChatwootMessage } from './lib/chatwoot-client'
+import { ProviderError } from './lib/provider-call'
 
 /**
  * Local dev server. Runs the whole app against in-process PGlite (real Postgres,
@@ -45,14 +46,34 @@ const devClaude: ClaudeClient = {
 }
 
 let sentCount = 0
-const devSendMessage: typeof sendChatwootMessage = async ({ content, signal }) => {
+/** Stands in for every provider. It only logs the message, so nothing is sent. */
+async function devSend(content: string, signal?: AbortSignal): Promise<{ externalId: string }> {
   console.log(`[dev send] ${content}`)
   if (content.includes('[no answer]')) {
     return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new Error('no answer'))))
   }
-  if (content.includes('[refused]')) throw new ChatwootSendError(422)
+  if (content.includes('[refused]')) throw new ProviderError('dev', 422)
   sentCount += 1
   return { externalId: `dev-out-${sentCount}` }
+}
+
+const devSendMessage: typeof sendChatwootMessage = ({ content, signal }) => devSend(content, signal)
+
+const devCampaignSenders: AppDeps['campaignSenders'] = {
+  resolveEmail: async () => ({
+    ok: true,
+    sender: {
+      name: 'dev',
+      sendEmail: async ({ to, text, signal }) => ({ ...(await devSend(`${to}: ${text}`, signal)), provider: 'dev' }),
+    },
+  }),
+  resolveSms: async () => ({
+    ok: true,
+    sender: {
+      name: 'dev',
+      sendSms: async ({ to, body, signal }) => ({ ...(await devSend(`${to}: ${body}`, signal)), provider: 'dev' }),
+    },
+  }),
 }
 
 /**
@@ -100,6 +121,7 @@ async function main() {
     secure: false,
     claude: devClaude,
     sendMessage: devSendMessage,
+    campaignSenders: devCampaignSenders,
     // No pg-boss against pglite — run the dispatch in-process so triggers fire
     // right here. The sweeper above continues runs after their `wait` steps.
     dispatch: async (e) => {

@@ -371,6 +371,13 @@ CREATE TABLE IF NOT EXISTS campaign_recipients (
 );
 CREATE INDEX IF NOT EXISTS recipients_by_campaign
   ON campaign_recipients(location_id, campaign_id);
+-- Each address or number gets at most one message per campaign. Rows saved
+-- before this rule have no send_key, so they never conflict.
+ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS address text;
+ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS detail text;
+ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS send_key text;
+CREATE UNIQUE INDEX IF NOT EXISTS recipients_send_once
+  ON campaign_recipients(campaign_id, send_key);
 
 -- Templates (slice 23): the reusable email/SMS message library. Named, channel-
 -- typed snippets with merge fields, dropped into campaigns and automation steps.

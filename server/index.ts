@@ -20,6 +20,7 @@ import type { sendChatwootMessage } from './lib/chatwoot-client'
 import { loadConfig } from './lib/config'
 import { notifyPush } from './lib/notify-push'
 import type { SendTextFn } from './lib/operator-tools'
+import type { CampaignSendDeps } from './lib/sending/campaign-send'
 import { makeHttpSendText } from './lib/send-text-rail'
 import { operatorAuth } from './middleware/auth'
 import { locationAccess } from './middleware/location-access'
@@ -88,6 +89,8 @@ export interface AppDeps {
   claude?: ClaudeClient
   /** Injectable Chatwoot sender — dev-server stubs it so Send works offline. */
   sendMessage?: typeof sendChatwootMessage
+  /** Campaign senders for the local demo. Unset uses the location's own provider. */
+  campaignSenders?: Pick<CampaignSendDeps, 'resolveEmail' | 'resolveSms'>
   /** Injectable for tests: how long to wait for the provider. */
   sendTimeoutMs?: number
   /** The gateway text rail for the assistant's approve-first send_text. Prod
@@ -187,7 +190,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // cascade over live deals).
   app.route('/api/loc/:loc/pipelines', pipelinesRoute({ db: deps.db }))
   app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/campaigns', campaignsRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/campaigns', campaignsRoute({ ...deps.campaignSenders, db: deps.db, sendTimeoutMs: deps.sendTimeoutMs }))
   app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
   app.route('/api/loc/:loc/funnels', funnelsRoute({ db: deps.db }))

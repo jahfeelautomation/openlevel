@@ -1,16 +1,23 @@
 import { Mail, type LucideIcon, Megaphone, MessageSquare, Plus, Send } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { PageSpinner } from '../../components/ui/spinner'
-import { ApiError, type Campaign, type Contact, type NewCampaign, api } from '../../lib/api'
+import {
+  ApiError,
+  type CampaignDelivery,
+  type CampaignRecipient,
+  type CampaignSummary,
+  type Contact,
+  type NewCampaign,
+  api,
+} from '../../lib/api'
 import { cn, relativeTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { NewCampaignDialog } from './NewCampaignDialog'
 
-/** The outcome banner after a send attempt: real delivery counts on success,
- *  the server's honest refusal reason on failure. */
+/** The banner after a send attempt: the saved results, or why it did not start. */
 type SendNotice = { kind: 'success' | 'error'; text: string }
 
 // Concrete fallback (not a Record lookup) so noUncheckedIndexedAccess stays happy.
@@ -21,21 +28,42 @@ const CHANNEL_META: Record<string, { label: string; icon: LucideIcon; tile: stri
 }
 const channelMeta = (channel: string) => CHANNEL_META[channel] ?? SMS_META
 
+/** How often to check a campaign that is still sending. */
+const REFRESH_MS = 5000
+
+/** Plain counts, such as "2 sent, 1 skipped". Only counts above zero are shown. */
+function describeDelivery(d: CampaignDelivery): string {
+  const parts: [number, string][] = [
+    [d.sent, 'sent'],
+    [d.skipped, 'skipped'],
+    [d.failed, 'failed'],
+    [d.uncertain, 'not confirmed'],
+    [d.waiting + d.sending, 'to go'],
+  ]
+  return parts.flatMap(([n, label]) => (n > 0 ? [`${n} ${label}`] : [])).join(', ')
+}
+
 export function MarketingPage() {
   const { current } = useTenant()
   const loc = current?.id
 
-  const [campaigns, setCampaigns] = useState<Campaign[]>([])
+  const [campaigns, setCampaigns] = useState<CampaignSummary[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
   const [status, setStatus] = useState<'loading' | 'ready'>('loading')
   const [showDialog, setShowDialog] = useState(false)
   const [sendingId, setSendingId] = useState<string | null>(null)
   const [notice, setNotice] = useState<SendNotice | null>(null)
+  // React updates the buttons after a click, so this stops a second click in the same instant.
+  const busy = useRef(false)
+  // A late answer must not change the screen after switching sub-accounts.
+  const locRef = useRef(loc)
+  locRef.current = loc
 
   useEffect(() => {
     if (!loc) return
     let active = true
     setStatus('loading')
+    setNotice(null)
     Promise.all([api.campaigns(loc), api.contacts(loc)])
       .then(([c, ct]) => {
         if (!active) return
@@ -52,15 +80,22 @@ export function MarketingPage() {
   const stats = useMemo(() => {
     const sent = campaigns.filter((c) => c.status === 'sent')
     const drafts = campaigns.filter((c) => c.status === 'draft')
-    const delivered = sent.reduce((n, c) => n + c.sent_count, 0)
-    return { total: campaigns.length, sent: sent.length, drafts: drafts.length, delivered }
+    const messages = sent.reduce((n, c) => n + c.sent_count, 0)
+    return { total: campaigns.length, sent: sent.length, drafts: drafts.length, messages }
   }, [campaigns])
 
-  const reload = async () => {
+  const reload = useCallback(async () => {
     if (!loc) return
     const c = await api.campaigns(loc)
-    setCampaigns(c.campaigns)
-  }
+    if (locRef.current === loc) setCampaigns(c.campaigns)
+  }, [loc])
+
+  const anySending = campaigns.some((c) => c.status === 'sending')
+  useEffect(() => {
+    if (!anySending) return
+    const timer = setInterval(() => reload().catch(() => {}), REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [anySending, reload])
 
   async function createCampaign(input: NewCampaign) {
     if (!loc) return
@@ -69,28 +104,28 @@ export function MarketingPage() {
     await reload()
   }
 
-  async function send(id: string) {
-    if (!loc) return
+  async function send(id: string, action: 'sendCampaign' | 'continueCampaign') {
+    if (!loc || busy.current) return
+    busy.current = true
     setSendingId(id)
     setNotice(null)
+    const show = (n: SendNotice) => locRef.current === loc && setNotice(n)
     try {
-      const res = await api.sendCampaign(loc, id)
-      const { sent, skipped, failed } = res.delivery
-      const extras = [
-        skipped > 0 ? `${skipped} skipped` : null,
-        failed > 0 ? `${failed} failed` : null,
-      ].filter(Boolean)
-      setNotice({
-        kind: 'success',
-        text: `Delivered ${sent} message${sent === 1 ? '' : 's'}${extras.length ? ` (${extras.join(', ')})` : ''}.`,
-      })
-      await reload()
+      const { delivery } = await api[action](loc, id)
+      const problems = delivery.failed + delivery.uncertain > 0
+      show({ kind: problems ? 'error' : 'success', text: `Results: ${describeDelivery(delivery)}.` })
     } catch (err) {
-      setNotice({
+      show({
         kind: 'error',
-        text: err instanceof ApiError ? err.message : 'Could not send the campaign.',
+        text:
+          err instanceof ApiError && err.status < 500
+            ? err.message
+            : 'The connection was lost or the server had a problem. Some messages may have gone out. Check the status below.',
       })
     } finally {
+      // The saved status is what counts, so show it even after an error.
+      await reload().catch(() => {})
+      busy.current = false
       setSendingId(null)
     }
   }
@@ -138,7 +173,7 @@ export function MarketingPage() {
             <StatCard label="Campaigns" value={stats.total} />
             <StatCard label="Sent" value={stats.sent} />
             <StatCard label="Drafts" value={stats.drafts} />
-            <StatCard label="Delivered" value={stats.delivered} />
+            <StatCard label="Messages sent" value={stats.messages} />
           </div>
 
           {campaigns.length === 0 ? (
@@ -157,9 +192,13 @@ export function MarketingPage() {
                   {campaigns.map((c) => (
                     <CampaignRow
                       key={c.id}
+                      loc={loc}
                       campaign={c}
+                      contacts={contacts}
                       sending={sendingId === c.id}
-                      onSend={() => send(c.id)}
+                      disabled={sendingId !== null}
+                      onSend={() => send(c.id, 'sendCampaign')}
+                      onContinue={() => send(c.id, 'continueCampaign')}
                     />
                   ))}
                 </div>
@@ -181,14 +220,25 @@ export function MarketingPage() {
 }
 
 function CampaignRow({
+  loc,
   campaign,
+  contacts,
   sending,
+  disabled,
   onSend,
+  onContinue,
 }: {
-  campaign: Campaign
+  loc: string
+  campaign: CampaignSummary
+  contacts: Contact[]
   sending: boolean
+  disabled: boolean
   onSend: () => void
+  onContinue: () => void
 }) {
+  const [showProblems, setShowProblems] = useState(false)
+  const { delivery } = campaign
+  const hasProblems = delivery.skipped + delivery.failed + delivery.uncertain > 0
   const meta = channelMeta(campaign.channel)
   const Icon = meta.icon
   const isDraft = campaign.status === 'draft'
@@ -199,45 +249,128 @@ function CampaignRow({
       : audience
 
   return (
-    <div className="grid grid-cols-[1fr_5rem_6rem_7rem] items-center gap-4 px-4 py-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <span
-          className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', meta.tile)}
-        >
-          <Icon className="h-[18px] w-[18px]" />
-        </span>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-slate-900">{campaign.name}</p>
-          <p className="truncate text-xs text-slate-500">{subline}</p>
+    <div data-campaign={campaign.id} data-status={campaign.status}>
+      <div className="grid grid-cols-[1fr_5rem_6rem_7rem] items-center gap-4 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', meta.tile)}
+          >
+            <Icon className="h-[18px] w-[18px]" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-slate-900">{campaign.name}</p>
+            <p className="truncate text-xs text-slate-500">{subline}</p>
+            {isDraft ? null : (
+              <p className="text-xs text-slate-600">
+                {describeDelivery(delivery)}
+                {hasProblems ? (
+                  <button
+                    type="button"
+                    className="ml-2 font-medium text-brand-600 underline"
+                    aria-expanded={showProblems}
+                    onClick={() => setShowProblems((x) => !x)}
+                  >
+                    {showProblems ? 'Hide details' : 'Show details'}
+                  </button>
+                ) : null}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="text-center">
+          <Badge variant={campaign.channel === 'email' ? 'slate' : 'brand'}>{meta.label}</Badge>
+        </div>
+
+        <div className="text-center text-sm">
+          {!isDraft ? (
+            <span className="font-medium text-slate-900">{campaign.recipient_count}</span>
+          ) : (
+            <span className="text-slate-400">—</span>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end">
+          {isDraft ? (
+            <Button size="sm" variant="outline" onClick={onSend} disabled={disabled}>
+              <Send className="h-3.5 w-3.5" />
+              {sending ? 'Sending…' : 'Send'}
+            </Button>
+          ) : campaign.status === 'sending' ? (
+            <div className="space-y-1 text-right">
+              <Badge variant="amber">{campaign.can_continue ? 'Stopped' : 'Sending'}</Badge>
+              {campaign.can_continue ? (
+                <Button size="sm" variant="outline" onClick={onContinue} disabled={disabled}>
+                  {sending ? 'Sending…' : 'Continue'}
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <div className="text-right">
+              <Badge variant="green">Sent</Badge>
+              <p className="mt-0.5 text-[11px] text-slate-400">{relativeTime(campaign.sent_at)}</p>
+            </div>
+          )}
         </div>
       </div>
-
-      <div className="text-center">
-        <Badge variant={campaign.channel === 'email' ? 'slate' : 'brand'}>{meta.label}</Badge>
-      </div>
-
-      <div className="text-center text-sm">
-        {campaign.status === 'sent' ? (
-          <span className="font-medium text-slate-900">{campaign.recipient_count}</span>
-        ) : (
-          <span className="text-slate-400">—</span>
-        )}
-      </div>
-
-      <div className="flex items-center justify-end">
-        {isDraft ? (
-          <Button size="sm" variant="outline" onClick={onSend} disabled={sending}>
-            <Send className="h-3.5 w-3.5" />
-            {sending ? 'Sending…' : 'Send'}
-          </Button>
-        ) : (
-          <div className="text-right">
-            <Badge variant="green">Sent</Badge>
-            <p className="mt-0.5 text-[11px] text-slate-400">{relativeTime(campaign.sent_at)}</p>
-          </div>
-        )}
-      </div>
+      {campaign.can_continue ? (
+        <p className="px-4 pb-3 text-xs text-amber-800">
+          Sending stopped partway. Continue messages only the people who are still waiting. Anyone who
+          may already have been messaged is marked not confirmed and is not messaged again.
+        </p>
+      ) : null}
+      {showProblems ? <CampaignProblems loc={loc} campaign={campaign} contacts={contacts} /> : null}
     </div>
+  )
+}
+
+const PROBLEM_LABELS: Partial<Record<CampaignRecipient['status'], string>> = {
+  failed: 'Failed',
+  uncertain: 'Not confirmed',
+  skipped: 'Skipped',
+}
+
+/** Who was skipped, refused or not confirmed, and why. */
+function CampaignProblems({
+  loc,
+  campaign,
+  contacts,
+}: {
+  loc: string
+  campaign: CampaignSummary
+  contacts: Contact[]
+}) {
+  const [recipients, setRecipients] = useState<CampaignRecipient[] | 'loading' | 'error'>('loading')
+
+  // updated_at changes with every result, so an open list stays current.
+  useEffect(() => {
+    let active = true
+    api
+      .campaign(loc, campaign.id)
+      .then((r) => active && setRecipients(r.recipients))
+      .catch(() => active && setRecipients('error'))
+    return () => {
+      active = false
+    }
+  }, [loc, campaign.id, campaign.updated_at])
+
+  if (recipients === 'loading') return <p className="px-4 pb-3 text-xs text-slate-500">Loading…</p>
+  if (recipients === 'error') {
+    return <p className="px-4 pb-3 text-xs text-amber-800">Could not load the details.</p>
+  }
+  return (
+    <ul className="space-y-1 px-4 pb-3 text-xs text-slate-600">
+      {recipients
+        .filter((r) => PROBLEM_LABELS[r.status])
+        .map((r) => (
+          <li key={r.id}>
+            <span className="font-medium text-slate-900">
+              {contacts.find((x) => x.id === r.contact_id)?.name ?? r.address ?? 'Unknown contact'}
+            </span>
+            {`: ${PROBLEM_LABELS[r.status]}${r.detail ? ` (${r.detail})` : ''}`}
+          </li>
+        ))}
+    </ul>
   )
 }
 

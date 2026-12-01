@@ -1,3 +1,4 @@
+import { ProviderError } from '../provider-call'
 import type { SendResult, SmsMessage, SmsSender } from './provider'
 
 export interface TwilioAdapterConfig {
@@ -31,9 +32,10 @@ export function createTwilioAdapter(config: TwilioAdapterConfig): SmsSender {
           'content-type': 'application/x-www-form-urlencoded',
         },
         body: form.toString(),
+        signal: msg.signal,
       })
       // The token must never ride along on the error (it would land in job logs).
-      if (!res.ok) throw new Error(`twilio send failed: ${res.status}`)
+      if (!res.ok) throw new ProviderError('twilio', res.status)
       const data = (await res.json()) as { sid?: string }
       if (!data.sid) throw new Error('twilio send response missing sid')
       return { externalId: data.sid, provider: 'twilio' }
