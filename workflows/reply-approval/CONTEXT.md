@@ -79,8 +79,10 @@ Each proof is a test name in [reply-approval.test.ts](../../server/routes/reply-
   select "Draft from agent".
 - If a person replies before the draft job finishes, the job can still save a draft for that message.
 - The web app does not refresh when a customer writes. The server still blocks the old draft.
-- The mobile app has no review screen and does not show whether a message was sent. It also sends no key, so it is not
-  protected from sending the same manual reply twice. The web app sends a key.
+- The mobile app has no review screen, and it cannot record whether an unconfirmed message was sent. It also sends no
+  key, so it is not protected from sending the same manual reply twice. The web app sends a key.
+- The mobile app labels messages that were not sent or not confirmed. The labels are tested in
+  [mobile-message-status.test.ts](../../server/lib/mobile-message-status.test.ts), but the mobile screen has not been run.
 - Approving a draft and writing a separate reply are two decisions. Made at the same moment, both can be sent.
 - During an upgrade, do not run the old server beside the new one. The old one does not update the latest customer
   message, so an old draft could still be approved.

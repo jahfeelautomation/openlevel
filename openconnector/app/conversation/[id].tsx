@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { SymbolView } from 'expo-symbols'
 import { useSession } from '../../app/ctx'
 import { api } from '../../lib/api'
+import { messageStatusLabel } from '../../lib/message-status'
 
 export default function ConversationDetail() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -45,6 +46,8 @@ export default function ConversationDetail() {
       loadData()
     } catch (e) {
       console.warn('Failed to send message', e)
+      // A refused message is saved as not sent. Reload so it shows.
+      loadData()
     } finally {
       setIsSending(false)
     }
@@ -52,6 +55,7 @@ export default function ConversationDetail() {
 
   const renderMessage = ({ item }: { item: any }) => {
     const isOutbound = item.direction === 'outbound'
+    const status = messageStatusLabel(item)
     return (
       <View className={`w-full mb-4 px-4 ${isOutbound ? 'items-end' : 'items-start'}`}>
         <View className={`max-w-[80%] rounded-2xl px-4 py-3 ${isOutbound ? 'bg-blue-600 rounded-br-none' : 'bg-zinc-800 rounded-bl-none'}`}>
@@ -59,6 +63,7 @@ export default function ConversationDetail() {
         </View>
         <Text className="text-zinc-500 text-xs mt-1">
           {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          {status ? <Text className="font-semibold text-amber-400"> · {status}</Text> : null}
         </Text>
       </View>
     )
