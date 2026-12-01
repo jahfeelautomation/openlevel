@@ -318,7 +318,20 @@ export interface Message {
   body: string | null
   author_type: string | null
   author_id: string | null
+  /** Outbound: sending, sent, failed or uncertain. `draft` rows are from older versions. */
   status: string
+  /** A person must check the provider and record what happened. */
+  needs_check?: boolean
+  /** Set when a person recorded what happened to an unconfirmed send. */
+  resolved_at?: string | null
+  created_at: string
+}
+
+/** An AI reply waiting for a person. An outdated one can never be sent. */
+export interface ReplyDraft {
+  id: string
+  draft_text: string
+  outdated: boolean
   created_at: string
 }
 
@@ -2050,13 +2063,28 @@ export const api = {
   conversations: (loc: string) => req<{ conversations: Conversation[] }>(`/loc/${loc}/conversations`),
   thread: (loc: string, id: string) =>
     req<{ conversation: Conversation; messages: Message[] }>(`/loc/${loc}/conversations/${id}`),
-  sendMessage: (loc: string, id: string, body: string) =>
+  /** Repeating a sendKey returns the first result instead of sending again. */
+  sendMessage: (loc: string, id: string, body: string, sendKey: string) =>
     req<{ ok: true; message: Message }>(`/loc/${loc}/conversations/${id}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body, sendKey }),
     }),
+  resolveMessage: (loc: string, id: string, messageId: string, outcome: 'sent' | 'not_sent') =>
+    req<{ ok: true; message: Message }>(
+      `/loc/${loc}/conversations/${id}/messages/${messageId}/resolve`,
+      { method: 'POST', body: JSON.stringify({ outcome }) },
+    ),
   draft: (loc: string, id: string) =>
-    req<{ text: string }>(`/loc/${loc}/conversations/${id}/draft`, { method: 'POST' }),
+    req<{ text: string; draft: ReplyDraft }>(`/loc/${loc}/conversations/${id}/draft`, { method: 'POST' }),
+  replyDrafts: (loc: string, id: string) =>
+    req<{ drafts: ReplyDraft[] }>(`/loc/${loc}/conversations/${id}/reply-drafts`),
+  approveDraft: (loc: string, id: string, draftId: string, text: string) =>
+    req<{ ok: true; message: Message }>(
+      `/loc/${loc}/conversations/${id}/reply-drafts/${draftId}/approve`,
+      { method: 'POST', body: JSON.stringify({ text }) },
+    ),
+  rejectDraft: (loc: string, id: string, draftId: string) =>
+    req<{ ok: true }>(`/loc/${loc}/conversations/${id}/reply-drafts/${draftId}/reject`, { method: 'POST' }),
 
   // The "AI front door": send the running operator↔assistant history plus the new
   // message; get back the assistant's reply AND any changes it PREPARED for the

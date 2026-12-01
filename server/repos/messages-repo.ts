@@ -15,6 +15,9 @@ export interface Message {
   author_type: string | null
   author_id: string | null
   status: string
+  send_key?: string | null
+  /** Not confirmed: a person must check the provider and record what happened. */
+  needs_check?: boolean
   created_at: string
 }
 
@@ -41,6 +44,18 @@ export interface OutboundInput {
   externalId?: string | null
 }
 
+export interface StartSendInput {
+  conversationId: string
+  body: string
+  authorType: string
+  authorId: string | null
+  sendKey?: string | null
+}
+
+/** Two minutes is well past the send timeout, so nothing is still trying to send it. */
+const NEEDS_CHECK = `direction = 'outbound' AND (status = 'uncertain'
+  OR (status = 'sending' AND created_at < now() - interval '2 minutes'))`
+
 export class MessagesRepo extends LocationScopedRepo {
   /**
    * Insert an inbound message. Returns the row, or null if a row with the same
@@ -49,14 +64,29 @@ export class MessagesRepo extends LocationScopedRepo {
    * hand out the same numeric message id, and a global (provider, external_id)
    * guard would silently drop tenant B's distinct message as a "duplicate" of
    * tenant A's. Matching messages_provider_external keeps dedupe per-tenant.
+   *
+   * The same statement makes it the conversation's latest customer message and
+   * adds the timeline event, so a crash cannot save one without the others. That
+   * update also takes the row lock ReplyDraftsRepo.approve waits on.
    */
   async insertInbound(input: InboundInput): Promise<Message | null> {
     const id = nanoid()
     const rows = await this.db.query<Message>(
-      `INSERT INTO messages (id, location_id, conversation_id, contact_id, direction, channel, provider, external_id, body, attachments, author_type, status)
-       VALUES ($1,$2,$3,$4,'inbound',$5,$6,$7,$8,$9,$10,'received')
-       ON CONFLICT (location_id, provider, external_id) DO NOTHING
-       RETURNING *`,
+      `WITH saved AS (
+         INSERT INTO messages (id, location_id, conversation_id, contact_id, direction, channel, provider, external_id, body, attachments, author_type, status)
+         VALUES ($1,$2,$3,$4,'inbound',$5,$6,$7,$8,$9,$10,'received')
+         ON CONFLICT (location_id, provider, external_id) DO NOTHING
+         RETURNING *
+       ), latest AS (
+         UPDATE conversations c SET latest_inbound_id = saved.id, last_message_at = now()
+         FROM saved WHERE c.location_id = saved.location_id AND c.id = saved.conversation_id
+       ), event AS (
+         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload)
+         SELECT $11, location_id, contact_id, 'message', 'messages', id,
+                jsonb_build_object('direction', 'inbound', 'body', body, 'channel', channel)
+         FROM saved
+       )
+       SELECT * FROM saved`,
       [
         id,
         this.locationId,
@@ -68,6 +98,7 @@ export class MessagesRepo extends LocationScopedRepo {
         input.body,
         JSON.stringify(input.attachments ?? []),
         input.authorType ?? 'contact',
+        nanoid(),
       ],
     )
     return rows[0] ?? null
@@ -95,9 +126,107 @@ export class MessagesRepo extends LocationScopedRepo {
     return rows[0]!
   }
 
+  /**
+   * Save an outgoing message as `sending`, before the provider is called, and
+   * replace any draft still waiting. Returns null if its send key was already used.
+   * Like approval, it locks the conversation first, so the two cannot deadlock.
+   */
+  async startSend(input: StartSendInput): Promise<Message | null> {
+    const rows = await this.db.query<Message>(
+      `WITH saved AS (
+         INSERT INTO messages (id, location_id, conversation_id, contact_id, direction, channel, provider, body, author_type, author_id, status, send_key)
+         SELECT $2, c.location_id, c.id, c.contact_id, 'outbound', c.channel, c.provider, $4, $5, $6, 'sending', $7
+         FROM conversations c WHERE c.location_id = $1 AND c.id = $3
+         FOR UPDATE
+         ON CONFLICT (location_id, send_key) DO NOTHING
+         RETURNING *
+       ), replaced AS (
+         UPDATE reply_drafts d SET status = 'replaced', decided_by = saved.author_id, decided_at = now()
+         FROM saved
+         WHERE d.location_id = saved.location_id AND d.conversation_id = saved.conversation_id AND d.status = 'waiting'
+       )
+       SELECT * FROM saved`,
+      [
+        this.locationId,
+        nanoid(),
+        input.conversationId,
+        input.body,
+        input.authorType,
+        input.authorId,
+        input.sendKey ?? null,
+      ],
+    )
+    return rows[0] ?? null
+  }
+
+  async getBySendKey(sendKey: string): Promise<Message | null> {
+    const rows = await this.scopedSelect<Message>('SELECT * FROM messages WHERE send_key=$2', [sendKey])
+    return rows[0] ?? null
+  }
+
+  /**
+   * Save the result of a send. Only a message still `sending` changes, so a late
+   * result cannot overwrite a person's decision. The timeline event and the
+   * conversation update are part of the same statement, for confirmed sends only.
+   */
+  async finishSend(
+    id: string,
+    status: 'sent' | 'failed' | 'uncertain',
+    externalId: string | null,
+  ): Promise<Message> {
+    const rows = await this.db.query<Message>(
+      `WITH done AS (
+         UPDATE messages SET status = $3, external_id = $4
+         WHERE location_id = $1 AND id = $2 AND status = 'sending'
+         RETURNING *
+       ), event AS (
+         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload)
+         SELECT $5, location_id, contact_id, 'message', 'messages', id,
+                jsonb_build_object('direction', 'outbound', 'body', body, 'channel', channel)
+         FROM done WHERE status = 'sent'
+       ), touched AS (
+         UPDATE conversations c SET last_message_at = now()
+         FROM done WHERE done.status = 'sent' AND c.location_id = done.location_id AND c.id = done.conversation_id
+       )
+       SELECT * FROM done`,
+      [this.locationId, id, status, externalId, nanoid()],
+    )
+    if (rows[0]) return rows[0]
+    const current = await this.scopedSelect<Message>('SELECT * FROM messages WHERE id=$2', [id])
+    if (!current[0]) throw new Error('message not found')
+    return current[0]
+  }
+
+  /** Save a person's answer about an unconfirmed send. This never sends anything. */
+  async resolve(
+    conversationId: string,
+    id: string,
+    outcome: 'sent' | 'not_sent',
+    operatorId: string,
+  ): Promise<Message | null> {
+    const rows = await this.db.query<Message>(
+      `WITH done AS (
+         UPDATE messages SET status = $4, resolved_by = $5, resolved_at = now()
+         WHERE location_id = $1 AND conversation_id = $2 AND id = $3 AND ${NEEDS_CHECK}
+         RETURNING *
+       ), event AS (
+         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload)
+         SELECT $6, location_id, contact_id, 'message', 'messages', id,
+                jsonb_build_object('direction', 'outbound', 'body', body, 'channel', channel)
+         FROM done WHERE status = 'sent'
+       ), touched AS (
+         UPDATE conversations c SET last_message_at = now()
+         FROM done WHERE done.status = 'sent' AND c.location_id = done.location_id AND c.id = done.conversation_id
+       )
+       SELECT * FROM done`,
+      [this.locationId, conversationId, id, outcome === 'sent' ? 'sent' : 'failed', operatorId, nanoid()],
+    )
+    return rows[0] ?? null
+  }
+
   listByConversation(conversationId: string): Promise<Message[]> {
     return this.scopedSelect<Message>(
-      'SELECT * FROM messages WHERE conversation_id=$2 ORDER BY created_at ASC',
+      `SELECT *, (${NEEDS_CHECK}) AS needs_check FROM messages WHERE conversation_id=$2 ORDER BY created_at ASC`,
       [conversationId],
     )
   }

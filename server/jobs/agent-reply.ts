@@ -3,9 +3,10 @@ import { generateAgentText } from '../lib/agent-engine'
 import { sendOutboundMessage } from '../lib/outbound'
 import { resolveSecret as defaultResolveSecret } from '../lib/vault'
 import type { Database } from '../db/database'
+import { ConversationsRepo } from '../repos/conversations-repo'
 import { LocationsRepo } from '../repos/locations-repo'
 import { MessagesRepo } from '../repos/messages-repo'
-import { TimelineRepo } from '../repos/timeline-repo'
+import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
 import type { WorkflowDispatch } from './workflow-dispatcher'
 
 export type ReplyMode = 'approve-first' | 'autonomous'
@@ -21,6 +22,8 @@ export interface AgentReplyPayload {
   locationId: string
   conversationId: string
   contactId: string | null
+  /** The customer message to answer. Jobs queued before this field existed use the latest one. */
+  messageId?: string
 }
 
 export interface AgentReplyDeps {
@@ -30,6 +33,8 @@ export interface AgentReplyDeps {
   resolveSecret?: typeof defaultResolveSecret
   /** Passed through to the outbound path on the autonomous branch. */
   sendMessage?: typeof sendChatwootMessage
+  /** Injectable for tests — how long the autonomous branch waits for the provider. */
+  sendTimeoutMs?: number
   /** Fires `appointment_booked` when the agent books in autonomous mode, so a
    *  booking drives the same automation loop the public page does. */
   dispatch?: WorkflowDispatch
@@ -51,7 +56,7 @@ export interface AgentReplyResult {
  * D-44: the per-client Anthropic key is resolved from Vaultwarden by name
  * `<slug>:anthropic:api_key` and Haiku→Sonnet routing applies (Opus off). The
  * mode comes from the location's settings and DEFAULTS to approve-first — the
- * safe default, where the reply is persisted as a `draft` for operator approval
+ * safe default, where the reply is saved in reply_drafts for operator approval
  * and is NOT sent. Autonomous mode reuses the shared outbound path.
  */
 export async function handleAgentReply(
@@ -70,6 +75,22 @@ export async function handleAgentReply(
   const slug = location.client_slug ?? location.slug
   const apiKey = getSecret(`${slug}:anthropic:api_key`)
   if (!apiKey) return { mode, text: '', skipped: 'no anthropic api key for this client' }
+
+  const sendKey = payload.messageId ? `auto:${payload.messageId}` : null
+  let inboundId: string | null = null
+  if (mode === 'autonomous') {
+    if (sendKey && (await new MessagesRepo(db, payload.locationId).getBySendKey(sendKey))) {
+      return { mode, text: '', skipped: 'this message was already answered' }
+    }
+  } else {
+    const conversation = await new ConversationsRepo(db, payload.locationId).get(payload.conversationId)
+    const latest = conversation?.latest_inbound_id ?? null
+    inboundId = payload.messageId ?? latest
+    if (!inboundId || inboundId !== latest) return { mode, text: '', skipped: 'not the latest customer message' }
+    if ((await new ReplyDraftsRepo(db, payload.locationId).listForInbound(inboundId)).length > 0) {
+      return { mode, text: '', skipped: 'this message already has a draft' }
+    }
+  }
 
   // The tool-using agent loads its own conversation history and grounds replies
   // in real data. Writes (booking, tagging) exist ONLY in autonomous mode; in
@@ -91,30 +112,20 @@ export async function handleAgentReply(
     const result = await sendOutboundMessage(
       db,
       payload.locationId,
-      { conversationId: payload.conversationId, body: text, authorType: 'agent', authorId: null },
-      { sendMessage: deps.sendMessage, resolveSecret: getSecret },
+      { conversationId: payload.conversationId, body: text, authorType: 'agent', authorId: null, sendKey },
+      { sendMessage: deps.sendMessage, resolveSecret: getSecret, sendTimeoutMs: deps.sendTimeoutMs },
     )
-    return { mode, sent: result.ok, text }
+    return { mode, sent: result.status === 200, text }
   }
 
-  // approve-first (DEFAULT): persist a DRAFT for operator review; do NOT send.
-  const message = await new MessagesRepo(db, payload.locationId).insertOutbound({
-    conversationId: payload.conversationId,
-    contactId: payload.contactId,
-    channel: 'chatwoot',
-    provider: 'chatwoot',
-    externalId: null,
-    body: text,
-    authorType: 'agent',
-    authorId: null,
-    status: 'draft',
-  })
-  await new TimelineRepo(db, payload.locationId).add({
-    contactId: payload.contactId,
-    type: 'agent_draft',
-    refTable: 'messages',
-    refId: message.id,
-    payload: { direction: 'outbound', body: text, channel: 'chatwoot', status: 'draft' },
-  })
+  // approve-first (DEFAULT): save a draft for review. Nothing is sent, and the
+  // draft stays out of messages and the timeline.
+  const draft = await new ReplyDraftsRepo(db, payload.locationId).create(
+    payload.conversationId,
+    inboundId!,
+    text,
+    false,
+  )
+  if (!draft) return { mode, text, skipped: 'a newer customer message or draft arrived first' }
   return { mode, drafted: true, text }
 }

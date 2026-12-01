@@ -1,14 +1,21 @@
 import { ArrowLeft, MessageSquare, Phone, UserRound } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
 import { Badge } from '../../components/ui/badge'
 import { PageSpinner } from '../../components/ui/spinner'
-import { type Contact, type Conversation, type Message, api } from '../../lib/api'
+import { type Contact, type Conversation, type Message, type ReplyDraft, api } from '../../lib/api'
 import { cn, formatPhone, relativeTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { Composer } from './Composer'
+import { ReviewPanel } from './ReviewPanel'
 import { Thread } from './Thread'
+
+interface LoadedThread {
+  key: string
+  messages: Message[]
+  drafts: ReplyDraft[]
+}
 
 export function InboxPage() {
   const { current } = useTenant()
@@ -19,8 +26,14 @@ export function InboxPage() {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [contactsById, setContactsById] = useState<Record<string, Contact>>({})
   const [listStatus, setListStatus] = useState<'loading' | 'ready'>('loading')
-  const [messages, setMessages] = useState<Message[]>([])
-  const [threadStatus, setThreadStatus] = useState<'idle' | 'loading' | 'ready'>('idle')
+  const [loaded, setLoaded] = useState<LoadedThread | null>(null)
+  const [threadError, setThreadError] = useState(false)
+
+  // A late response for another conversation, or an older reload, is ignored.
+  const key = loc && id ? `${loc}/${id}` : ''
+  const openKey = useRef(key)
+  const lastRequest = useRef(0)
+  const thread = loaded?.key === key ? loaded : null
 
   const loadConversations = useCallback(async (locId: string) => {
     const [convs, contacts] = await Promise.all([api.conversations(locId), api.contacts(locId)])
@@ -30,10 +43,17 @@ export function InboxPage() {
   }, [])
 
   const loadThread = useCallback(async (locId: string, convId: string) => {
-    setThreadStatus('loading')
-    const r = await api.thread(locId, convId)
-    setMessages(r.messages)
-    setThreadStatus('ready')
+    const requestKey = `${locId}/${convId}`
+    if (openKey.current !== requestKey) return
+    const request = ++lastRequest.current
+    try {
+      const [t, d] = await Promise.all([api.thread(locId, convId), api.replyDrafts(locId, convId)])
+      if (request !== lastRequest.current) return
+      setLoaded({ key: requestKey, messages: t.messages, drafts: d.drafts })
+      setThreadError(false)
+    } catch {
+      if (request === lastRequest.current) setThreadError(true)
+    }
   }, [])
 
   useEffect(() => {
@@ -43,13 +63,18 @@ export function InboxPage() {
   }, [loc, loadConversations])
 
   useEffect(() => {
-    if (!loc || !id) {
-      setMessages([])
-      setThreadStatus('idle')
-      return
-    }
-    void loadThread(loc, id).catch(() => setThreadStatus('ready'))
-  }, [loc, id, loadThread])
+    openKey.current = key
+    lastRequest.current++
+    setThreadError(false)
+    if (loc && id) void loadThread(loc, id)
+  }, [loc, id, key, loadThread])
+
+  // Keep checking while a message is being sent. This only reads.
+  useEffect(() => {
+    if (!loc || !id || !thread?.messages.some((m) => m.status === 'sending' && !m.needs_check)) return
+    const timer = setTimeout(() => void loadThread(loc, id), 5000)
+    return () => clearTimeout(timer)
+  }, [loc, id, thread, loadThread])
 
   const nameFor = useCallback(
     (conv: Conversation): string => {
@@ -62,9 +87,9 @@ export function InboxPage() {
   const selected = useMemo(() => conversations.find((c) => c.id === id), [conversations, id])
   const selectedContact = selected?.contact_id ? contactsById[selected.contact_id] : undefined
 
-  const onSent = useCallback(() => {
+  const reload = useCallback(() => {
     if (loc && id) void loadThread(loc, id)
-    if (loc) void loadConversations(loc)
+    if (loc) void loadConversations(loc).catch(() => {})
   }, [loc, id, loadThread, loadConversations])
 
   if (!loc) {
@@ -166,9 +191,43 @@ export function InboxPage() {
                 </div>
               </div>
 
-              {threadStatus === 'loading' ? <PageSpinner /> : <Thread messages={messages} />}
+              {threadError ? (
+                <p className="flex items-center justify-between gap-2 bg-rose-50 px-4 py-2 text-xs text-rose-700">
+                  Could not load the latest messages. What you see may be out of date.
+                  <button type="button" className="font-semibold underline" onClick={reload}>
+                    Try again
+                  </button>
+                </p>
+              ) : null}
+              {thread ? (
+                <>
+                  <Thread
+                    key={`thread ${key}`}
+                    locationId={loc}
+                    conversationId={selected.id}
+                    messages={thread.messages}
+                    onChanged={reload}
+                  />
+                  <ReviewPanel
+                    key={`review ${key}`}
+                    locationId={loc}
+                    conversationId={selected.id}
+                    drafts={thread.drafts}
+                    onChanged={reload}
+                  />
+                </>
+              ) : threadError ? (
+                <div className="flex-1" />
+              ) : (
+                <PageSpinner />
+              )}
 
-              <Composer locationId={loc} conversationId={selected.id} onSent={onSent} />
+              <Composer
+                key={`composer ${key}`}
+                locationId={loc}
+                conversationId={selected.id}
+                onChanged={reload}
+              />
             </>
           )}
         </div>

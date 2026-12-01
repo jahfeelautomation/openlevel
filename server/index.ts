@@ -88,6 +88,8 @@ export interface AppDeps {
   claude?: ClaudeClient
   /** Injectable Chatwoot sender — dev-server stubs it so Send works offline. */
   sendMessage?: typeof sendChatwootMessage
+  /** Injectable for tests: how long to wait for the provider. */
+  sendTimeoutMs?: number
   /** The gateway text rail for the assistant's approve-first send_text. Prod
    *  injects the real HTTP rail; absent = texting honestly reports "not set up". */
   sendText?: SendTextFn
@@ -166,7 +168,12 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db }))
   app.route(
     '/api/loc/:loc/conversations',
-    conversationsRoute({ db: deps.db, claude: deps.claude, sendMessage: deps.sendMessage }),
+    conversationsRoute({
+      db: deps.db,
+      claude: deps.claude,
+      sendMessage: deps.sendMessage,
+      sendTimeoutMs: deps.sendTimeoutMs,
+    }),
   )
   // The "AI front door" — operator chats in plain English, the assistant reads
   // across the location with its tools and answers, and (approve-first) drafts a
@@ -280,6 +287,7 @@ async function bootstrap() {
         locationId: e.locationId,
         conversationId: e.conversationId,
         contactId: e.contactId,
+        messageId: e.messageId,
       })
       await enqueueWorkflowEvent(boss, {
         locationId: e.locationId,

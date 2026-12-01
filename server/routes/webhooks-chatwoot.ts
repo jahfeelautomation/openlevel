@@ -5,7 +5,6 @@ import { ChannelLinksRepo } from '../repos/channel-links-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { ConversationsRepo } from '../repos/conversations-repo'
 import { MessagesRepo } from '../repos/messages-repo'
-import { TimelineRepo } from '../repos/timeline-repo'
 import { parseChatwootEvent } from '../lib/chatwoot-inbound'
 
 /**
@@ -76,15 +75,6 @@ export function chatwootWebhookRoute(deps: ChatwootWebhookDeps): Hono {
       body: event.body,
     })
     if (!message) return c.json({ ok: true, deduped: true }, 200)
-
-    await new TimelineRepo(deps.db, loc).add({
-      contactId: contact.id,
-      type: 'message',
-      refTable: 'messages',
-      refId: message.id,
-      payload: { direction: 'inbound', body: event.body, channel: 'chatwoot' },
-    })
-    await conversations.touch(conversation.id)
 
     if (deps.onInbound) {
       await deps.onInbound({

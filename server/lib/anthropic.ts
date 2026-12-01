@@ -69,7 +69,7 @@ type Turn = MessageParam & { content: string }
  */
 export function buildMessages(timeline: { type: string; payload: Record<string, unknown> }[]): Turn[] {
   const chronological = timeline
-    .slice()
+    .filter((t) => t.type !== 'agent_draft') // saved by older versions, never sent
     .reverse() // stored newest-first -> chronological for the prompt
     .map((t) => t.payload as { direction?: string; body?: string })
     .map((p): Turn => ({ role: p.direction === 'outbound' ? 'assistant' : 'user', content: (p.body ?? '').trim() }))

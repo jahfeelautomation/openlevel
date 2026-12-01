@@ -1,21 +1,83 @@
 import { Sparkles } from 'lucide-react'
-import { useEffect, useRef } from 'react'
-import type { Message } from '../../lib/api'
+import { useEffect, useRef, useState } from 'react'
+import { Button } from '../../components/ui/button'
+import { ApiError, type Message, api } from '../../lib/api'
 import { cn, relativeTime } from '../../lib/utils'
 
-function Bubble({ message }: { message: Message }) {
-  const outbound = message.direction === 'outbound'
-  const isAgent = message.author_type === 'agent'
-  const isDraft = message.status === 'draft'
+/** What to tell the operator about an outbound message. Nothing for a normal send. */
+function statusLabel(m: Message): { text: string; className: string } | null {
+  if (m.direction !== 'outbound') return null
+  const bad = 'font-medium text-rose-700'
+  if (m.status === 'draft') return { text: 'Old draft, never sent', className: 'font-medium text-brand-600' }
+  if (m.status === 'failed') return { text: m.resolved_at ? 'Marked as not sent' : 'Not sent', className: bad }
+  if (m.status === 'uncertain' || m.needs_check) {
+    return { text: 'Not confirmed', className: 'font-medium text-amber-700' }
+  }
+  if (m.status === 'sending') return { text: 'Sending…', className: '' }
+  if (m.resolved_at) return { text: 'Marked as sent', className: '' }
+  return null
+}
+
+/** Records what a person found out about an unconfirmed message. It never sends. */
+function CheckSend({ onAnswer }: { onAnswer: (outcome: 'sent' | 'not_sent') => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const busyNow = useRef(false)
+
+  async function answer(outcome: 'sent' | 'not_sent') {
+    if (busyNow.current) return
+    busyNow.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      await onAnswer(outcome)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not save your answer.')
+    } finally {
+      busyNow.current = false
+      setBusy(false)
+    }
+  }
 
   return (
-    <div className={cn('flex w-full', outbound ? 'justify-end' : 'justify-start')}>
+    <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+      <p>
+        This may or may not have reached the customer. Check your messaging provider, then record what
+        happened. OpenLevel will not send it again.
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void answer('sent')}>
+          It was sent
+        </Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void answer('not_sent')}>
+          It was not sent
+        </Button>
+      </div>
+      {error ? <p className="mt-2 text-rose-700">{error}</p> : null}
+    </div>
+  )
+}
+
+function Bubble({
+  message,
+  onAnswer,
+}: {
+  message: Message
+  onAnswer: (outcome: 'sent' | 'not_sent') => Promise<void>
+}) {
+  const outbound = message.direction === 'outbound'
+  const isAgent = message.author_type === 'agent'
+  const label = statusLabel(message)
+  const unsent = label !== null && message.status !== 'sent'
+
+  return (
+    <div data-message={message.id} className={cn('flex w-full', outbound ? 'justify-end' : 'justify-start')}>
       <div className={cn('max-w-[72%]', outbound ? 'items-end' : 'items-start')}>
         <div
           className={cn(
             'rounded-2xl px-4 py-2.5 text-sm shadow-sm',
             outbound
-              ? isDraft
+              ? unsent
                 ? 'border border-dashed border-brand-400 bg-brand-50 text-brand-900'
                 : 'bg-brand-600 text-white'
               : 'border border-slate-200 bg-white text-slate-800',
@@ -34,16 +96,35 @@ function Bubble({ message }: { message: Message }) {
               <Sparkles className="h-3 w-3" /> AI
             </span>
           ) : null}
-          {isDraft ? <span className="font-medium text-brand-600">Draft</span> : null}
+          {label ? <span className={label.className}>{label.text}</span> : null}
           <span>{relativeTime(message.created_at)}</span>
         </div>
+        {message.needs_check ? <CheckSend onAnswer={onAnswer} /> : null}
       </div>
     </div>
   )
 }
 
 /** The message transcript for one conversation, auto-scrolled to the latest. */
-export function Thread({ messages }: { messages: Message[] }) {
+export function Thread({
+  locationId,
+  conversationId,
+  messages,
+  onChanged,
+}: {
+  locationId: string
+  conversationId: string
+  messages: Message[]
+  onChanged: () => void
+}) {
+  async function answer(messageId: string, outcome: 'sent' | 'not_sent') {
+    try {
+      await api.resolveMessage(locationId, conversationId, messageId, outcome)
+    } finally {
+      onChanged()
+    }
+  }
+
   const endRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
@@ -54,7 +135,7 @@ export function Thread({ messages }: { messages: Message[] }) {
       {messages.length === 0 ? (
         <p className="py-8 text-center text-sm text-slate-400">No messages yet.</p>
       ) : (
-        messages.map((m) => <Bubble key={m.id} message={m} />)
+        messages.map((m) => <Bubble key={m.id} message={m} onAnswer={(o) => answer(m.id, o)} />)
       )}
       <div ref={endRef} />
     </div>

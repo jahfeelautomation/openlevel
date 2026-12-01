@@ -1,5 +1,7 @@
 # CLAUDE.md — Open Level
 
+Start with [AGENTS.md](AGENTS.md) to find the contract for the workflow you are changing.
+
 ## Source of Truth
 This repo is the source of truth: the code, `README.md`, and `openconnector/CLAUDE.md` for the mobile app.
 

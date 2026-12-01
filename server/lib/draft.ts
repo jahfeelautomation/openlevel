@@ -2,6 +2,7 @@ import type { Database } from '../db/database'
 import { type ClaudeClient, DRAFT_MODEL } from '../jobs/agent-reply'
 import { ConversationsRepo } from '../repos/conversations-repo'
 import { LocationsRepo } from '../repos/locations-repo'
+import { type ReplyDraft, ReplyDraftsRepo } from '../repos/reply-drafts-repo'
 import { generateAgentText } from './agent-engine'
 import { resolveSecret as defaultResolveSecret } from './vault'
 
@@ -14,18 +15,18 @@ export interface DraftDeps {
 
 export interface DraftResult {
   ok: boolean
-  status: 200 | 400 | 404
+  status: 200 | 400 | 404 | 409
   text?: string
+  draft?: ReplyDraft & { outdated: boolean }
   error?: string
 }
 
 /**
- * Generate an AI draft reply for one conversation WITHOUT persisting or sending
- * it — this backs the "Draft from agent" button in the composer (the
- * approve-first UX). The per-client Anthropic key is resolved by name
- * `<slug>:anthropic:api_key` (D-44/D-36) and Haiku is the draft model (Opus
- * off). The operator edits/approves the text and sends it through the normal
- * outbound path, so nothing here writes to the database.
+ * Save an AI draft for the latest customer message when an operator asks for one
+ * ("Draft from agent"), or return the draft already waiting. It never sends: the
+ * operator reviews it like any other draft. The per-client Anthropic key is
+ * resolved by name `<slug>:anthropic:api_key` (D-44/D-36) and Haiku is the draft
+ * model (Opus off). Rules: workflows/reply-approval/CONTEXT.md.
  */
 export async function draftConversationReply(
   deps: DraftDeps,
@@ -45,6 +46,12 @@ export async function draftConversationReply(
   const conversation = await new ConversationsRepo(db, locationId).get(conversationId)
   if (!conversation) return { ok: false, status: 404, error: 'conversation not found' }
 
+  const inboundId = conversation.latest_inbound_id
+  if (!inboundId) return { ok: false, status: 409, error: 'There is no customer message to answer yet.' }
+  const drafts = new ReplyDraftsRepo(db, locationId)
+  const existing = await current(drafts, inboundId)
+  if (existing) return existing
+
   // Draft path is ALWAYS read-only: allowWrites:false withholds the write tools
   // and refuses them in the dispatcher, so the agent grounds the draft against
   // real data but never books, tags, or sends. The operator approves the text.
@@ -58,5 +65,26 @@ export async function draftConversationReply(
     settings: location.settings as Record<string, unknown> | null,
     allowWrites: false,
   })
-  return { ok: true, status: 200, text }
+  const draft = await drafts.create(conversationId, inboundId, text, true)
+  if (draft) return { ok: true, status: 200, text, draft: { ...draft, outdated: false } }
+  return (
+    (await current(drafts, inboundId)) ?? {
+      ok: false,
+      status: 409,
+      error: 'The customer wrote again. Ask for a new draft.',
+    }
+  )
+}
+
+/** The answer when this customer message already has a waiting or approved draft. */
+async function current(drafts: ReplyDraftsRepo, inboundId: string): Promise<DraftResult | null> {
+  const all = await drafts.listForInbound(inboundId)
+  const waiting = all.find((d) => d.status === 'waiting')
+  if (waiting) {
+    return { ok: true, status: 200, text: waiting.draft_text, draft: { ...waiting, outdated: false } }
+  }
+  if (all.some((d) => d.status === 'approved')) {
+    return { ok: false, status: 409, error: 'A reply to this message was already approved.' }
+  }
+  return null
 }

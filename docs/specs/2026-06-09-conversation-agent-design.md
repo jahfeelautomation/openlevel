@@ -80,6 +80,9 @@ knowledge-base facts; tool guidance; and, when `!allowWrites`, an explicit "you
 may look things up but you cannot take any action — propose, do not act" clause.
 
 ### Rewire
+Update: how drafts are saved and sent has changed. See
+[the reply approval contract](../../workflows/reply-approval/CONTEXT.md).
+
 - `jobs/agent-reply.ts`: build messages+tools+system; `allowWrites = mode ===
   'autonomous'`; run `runToolConversation`; autonomous → send the final text,
   approve-first → persist the `draft` (unchanged). Add `dispatch?` to deps so

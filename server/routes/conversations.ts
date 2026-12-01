@@ -6,10 +6,11 @@ import type { Database } from '../db/database'
 import type { ClaudeClient } from '../jobs/agent-reply'
 import { sendChatwootMessage } from '../lib/chatwoot-client'
 import { draftConversationReply } from '../lib/draft'
-import { sendOutboundMessage } from '../lib/outbound'
+import { approveReplyDraft, sendOutboundMessage } from '../lib/outbound'
 import { resolveSecret } from '../lib/vault'
 import { ConversationsRepo } from '../repos/conversations-repo'
 import { MessagesRepo } from '../repos/messages-repo'
+import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
 
 export interface ConversationsDeps {
   db: Database
@@ -17,11 +18,15 @@ export interface ConversationsDeps {
   sendMessage?: typeof sendChatwootMessage
   /** Injectable for tests — defaults to the env/Vaultwarden secret resolver. */
   resolveSecret?: typeof resolveSecret
+  /** Injectable for tests — how long to wait for the provider. */
+  sendTimeoutMs?: number
   /** Claude client for the "Draft from agent" button. When unset, /draft is 501. */
   claude?: ClaudeClient
 }
 
-const sendSchema = z.object({ body: z.string().min(1) })
+const sendSchema = z.object({ body: z.string().min(1), sendKey: z.string().min(8).max(100).optional() })
+const resolveSchema = z.object({ outcome: z.enum(['sent', 'not_sent']) })
+const approveSchema = z.object({ text: z.string().trim().min(1) })
 
 /**
  * Conversations for the current location. Mounted behind operatorAuth +
@@ -51,19 +56,70 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
     const loc = c.get('locationId')
     const operatorId = c.get('operatorId')
     const id = c.req.param('id')
-    const { body } = c.req.valid('json')
+    const { body, sendKey } = c.req.valid('json')
     const result = await sendOutboundMessage(
       deps.db,
       loc,
-      { conversationId: id, body, authorType: 'operator', authorId: operatorId },
-      { sendMessage: deps.sendMessage, resolveSecret: deps.resolveSecret },
+      {
+        conversationId: id,
+        body,
+        authorType: 'operator',
+        authorId: operatorId,
+        sendKey: sendKey ? `manual:${sendKey}` : null,
+      },
+      deps,
     )
-    if (!result.ok) return c.json({ error: result.error }, result.status)
-    return c.json({ ok: true, message: result.message })
+    if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status)
+    return c.json({ ok: true, message: result.message }, result.status)
   })
 
-  // "Draft from agent" — generate an AI reply for the operator to review/edit.
-  // Does NOT persist or send; the operator approves by sending normally.
+  // A person records what happened to an unconfirmed send. This never sends.
+  app.post('/:id/messages/:messageId/resolve', zValidator('json', resolveSchema), async (c) => {
+    const loc = c.get('locationId')
+    const id = c.req.param('id')
+    if (!(await new ConversationsRepo(deps.db, loc).get(id))) return c.json({ error: 'not found' }, 404)
+    const message = await new MessagesRepo(deps.db, loc).resolve(
+      id,
+      c.req.param('messageId'),
+      c.req.valid('json').outcome,
+      c.get('operatorId'),
+    )
+    if (!message) return c.json({ error: 'This message does not need checking.' }, 409)
+    return c.json({ ok: true, message })
+  })
+
+  app.get('/:id/reply-drafts', async (c) => {
+    const drafts = await new ReplyDraftsRepo(deps.db, c.get('locationId')).listWaiting(c.req.param('id'))
+    return c.json({ drafts })
+  })
+
+  app.post('/:id/reply-drafts/:draftId/approve', zValidator('json', approveSchema), async (c) => {
+    const result = await approveReplyDraft(
+      deps.db,
+      c.get('locationId'),
+      {
+        conversationId: c.req.param('id'),
+        draftId: c.req.param('draftId'),
+        text: c.req.valid('json').text,
+        operatorId: c.get('operatorId'),
+      },
+      deps,
+    )
+    if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status)
+    return c.json({ ok: true, message: result.message }, result.status)
+  })
+
+  app.post('/:id/reply-drafts/:draftId/reject', async (c) => {
+    const loc = c.get('locationId')
+    const id = c.req.param('id')
+    if (!(await new ConversationsRepo(deps.db, loc).get(id))) return c.json({ error: 'not found' }, 404)
+    const draft = await new ReplyDraftsRepo(deps.db, loc).reject(id, c.req.param('draftId'), c.get('operatorId'))
+    if (!draft) return c.json({ error: 'This draft was already decided.' }, 409)
+    return c.json({ ok: true })
+  })
+
+  // "Draft from agent" — save an AI draft for the operator to review, or return
+  // the one already waiting. Never sends. `text` is kept for older clients.
   app.post('/:id/draft', async (c) => {
     if (!deps.claude) return c.json({ error: 'drafting is not configured' }, 501)
     const loc = c.get('locationId')
@@ -74,7 +130,7 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
       id,
     )
     if (!result.ok) return c.json({ error: result.error }, result.status)
-    return c.json({ text: result.text })
+    return c.json({ text: result.text, draft: result.draft })
   })
 
   return app

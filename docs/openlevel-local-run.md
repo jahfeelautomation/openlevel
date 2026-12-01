@@ -7,7 +7,7 @@ The setup steps are in the [README](../README.md#getting-started). This page exp
 - **Database:** `server/dev-server.ts` starts Postgres in memory with PGlite and applies `db/schema.sql`, the same schema file used for a real Postgres.
 - **Demo data:** `db/seed.ts` adds one made-up business with contacts, conversations, deals, calendars and automations. It does nothing if a location already exists.
 - **AI replies:** the demo server returns a canned reply, so you do not need an API key.
-- **Chatwoot:** the demo server uses a fake sender. Replies are saved in the demo, and no customer gets them.
+- **Chatwoot:** the demo server uses a fake sender. Replies are saved in the demo, and no customer gets them. To try a failed send, put `[refused]` in a reply (the provider says no) or `[no answer]` (the provider never replies, so the result is unknown after 15 seconds).
 - **Automations:** these run inside the demo server. SMS and email steps are written to the contact's timeline, not delivered.
 
 Other integrations are not replaced with stand-ins. Do not add real keys or accounts to the demo.
@@ -17,7 +17,7 @@ To keep your data, follow "Running against a real Postgres" in the README.
 
 ## Where to look first
 
-1. **Conversations:** open a thread and select "Draft from agent". The reply appears in the box for you to edit. It is not sent until you send it.
+1. **Conversations:** open a thread and select "Draft from agent". The AI reply appears above the message box. Edit it, then approve or reject it. It is not sent until you approve it. The rules are in [the reply approval contract](../workflows/reply-approval/CONTEXT.md).
 2. **Contacts:** open a contact to see their notes, tasks and timeline.
 3. **Opportunities:** see the deals on the Cash Offer Pipeline.
 4. **Calendars and Automations:** see the demo appointments, and the earlier runs of the "New lead welcome" automation.

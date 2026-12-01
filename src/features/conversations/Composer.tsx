@@ -1,58 +1,70 @@
 import { Send, Sparkles } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useState } from 'react'
+import { nanoid } from 'nanoid'
+import { type KeyboardEvent, useRef, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Textarea } from '../../components/ui/textarea'
 import { ApiError, api } from '../../lib/api'
 
-/** Operator message composer with a "Draft from agent" button (approve-first:
- *  the AI fills the box, the operator edits and sends). */
+/** Operator message composer. "Draft from agent" adds an AI reply to the review
+ *  panel above it. Key it by conversation, so nothing carries over. */
 export function Composer({
   locationId,
   conversationId,
-  onSent,
+  onChanged,
 }: {
   locationId: string
   conversationId: string
-  onSent: () => void
+  onChanged: () => void
 }) {
   const [body, setBody] = useState('')
   const [sending, setSending] = useState(false)
   const [drafting, setDrafting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  // Clear the box when switching conversations.
-  useEffect(() => {
-    setBody('')
-    setError(null)
-  }, [conversationId])
+  // React state updates too late to stop a second click, so refs do it.
+  const sendingNow = useRef(false)
+  const draftingNow = useRef(false)
+  // Kept after an unclear error, so trying the same text again cannot send it twice.
+  const lastTry = useRef<{ text: string; key: string } | null>(null)
 
   async function send() {
     const text = body.trim()
-    if (!text || sending) return
+    if (!text || sendingNow.current) return
+    sendingNow.current = true
     setSending(true)
     setError(null)
+    if (lastTry.current?.text !== text) lastTry.current = { text, key: nanoid() }
     try {
-      await api.sendMessage(locationId, conversationId, text)
+      await api.sendMessage(locationId, conversationId, text, lastTry.current.key)
+      lastTry.current = null
       setBody('')
-      onSent()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Failed to send message.')
+      // These answers are final, so sending the same text again is a new message.
+      if (e instanceof ApiError && e.status < 500 && e.status !== 408) {
+        lastTry.current = null
+        setError(e.message)
+      } else {
+        setError('No clear answer from OpenLevel. Check the messages above before you try again.')
+      }
     } finally {
+      sendingNow.current = false
       setSending(false)
+      onChanged()
     }
   }
 
   async function draftFromAgent() {
-    if (drafting) return
+    if (draftingNow.current) return
+    draftingNow.current = true
     setDrafting(true)
     setError(null)
     try {
-      const r = await api.draft(locationId, conversationId)
-      setBody(r.text)
+      await api.draft(locationId, conversationId)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Failed to draft a reply.')
     } finally {
+      draftingNow.current = false
       setDrafting(false)
+      onChanged()
     }
   }
 
@@ -73,6 +85,7 @@ export function Composer({
         value={body}
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={onKeyDown}
+        disabled={sending}
         placeholder="Write a reply…"
       />
       <div className="mt-2 flex items-center justify-between gap-2">

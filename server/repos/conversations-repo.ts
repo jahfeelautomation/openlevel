@@ -11,6 +11,8 @@ export interface Conversation {
   status: string
   assignee: string | null
   last_message_at: string | null
+  /** The newest customer message. A reply draft for any other message is outdated. */
+  latest_inbound_id?: string | null
   created_at: string
 }
 

@@ -179,20 +179,13 @@ export async function seedDatabase(db: Database): Promise<void> {
 
     let mid = 1
     for (const body of t.inbound) {
-      const msg = await messages.insertInbound({
+      await messages.insertInbound({
         conversationId: conversation.id,
         contactId: contact.id,
         channel: 'chatwoot',
         provider: 'chatwoot',
         externalId: `${t.cwConv}-in-${mid++}`,
         body,
-      })
-      await timeline.add({
-        contactId: contact.id,
-        type: 'message',
-        refTable: 'messages',
-        refId: msg?.id,
-        payload: { direction: 'inbound', body, channel: 'chatwoot' },
       })
     }
 
