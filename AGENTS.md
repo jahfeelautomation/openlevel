@@ -6,6 +6,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 |---|---|
 | Follow the repo rules or find a part of the code | [CLAUDE.md](CLAUDE.md) |
 | Run the local demo with sample data | [docs/openlevel-local-run.md](docs/openlevel-local-run.md) |
+| Change how a deal is moved, marked won or lost, or edited | [workflows/deal-updates/CONTEXT.md](workflows/deal-updates/CONTEXT.md) |
 | Change how AI replies are drafted, approved or sent | [workflows/reply-approval/CONTEXT.md](workflows/reply-approval/CONTEXT.md) |
 | Add a workflow, with or without AI | Copy [workflows/_templates/CONTEXT.md](workflows/_templates/CONTEXT.md) into a new folder under `workflows/` |
 

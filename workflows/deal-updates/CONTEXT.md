@@ -1,0 +1,88 @@
+# Deal updates: change one deal without losing part of the change
+
+One job: take one request to change an existing deal, and either save all of it or refuse it and save nothing.
+
+## Inputs
+
+- This run: the deal, the requested change, and the target stage if the deal is moving
+- Every run: the signed-in operator and the location (sub-account) they can use
+
+Do not load: another location's deals or stages, contacts, conversations or automations.
+
+To change this workflow, start with these files:
+
+- [server/routes/opportunities.ts](../../server/routes/opportunities.ts): only `patchSchema` and the `PATCH /:id` route
+- [server/repos/opportunities-repo.ts](../../server/repos/opportunities-repo.ts): only `move`, `setStatus` and `update`
+- [server/lib/operator-tools.ts](../../server/lib/operator-tools.ts): only the `move_opportunity` and
+  `set_opportunity_status` cases, and `confirmOperatorWrite`
+- [mcp/server.mjs](../../mcp/server.mjs): only `update_opportunity`
+
+## Three kinds of change
+
+A request makes one kind of change:
+
+- **Stage:** `stageId`
+- **Status:** `status` (open, won, lost or abandoned)
+- **Details:** any of `name`, `valueCents`, `contactId`, `source` and `assignee`, together
+
+`null` clears a contact, source or assignee. It still counts as a change.
+
+## Steps
+
+There are three ways to ask for a change. Only the in-app assistant needs a second confirmation.
+
+| Step | Code | AI | Person |
+|---|---|---|---|
+| 1a. Ask in the web app | Sends only the stage or only the status | None | Drags the deal or sets its status |
+| 1b. Ask the in-app assistant | Checks the suggested change. Saves nothing yet. It can suggest a stage or status change, not a details change | Suggests one change | Reads the suggestion and confirms it, or leaves it |
+| 1c. Use the MCP | Refuses a mixed change before calling the API. **Has no confirmation step of its own** | An AI connected to the MCP can make the change | Chooses which AI can use the MCP, and its operator login |
+| 2. Check the change | The API refuses mixed changes. For a move, it checks that the stage is in the deal's pipeline and location. The assistant makes one kind of change and repeats its checks after the person confirms | None | None |
+| 3. Save it | Saves the change with one database update, limited to this location | None | None |
+
+## Rules
+
+Code enforces these. The API and assistant tests use a stand-in database, and the MCP test uses a stand-in API.
+Nothing here was checked in the app, because the web app never sends a mixed change.
+
+| # | Rule | Proof |
+|---|---|---|
+| 1 | The API refuses a mixed change before any database call. The error says nothing was changed | `a mixed deal update is refused before any database call (%s)`, all 7 cases |
+| 2 | A `null` detail counts as a change, so sending one with a stage or status is also refused | `a mixed deal update is refused before any database call (%s)`, the "stage and clearing the contact" case. Clearing a source or assignee uses the same check but has no case of its own |
+| 3 | Every detail, including source and assignee, counts as part of the details group | `a mixed deal update is refused before any database call (%s)`. Its cases cover name, value, contact, source and assignee |
+| 4 | The details can all be changed in one request, with one database update | `all the deal details can be changed in one request` |
+| 5 | The API refuses to move a deal to a stage in another pipeline | `PATCH /:id rejects moving a card into another pipeline stage (400)`. It checks the answer, not that nothing was saved |
+| 6 | The MCP refuses a mixed change before it calls the API | `a mixed deal update is refused before any call, so no half-change is reported as done` |
+| 7 | The assistant refuses to suggest moving a deal to another pipeline's stage | `move_opportunity rejects a stage from a different pipeline before proposing`. No test covers the same check when a person confirms |
+
+## Outputs
+
+- The updated deal, with a new `updated_at`. There is no history of earlier stages, statuses or details
+
+## When something goes wrong
+
+| What happened | What is saved | What a person does |
+|---|---|---|
+| A request mixes kinds of change | Nothing | Sends each kind of change separately |
+| The stage is unknown or in another pipeline | Nothing | Picks a stage in the deal's own pipeline |
+| The deal is missing, or in another location | Nothing | Refreshes the board |
+| A separate request fails after an earlier one worked | Only the earlier change | Checks the deal, then sends only the missing change |
+
+## Check
+
+- Automated: `npx vitest run server/routes/opportunities.test.ts server/repos/opportunities-repo.test.ts
+  server/lib/operator-tools.test.ts`
+- MCP: run `npm test` in `mcp/`, after installing that folder's packages
+- In the app: move a deal, then mark it won. Refresh. Both changes should still be there
+- A person checks: whether the stage, status and details are right for the customer
+
+## Known limits
+
+- Separate requests are separate saves. To save a stage and status together, the API would need a new design.
+- An empty request changes nothing but `updated_at`, and the API still answers ok.
+- The API does not check that `contactId` is a contact in this location when a deal is created or changed.
+- If two people change the same thing, the later save wins. There is no warning.
+- The stage is checked just before the move is saved, not in the same database update.
+- The server cannot tell an AI using an operator login from a person. Connecting an AI to the MCP lets it change deals
+  without a confirmation step in Open Level.
+- The mobile app only shows deals.
+- This contract does not cover creating deals or changing pipelines.

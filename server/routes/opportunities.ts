@@ -80,9 +80,27 @@ export function opportunitiesRoute(deps: {
     const loc = c.get('locationId')
     const id = c.req.param('id')
     const body = c.req.valid('json')
-    const repo = new OpportunitiesRepo(deps.db, loc)
 
-    // One concern per call: move (drag-drop) > status (won/lost) > field edit.
+    // Each kind of change is saved separately, so a mixed request is refused
+    // before anything is read or saved. Compare with undefined: null clears a
+    // field, so it counts as a change.
+    const { stageId, status, ...details } = body
+    const kinds = [
+      stageId !== undefined,
+      status !== undefined,
+      Object.values(details).some((value) => value !== undefined),
+    ].filter(Boolean).length
+    if (kinds > 1) {
+      return c.json(
+        {
+          error:
+            'one kind of change per request: stageId, or status, or details (name, valueCents, contactId, source, assignee). Nothing was changed.',
+        },
+        400,
+      )
+    }
+
+    const repo = new OpportunitiesRepo(deps.db, loc)
     let opportunity
     if (body.stageId !== undefined) {
       // The card stays in its own pipeline; a move may only target a stage that

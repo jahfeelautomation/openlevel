@@ -177,3 +177,42 @@ test('PATCH /:id rejects an invalid status (400)', async () => {
   const res = await patchJson(harness(db), '/o1', { status: 'banana' })
   expect(res.status).toBe(400)
 })
+
+test.each<[string, Record<string, unknown>]>([
+  ['stage and status', { stageId: 's2', status: 'won' }],
+  ['stage and value', { stageId: 's2', valueCents: 0 }],
+  ['stage and clearing the contact', { stageId: 's2', contactId: null }],
+  ['status and name', { status: 'won', name: 'New name' }],
+  ['status and source', { status: 'won', source: 'Referral' }],
+  ['status and assignee', { status: 'lost', assignee: 'Sam' }],
+  ['stage, status and details', { stageId: 's2', status: 'won', name: 'New name' }],
+])('a mixed deal update is refused before any database call (%s)', async (_label, patch) => {
+  const db = new FakeDatabase()
+  // Rows that would let each kind of change succeed if the request were not refused.
+  db.enqueue([{ id: 'o1', pipeline_id: 'p1', stage_id: 's1' }])
+  db.enqueue([{ id: 's2', location_id: 'locA', pipeline_id: 'p1' }])
+  db.enqueue([{ id: 'o1', stage_id: 's2' }])
+  const res = await patchJson(harness(db), '/o1', patch)
+
+  expect(res.status).toBe(400)
+  expect(((await res.json()) as { error: string }).error).toMatch(
+    /^one kind of change per request.*Nothing was changed\.$/,
+  )
+  expect(db.calls).toEqual([])
+})
+
+test('all the deal details can be changed in one request', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([{ id: 'o1', name: 'New name' }])
+  const res = await patchJson(harness(db), '/o1', {
+    name: 'New name',
+    valueCents: 100,
+    contactId: null,
+    source: 'Referral',
+    assignee: 'Sam',
+  })
+
+  expect(res.status).toBe(200)
+  expect(db.calls).toHaveLength(1)
+  expect(db.calls[0]?.params).toEqual(['locA', 'New name', 100, null, 'Referral', 'Sam', 'o1'])
+})
