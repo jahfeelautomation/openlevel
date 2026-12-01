@@ -11,7 +11,12 @@ export interface WorkflowEvent {
   locationId: string
   triggerType: TriggerType
   contactId: string | null
+  /** Identifies the event however many times it is queued. Build it with `eventKey()`. */
+  eventKey: string
 }
+
+/** An event as read from the queue. Jobs queued before events had keys have none. */
+export type QueuedWorkflowEvent = Omit<WorkflowEvent, 'eventKey'> & { eventKey?: string }
 
 /**
  * What a route calls when something happens that workflows can trigger on. In
@@ -33,12 +38,13 @@ export type WorkflowDispatch = (event: WorkflowEvent) => void | Promise<void>
  * here.
  *
  * One workflow that can't start doesn't hold up the others: the rest are tried
- * first, then this throws so the event is retried. `eventKey` identifies the
- * event across those retries, so a workflow it already started isn't run twice.
+ * first, then this throws so the event is retried. The event's key means a
+ * workflow it already started isn't run twice. `opts.eventKey` is used only when
+ * the event has no key of its own.
  */
 export async function dispatchWorkflowEvent(
   deps: WorkflowRunnerDeps,
-  event: WorkflowEvent,
+  event: QueuedWorkflowEvent,
   opts: { eventKey?: string } = {},
 ): Promise<WorkflowRun[]> {
   const live = await new WorkflowsRepo(deps.db, event.locationId).listLiveByTrigger(
@@ -58,7 +64,7 @@ export async function dispatchWorkflowEvent(
             contactId: event.contactId,
             triggerType: event.triggerType,
           },
-          { requiresLive: true, eventKey: opts.eventKey },
+          { requiresLive: true, eventKey: event.eventKey ?? opts.eventKey },
         ),
       )
     } catch (err) {

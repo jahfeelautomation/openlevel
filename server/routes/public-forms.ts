@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { eventKey } from '../lib/event-key'
 import { renderFormNotFound, renderFormPage } from '../lib/form-page'
 import { readFields } from '../lib/page-html'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -88,7 +89,7 @@ export function publicFormsRoute(deps: {
 
     // STORE the submission — the form's distinguishing capability. The operator
     // submissions viewer reads these raw values back per form.
-    await new FormSubmissionsRepo(deps.db, loc).create({
+    const submission = await new FormSubmissionsRepo(deps.db, loc).create({
       formId: form.id,
       contactId: contact.id,
       values,
@@ -104,7 +105,12 @@ export function publicFormsRoute(deps: {
     })
 
     // Drive the capture → automation loop: a live contact_created workflow runs.
-    await deps.dispatch?.({ locationId: loc, triggerType: 'contact_created', contactId: contact.id })
+    await deps.dispatch?.({
+      locationId: loc,
+      triggerType: 'contact_created',
+      contactId: contact.id,
+      eventKey: eventKey('contact_created', 'form_submission', submission.id),
+    })
 
     return c.json({ ok: true, contactId: contact.id })
   })

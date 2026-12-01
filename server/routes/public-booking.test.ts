@@ -267,3 +267,21 @@ test('POST book is 404 for a calendar that is not booking-enabled', async () => 
   })
   expect(res.status).toBe(404)
 })
+
+test('POST book keys its event by the saved appointment', async () => {
+  const { app, db } = await setup()
+  const res = await app.request('/loc_test/cash-offer/book', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      start: FIRST_SLOT,
+      end: '2025-06-09T13:30:00.000Z',
+      name: 'Olivia Reed',
+      email: 'olivia@example.com',
+    }),
+  })
+  const { appointmentId } = (await res.json()) as { appointmentId: string }
+
+  const runs = await db.query<{ event_key: string | null }>('SELECT event_key FROM workflow_runs')
+  expect(runs).toEqual([{ event_key: `appointment_booked:appointment:${appointmentId}` }])
+})

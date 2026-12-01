@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { eventKey } from '../lib/event-key'
 import { renderProposalNotFound, renderProposalPage } from '../lib/proposal-page'
 import { LocationsRepo } from '../repos/locations-repo'
 import { ProposalsRepo } from '../repos/proposals-repo'
@@ -91,6 +92,7 @@ export function publicProposalsRoute(deps: {
       locationId: loc,
       triggerType: 'proposal_signed',
       contactId: signed.contact_id,
+      eventKey: eventKey('proposal_signed', 'proposal', signed.id),
     })
 
     return c.json({ ok: true, signer_name: signed.signer_name, signed_at: signed.signed_at })

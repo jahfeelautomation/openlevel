@@ -1,0 +1,104 @@
+# Automation start: turn one event into at most one run per automation
+
+One job: when something happens, start each live automation that listens for it, once. This contract ends when the
+run is saved.
+
+## Inputs
+
+- This run: one event, which holds its location, trigger, contact and key. The key is built from the saved record
+  that shows the event happened
+- Every run: the location's live automations for that trigger, and each one's saved steps
+
+Do not load: other locations, draft automations, or the conversation and its messages.
+
+Live state stays in Postgres, not in files. The database has to refuse a second run when two servers handle the same
+event at once, and a file can't do that.
+
+To change this workflow, start with these files:
+
+- Keys: [event-key.ts](../../server/lib/event-key.ts)
+- Events and starting runs: [workflow-dispatcher.ts](../../server/jobs/workflow-dispatcher.ts)
+- Queue and worker: [boss.ts](../../server/jobs/boss.ts)
+- Saving a run once: [workflow-runs-repo.ts](../../server/repos/workflow-runs-repo.ts) and the `runs_by_event` index
+  in [schema.sql](../../db/schema.sql)
+
+## Steps
+
+| Step | Code | AI | Person |
+|---|---|---|---|
+| 1. Set up | Saves the automation, its trigger and its steps | None | Builds it and turns it on or off |
+| 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking | None. A visitor, customer or team member may have done it |
+| 3. Queue | Puts the event and its key in one job. In the local demo, handles it right away | None | None |
+| 4. Start runs | Finds the live automations for the trigger and saves at most one run of each for this key. If one can't start, tries the others and then retries | None | None |
+| 5. Review | Shows each automation's saved runs | None | Checks the runs |
+
+## Keys
+
+A key is `<trigger>:<record>:<record ID>`. The record is saved before the event is sent.
+
+| What happened | Trigger | Record |
+|---|---|---|
+| Public booking, or a booking by the AI agent | `appointment_booked` | `appointment` |
+| Form sent | `contact_created` | `form_submission` |
+| Funnel page sent | `contact_created` | `funnel_submission`, using the ID of its timeline entry because no other record is saved |
+| Survey sent | `survey_submitted`, then `contact_created` | `survey_submission` |
+| Deal created | `opportunity_created` | `opportunity` |
+| Proposal signed | `proposal_signed` | `proposal` |
+| Known contact opens a trigger link | `trigger_link_clicked` | `trigger_link_click` |
+| Customer message | `inbound_message` | `message` |
+
+## Rules
+
+Code enforces these. Each proof names a test or a check. Rule 1 has one test for each source. None of
+these rules has been tested in the app or live.
+
+| # | Rule | Proof |
+|---|---|---|
+| 1 | Each event carries a key built from its saved record | Public booking: `POST book keys its event by the saved appointment`. AI agent booking: `book_appointment books the conversation contact, writes the timeline, and dispatches`. Form: `each form submission is its own event, even from the same contact`. Funnel page: `each funnel submission is keyed by its own timeline entry`. Survey: `one survey submission gives each of its two triggers a different key`. Deal: `POST / dispatches an opportunity_created event carrying the contact`. Proposal: `POST sign keys its event by the proposal`. Trigger link: `each click by a known contact is its own event`. Customer message: `a customer message event is keyed by its saved message` |
+| 2 | Code that sends an event without a key does not pass the typecheck | `npm run typecheck`, because `eventKey` is required on `WorkflowEvent` |
+| 3 | The same event queued twice starts each automation once | `the same event queued twice starts the automation once` and `two sign requests at the same time start the automation once` |
+| 4 | An event copied to the dead-letter queue and queued again starts nothing that already started | `queueing a dead-letter copy again starts only the automations that never got a run` |
+| 5 | One record that sends two triggers gets a different key for each | `one survey submission gives each of its two triggers a different key` |
+| 6 | A job queued before events had keys uses its job ID | `the queue worker runs a redelivered job once, and a new job again` |
+| 7 | A new record is a new event, even for the same contact | `each form submission is its own event, even from the same contact`, `each funnel submission is keyed by its own timeline entry`, `each click by a known contact is its own event` and `the same event queued twice starts the automation once` |
+| 8 | If one automation can't start, the others still do. The retry starts only the ones with no run | `a redelivered event starts only the automations that never got a run` |
+
+## Outputs
+
+- One `workflow_runs` row per automation and event, with the key in `event_key`
+
+## When something goes wrong
+
+| What happened | What is saved | What a person does |
+|---|---|---|
+| The same event arrives again | Nothing new. The existing run is kept as it is | Nothing |
+| An automation can't start | The job is retried. After the last retry, it's copied to the dead-letter queue | Fixes the cause, then queues the copied job again. There is no screen for this yet |
+| The record is saved but the event can't be queued | The record only. No automation starts | Can't recover the event. See Known limits |
+
+## Check
+
+- Automated: `npm run typecheck`, `npm test` and `npm run build`
+- In the app: no screen changes. Send a sample form to a live automation, and its run list should show one new run
+- A person checks: whether the automation should start for that event at all
+
+## Known limits
+
+- This prevents duplicate runs, not lost events. If the event can't be queued after its record is saved, nothing
+  tries again. Trying a booking again gets "slot taken".
+- Sending a form, funnel page or survey again saves a new record, so it is a new event. Sending a trigger link again
+  does too, and email scanners that open links can count as clicks.
+- New-contact automations also start when an existing contact sends a form, funnel page or survey.
+- Contacts added by hand, staff bookings, and AI agent bookings that staff confirm do not send an event yet.
+- A proposal starts each automation at most once. The app shows Send only for drafts, but the API can send a signed
+  proposal again. Signing it again does not start an automation that already has a run for it.
+- If an event is handled again later, an automation that has since been turned on can start from it. Automations that
+  already have a run for that event do not start again.
+- Dead-letter jobs saved before events had keys still have none. Queueing one again can start a second run.
+- Old servers ignore the key and use the job ID. Do not run old and new servers together.
+- The local demo does not send an event for customer messages. It also has no queue, so it can't test retries or
+  dead-letter jobs.
+- The deal and AI agent booking tests use a fake database, and check the event but not the saved run. The customer
+  message test covers only how its event is built. No test covers the code in `index.ts` that queues it.
+- The other tests use in-memory Postgres, and the queue tests use a stand-in for the queue. Real Postgres, the real queue and two servers
+  handling an event at the same moment have not been tested.
+- This contract does not cover waits, step retries, pausing or manual test runs. They have no contract yet.

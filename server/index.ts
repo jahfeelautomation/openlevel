@@ -18,6 +18,7 @@ import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import { createAnthropicClient } from './lib/anthropic'
 import type { sendChatwootMessage } from './lib/chatwoot-client'
 import { loadConfig } from './lib/config'
+import { inboundMessageEvent } from './lib/event-key'
 import { notifyPush } from './lib/notify-push'
 import type { SendTextFn } from './lib/operator-tools'
 import type { CampaignSendDeps } from './lib/sending/campaign-send'
@@ -292,11 +293,7 @@ async function bootstrap() {
         contactId: e.contactId,
         messageId: e.messageId,
       })
-      await enqueueWorkflowEvent(boss, {
-        locationId: e.locationId,
-        triggerType: 'inbound_message',
-        contactId: e.contactId,
-      })
+      await enqueueWorkflowEvent(boss, inboundMessageEvent(e))
       // Nudge the Hub Android app out-of-process: a fresh inbound just landed.
       // Fire-and-forget — a down/unconfigured gateway must never block ingestion.
       void notifyPush(

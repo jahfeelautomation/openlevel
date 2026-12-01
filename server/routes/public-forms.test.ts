@@ -161,3 +161,27 @@ test('POST submit is 404 for a draft (unpublished) form', async () => {
   })
   expect(res.status).toBe(404)
 })
+
+test('each form submission is its own event, even from the same contact', async () => {
+  const { app, db } = await setup()
+  const submit = () =>
+    app.request('/loc_test/cash-offer/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        values: { full_name: 'Olivia Reed', email: 'olivia@example.com', phone: '+15125550148' },
+      }),
+    })
+  expect((await submit()).status).toBe(200)
+  expect((await submit()).status).toBe(200)
+
+  const saved = await db.query<{ id: string; contact_id: string }>(
+    'SELECT id, contact_id FROM form_submissions',
+  )
+  expect(saved).toHaveLength(2)
+  expect(saved[0]?.contact_id).toBe(saved[1]?.contact_id)
+  const runs = await db.query<{ event_key: string | null }>('SELECT event_key FROM workflow_runs')
+  expect(runs.map((r) => r.event_key).sort()).toEqual(
+    saved.map((s) => `contact_created:form_submission:${s.id}`).sort(),
+  )
+})

@@ -8,6 +8,7 @@ import { bookableDates, parseYmd, slotsForDate, zonedYmd } from '../lib/availabi
 import { calendarBusyFor, toConfig } from '../lib/booking-availability'
 import { renderBookingNotFound, renderBookingPage } from '../lib/booking-page'
 import { isUniqueViolation } from '../lib/db-errors'
+import { eventKey } from '../lib/event-key'
 import { AppointmentsRepo } from '../repos/appointments-repo'
 import { type Calendar, CalendarsRepo } from '../repos/calendars-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -142,7 +143,12 @@ export function publicBookingRoute(deps: {
     })
 
     // Drive the capture → automation loop: a live appointment_booked workflow runs.
-    await deps.dispatch?.({ locationId: loc, triggerType: 'appointment_booked', contactId: contact.id })
+    await deps.dispatch?.({
+      locationId: loc,
+      triggerType: 'appointment_booked',
+      contactId: contact.id,
+      eventKey: eventKey('appointment_booked', 'appointment', appointment.id),
+    })
 
     return c.json({ ok: true, appointmentId: appointment.id, contactId: contact.id })
   })

@@ -175,3 +175,26 @@ test('POST submit is 404 for an unknown step path', async () => {
   })
   expect(res.status).toBe(404)
 })
+
+test('each funnel submission is keyed by its own timeline entry', async () => {
+  const { app, db } = await setup()
+  const submit = () =>
+    app.request('/loc_test/sell-fast/get-offer/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        values: { full_name: 'Olivia Reed', email: 'olivia@example.com', phone: '+15125550148' },
+      }),
+    })
+  expect((await submit()).status).toBe(200)
+  expect((await submit()).status).toBe(200)
+
+  const saved = await db.query<{ id: string }>(
+    "SELECT id FROM timeline_events WHERE type='funnel_submission'",
+  )
+  expect(saved).toHaveLength(2)
+  const runs = await db.query<{ event_key: string | null }>('SELECT event_key FROM workflow_runs')
+  expect(runs.map((r) => r.event_key).sort()).toEqual(
+    saved.map((s) => `contact_created:funnel_submission:${s.id}`).sort(),
+  )
+})

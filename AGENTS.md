@@ -8,6 +8,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Run the local demo with sample data | [docs/openlevel-local-run.md](docs/openlevel-local-run.md) |
 | Change how AI replies are drafted, approved or sent | [workflows/reply-approval/CONTEXT.md](workflows/reply-approval/CONTEXT.md) |
 | Change how campaigns are sent (no AI) | [workflows/campaign-send/CONTEXT.md](workflows/campaign-send/CONTEXT.md) |
+| Change what starts an automation, or how duplicate runs are prevented (no AI) | [workflows/automation-start/CONTEXT.md](workflows/automation-start/CONTEXT.md) |
 | Add a workflow, with or without AI | Copy [workflows/_templates/CONTEXT.md](workflows/_templates/CONTEXT.md) into a new folder under `workflows/` |
 
 Read the contract for the workflow you are changing. You do not need the others.

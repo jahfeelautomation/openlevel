@@ -8,6 +8,7 @@ import type { AnthropicTool } from './anthropic'
 import { bookableDates, dateLabel, parseYmd, slotsForDate, zonedYmd } from './availability'
 import { calendarBusyFor, toConfig } from './booking-availability'
 import { isUniqueViolation } from './db-errors'
+import { eventKey } from './event-key'
 
 /** A tool invocation handed down from the runner (lib/agent-runner). */
 export interface AgentToolCall {
@@ -225,7 +226,12 @@ export function buildAgentTools(deps: AgentToolsDeps): AgentToolset {
       refId: appointmentId,
       payload: { calendar: cal.name, start: match.start },
     })
-    await workflowDispatch?.({ locationId, triggerType: 'appointment_booked', contactId })
+    await workflowDispatch?.({
+      locationId,
+      triggerType: 'appointment_booked',
+      contactId,
+      eventKey: eventKey('appointment_booked', 'appointment', appointmentId),
+    })
 
     return { toolUseId: '', content: `Booked ${match.label} on ${dateLabel(ymd)}.` }
   }

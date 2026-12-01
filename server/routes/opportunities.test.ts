@@ -95,7 +95,12 @@ test('POST / dispatches an opportunity_created event carrying the contact', asyn
 
   expect(res.status).toBe(201)
   expect(events).toEqual([
-    { locationId: 'locA', triggerType: 'opportunity_created', contactId: 'c7' },
+    {
+      locationId: 'locA',
+      triggerType: 'opportunity_created',
+      contactId: 'c7',
+      eventKey: 'opportunity_created:opportunity:o_new',
+    },
   ])
 })
 

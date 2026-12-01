@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { eventKey } from '../lib/event-key'
 import { readAllFields } from '../lib/page-html'
 import { renderSurveyNotFound, renderSurveyPage } from '../lib/survey-page'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -88,7 +89,7 @@ export function publicSurveysRoute(deps: {
     if (tag) await contactsRepo.addTag(contact.id, tag)
 
     // STORE the raw answers — the operator submissions viewer reads these back.
-    await new SurveySubmissionsRepo(deps.db, loc).create({
+    const submission = await new SurveySubmissionsRepo(deps.db, loc).create({
       surveyId: survey.id,
       contactId: contact.id,
       values,
@@ -105,8 +106,18 @@ export function publicSurveysRoute(deps: {
 
     // Drive the capture → automation loop: a completed survey can start its own
     // dedicated workflow AND the generic new-contact ones.
-    await deps.dispatch?.({ locationId: loc, triggerType: 'survey_submitted', contactId: contact.id })
-    await deps.dispatch?.({ locationId: loc, triggerType: 'contact_created', contactId: contact.id })
+    await deps.dispatch?.({
+      locationId: loc,
+      triggerType: 'survey_submitted',
+      contactId: contact.id,
+      eventKey: eventKey('survey_submitted', 'survey_submission', submission.id),
+    })
+    await deps.dispatch?.({
+      locationId: loc,
+      triggerType: 'contact_created',
+      contactId: contact.id,
+      eventKey: eventKey('contact_created', 'survey_submission', submission.id),
+    })
 
     return c.json({ ok: true, contactId: contact.id })
   })

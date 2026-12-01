@@ -1,6 +1,10 @@
 import { PgBoss } from 'pg-boss'
 import { type AgentReplyDeps, type AgentReplyPayload, handleAgentReply } from './agent-reply'
-import { type WorkflowEvent, dispatchWorkflowEvent } from './workflow-dispatcher'
+import {
+  type QueuedWorkflowEvent,
+  type WorkflowEvent,
+  dispatchWorkflowEvent,
+} from './workflow-dispatcher'
 import type { WorkflowRunnerDeps } from './workflow-runner'
 
 export const AGENT_REPLY_QUEUE = 'agent.reply.dispatch'
@@ -79,15 +83,16 @@ export async function enqueueAgentReply(boss: PgBoss, payload: AgentReplyPayload
 /**
  * Register the worker that fans a workflow event out to its live workflows. Each
  * job runs `dispatchWorkflowEvent`, which starts one run per matching workflow.
- * A retried job keeps its id, so using the id as the event key means a retry
- * never starts the same workflow twice. Once a run is saved, the sweeper
+ * The event carries its own key, so a retry, a second copy or a dead-letter copy
+ * queued again never starts the same workflow twice. Jobs queued before events had
+ * keys use the job id, which only covers retries. Once a run is saved, the sweeper
  * (workflow-sweeper.ts) handles its waits and retries, not pg-boss.
  */
 export async function registerWorkflowDispatchWorker(
   boss: PgBoss,
   deps: WorkflowRunnerDeps,
 ): Promise<void> {
-  await boss.work<WorkflowEvent>(WORKFLOW_DISPATCH_QUEUE, SINGLE_JOB, async (jobs) => {
+  await boss.work<QueuedWorkflowEvent>(WORKFLOW_DISPATCH_QUEUE, SINGLE_JOB, async (jobs) => {
     for (const job of jobs) {
       await dispatchWorkflowEvent(deps, job.data, { eventKey: job.id })
     }
