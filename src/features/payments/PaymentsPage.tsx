@@ -56,7 +56,8 @@ export function PaymentsPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [reviews, setReviews] = useState<PaymentReview[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
-  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'empty'>('loading')
+  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'empty' | 'failed'>('loading')
+  const [attempt, setAttempt] = useState(0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const [draft, setDraft] = useState<InvoiceDraft | null>(null)
@@ -64,6 +65,8 @@ export function PaymentsPage() {
   const [doing, setDoing] = useState<InvoiceAction | null>(null)
   const [recording, setRecording] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  // The open invoice changed on the server while the person had unsaved edits.
+  const [stale, setStale] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const acting = doing !== null
 
@@ -71,6 +74,9 @@ export function PaymentsPage() {
   const busy = useRef(false)
   const locRef = useRef(loc)
   const selectedRef = useRef(selectedId)
+  // Unsaved edits, and which invoice the editor last showed.
+  const dirtyRef = useRef(false)
+  const shownRef = useRef<string | null>(null)
 
   // Invoices + contacts for this location. Contacts power the bill-to picker and
   // the names shown on each row.
@@ -92,22 +98,45 @@ export function PaymentsPage() {
           prev && inv.invoices.some((i) => i.id === prev) ? prev : (inv.invoices[0]?.id ?? null),
         )
       })
-      .catch(() => active && setListStatus('empty'))
+      .catch(() => active && setListStatus('failed'))
     return () => {
       active = false
     }
-  }, [loc])
+  }, [loc, attempt])
 
   const selected = invoices.find((i) => i.id === selectedId) ?? null
 
   // Mirror the selected invoice into an editable draft (resets on reselect/save).
-  // Leave the notice alone, so it stays after the latest invoices load.
+  // If the open invoice changes on the server while the person has unsaved
+  // edits, keep the edits and say so. If it can't be edited any more, drop
+  // them and say why. Leave the notice alone otherwise, so it stays after the
+  // latest invoices load.
   useEffect(() => {
+    const sameOne = shownRef.current === selectedId
+    shownRef.current = selectedId
     selectedRef.current = selectedId
+    if (sameOne && selected && dirtyRef.current) {
+      if (selected.status === 'draft' || selected.status === 'sent') {
+        setStale(selected.number)
+        return
+      }
+      const msg = `${selected.number} was ${selected.status === 'paid' ? 'paid' : 'voided'} while you were editing. Your unsaved changes were dropped.`
+      setNotice((n) => (n ? `${n} ${msg}` : msg))
+    }
+    dirtyRef.current = false
+    setStale(null)
     setDraft(selected ? draftFromInvoice(selected) : null)
     setDirty(false)
     setCopied(false)
   }, [selectedId, selected])
+
+  // Throw away unsaved edits and show the invoice as it's saved now.
+  function loadLatest() {
+    dirtyRef.current = false
+    setStale(null)
+    setDraft(selected ? draftFromInvoice(selected) : null)
+    setDirty(false)
+  }
 
   const contactName = useMemo(() => {
     const byId = new Map(contacts.map((c) => [c.id, c]))
@@ -136,6 +165,8 @@ export function PaymentsPage() {
   const editable = selected ? selected.status === 'draft' || selected.status === 'sent' : false
 
   function upsert(inv: Invoice) {
+    // This is the person's own change, so the editor can show it.
+    if (inv.id === selectedRef.current) dirtyRef.current = false
     setInvoices((prev) => prev.map((i) => (i.id === inv.id ? inv : i)))
   }
 
@@ -278,6 +309,19 @@ export function PaymentsPage() {
 
   if (listStatus === 'loading') return <PageSpinner />
 
+  // Don't show "No invoices" or zero totals when the invoices never loaded.
+  if (listStatus === 'failed')
+    return (
+      <div role="alert" className="flex h-full flex-col items-center justify-center p-6 text-center">
+        <Receipt className="h-7 w-7 text-slate-300" />
+        <p className="mt-2 text-sm font-medium text-slate-900">We couldn't load your invoices.</p>
+        <p className="mt-1 text-sm text-slate-500">Nothing was changed. Check your connection and try again.</p>
+        <Button className="mt-4" size="sm" onClick={() => setAttempt((a) => a + 1)}>
+          Try again
+        </Button>
+      </div>
+    )
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* KPI band — honest aggregates over the loaded invoices.
@@ -304,6 +348,21 @@ export function PaymentsPage() {
               </Link>
             </>
           ) : null}
+        </div>
+      ) : null}
+
+      {stale && editable && selected?.number === stale ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-sky-200 bg-sky-50 px-5 py-2.5 text-sm text-sky-900"
+        >
+          <span className="min-w-0 flex-1">
+            {stale} changed while you were editing. Your changes are still here and aren't saved. Save keeps
+            your version, or load the latest to drop your changes.
+          </span>
+          <Button size="sm" variant="outline" disabled={acting} onClick={loadLatest}>
+            Load latest
+          </Button>
         </div>
       ) : null}
 
@@ -512,6 +571,7 @@ export function PaymentsPage() {
               saving={doing === 'save'}
               busy={acting}
               onChange={(next) => {
+                dirtyRef.current = true
                 setDraft(next)
                 setDirty(true)
               }}
