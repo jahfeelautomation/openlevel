@@ -9,6 +9,8 @@ import { PipelinesRepo } from '../repos/pipelines-repo'
 
 /** A deal may only point at a contact in its own location. */
 const CONTACT_NOT_HERE = "That contact isn't in this location. Nothing was changed."
+/** The board can reach this when someone else deletes a stage while it is open. */
+const STAGE_GONE = "That stage isn't in this pipeline anymore. Nothing was changed."
 
 const createSchema = z.object({
   pipelineId: z.string().min(1),
@@ -68,7 +70,7 @@ export function opportunitiesRoute(deps: {
     const pipeline = await pipelines.get(input.pipelineId)
     const stage = await pipelines.getStage(input.stageId)
     if (!pipeline || !stage || stage.pipeline_id !== pipeline.id) {
-      return c.json({ error: 'unknown pipeline or stage' }, 400)
+      return c.json({ error: STAGE_GONE }, 400)
     }
     const opportunity = await new OpportunitiesRepo(deps.db, loc).create(input)
     if (!opportunity) return c.json({ error: CONTACT_NOT_HERE }, 400)
@@ -115,7 +117,7 @@ export function opportunitiesRoute(deps: {
       if (!existing) return c.json({ error: 'not found' }, 404)
       const stage = await new PipelinesRepo(deps.db, loc).getStage(body.stageId)
       if (!stage || stage.pipeline_id !== existing.pipeline_id) {
-        return c.json({ error: 'unknown stage' }, 400)
+        return c.json({ error: STAGE_GONE }, 400)
       }
       opportunity = await repo.move(id, body.stageId)
     } else if (body.status !== undefined) {

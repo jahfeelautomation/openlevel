@@ -16,6 +16,7 @@ import { opportunitiesRoute } from './opportunities'
 const SCHEMA = readFileSync(fileURLToPath(new URL('../../db/schema.sql', import.meta.url)), 'utf8')
 const NOT_HERE = "That contact isn't in this location. Nothing was changed."
 const NOTHING = 'There was nothing to change.'
+const STAGE_GONE = "That stage isn't in this pipeline anymore. Nothing was changed."
 
 type Row = Record<string, any>
 
@@ -183,5 +184,34 @@ describe('rule 9: an empty change is refused and changes nothing', () => {
     const repo = new OpportunitiesRepo(t.db, 'locA')
     expect(await repo.update('o1', {})).toEqual(before)
     expect(await t.deal()).toEqual(before)
+  })
+})
+
+describe('rule 10: a refusal the deal board can reach is a plain sentence', () => {
+  test('moving a deal into a stage that no longer exists is refused in words and nothing changes', async () => {
+    const t = await setup()
+    const before = await t.deal()
+    const res = await t.send('PATCH', '/o1', { stageId: 's-gone' })
+    expect(res).toEqual({ status: 400, body: { error: STAGE_GONE } })
+    expect(await t.deal()).toEqual(before)
+  })
+
+  test("moving a deal into another pipeline's stage is refused with the same sentence", async () => {
+    const t = await setup()
+    await t.real.query("INSERT INTO pipelines (id, location_id, name) VALUES ('p-other','locA','Other')")
+    await t.real.query(
+      "INSERT INTO pipeline_stages (id, location_id, pipeline_id, name) VALUES ('s-other','locA','p-other','Elsewhere')",
+    )
+    const before = await t.deal()
+    const res = await t.send('PATCH', '/o1', { stageId: 's-other' })
+    expect(res).toEqual({ status: 400, body: { error: STAGE_GONE } })
+    expect(await t.deal()).toEqual(before)
+  })
+
+  test('adding a deal to a stage that no longer exists is refused in words and nothing is saved', async () => {
+    const t = await setup()
+    const res = await t.send('POST', '/', { pipelineId: 'p-locA', stageId: 's-gone', name: 'New deal' })
+    expect(res).toEqual({ status: 400, body: { error: STAGE_GONE } })
+    expect(await t.count()).toBe(1)
   })
 })
