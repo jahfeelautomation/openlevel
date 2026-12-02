@@ -37,6 +37,7 @@ export function AutomationsPage() {
   const [showNew, setShowNew] = useState(false)
   const [showAddStep, setShowAddStep] = useState(false)
   const [savingSteps, setSavingSteps] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   const [contacts, setContacts] = useState<Contact[]>([])
   const [runs, setRuns] = useState<WorkflowRun[]>([])
@@ -65,6 +66,7 @@ export function AutomationsPage() {
 
   // Load the selected workflow's steps whenever the selection changes.
   useEffect(() => {
+    setSaveError(null)
     if (!loc || !selectedId) {
       setSteps([])
       setDirty(false)
@@ -84,7 +86,7 @@ export function AutomationsPage() {
     }
   }, [loc, selectedId])
 
-  // Stage names label the "Deal moved to a stage" automations.
+  // Stage names label the "Deal moved to a stage" automations and "Move a deal" steps.
   const [stageNames, setStageNames] = useState<StageNames>({})
   useEffect(() => {
     if (!loc) return
@@ -101,7 +103,7 @@ export function AutomationsPage() {
     return () => {
       active = false
     }
-  }, [loc, showNew])
+  }, [loc, showNew, showAddStep])
 
   // Contacts power the test-run picker and the run cards' name lookup.
   useEffect(() => {
@@ -189,21 +191,27 @@ export function AutomationsPage() {
   function addStep(step: WorkflowActionInput) {
     setSteps((prev) => [...prev, step])
     setDirty(true)
+    setSaveError(null)
     setShowAddStep(false)
   }
 
   function removeStep(index: number) {
     setSteps((prev) => prev.filter((_, i) => i !== index))
     setDirty(true)
+    setSaveError(null)
   }
 
   async function saveSteps() {
     if (!loc || !selectedId) return
     setSavingSteps(true)
+    setSaveError(null)
     try {
       const r = await api.replaceWorkflowActions(loc, selectedId, steps)
       setSteps(r.actions.map(toInput))
       setDirty(false)
+    } catch (e) {
+      // Keep the unsaved steps on screen and say why they were not saved.
+      setSaveError(e instanceof Error && e.message ? e.message : 'The steps were not saved.')
     } finally {
       setSavingSteps(false)
     }
@@ -273,6 +281,11 @@ export function AutomationsPage() {
                 </p>
               </div>
               <div className="flex items-center gap-3">
+                {saveError && (
+                  <p role="alert" className="max-w-xs text-xs text-rose-600">
+                    {saveError}
+                  </p>
+                )}
                 {dirty && (
                   <Button size="sm" variant="outline" onClick={saveSteps} disabled={savingSteps}>
                     {savingSteps ? 'Saving…' : 'Save steps'}
@@ -336,7 +349,7 @@ export function AutomationsPage() {
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-slate-900">{meta.label}</p>
                           <p className="truncate text-xs text-slate-500">
-                            {actionSummary(step.type, step.config ?? {})}
+                            {actionSummary(step.type, step.config ?? {}, stageNames)}
                           </p>
                         </div>
                         <button
@@ -377,7 +390,7 @@ export function AutomationsPage() {
         <NewWorkflowDialog loc={loc} onCancel={() => setShowNew(false)} onCreate={createWorkflow} />
       )}
       {showAddStep && (
-        <AddStepDialog onCancel={() => setShowAddStep(false)} onAdd={addStep} />
+        <AddStepDialog loc={loc} onCancel={() => setShowAddStep(false)} onAdd={addStep} />
       )}
       {showTestRun && selected && (
         <TestRunDialog

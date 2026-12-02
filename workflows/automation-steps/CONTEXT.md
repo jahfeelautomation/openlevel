@@ -7,8 +7,9 @@ This contract starts where [automation-start](../automation-start/CONTEXT.md) en
 
 - This run: one saved run, which holds its location, contact, a copy of the automation's steps, and how far it got
 - Every run: the run's contact and the location's custom values, read again after each wait
+- A "Move a deal" step: its stage and the contact's open deals in that stage's pipeline, read just before the step
 
-Do not load: other locations, other contacts, or the conversation and its messages.
+Do not load: other locations, other contacts, other contacts' deals, or the conversation and its messages.
 
 Live state stays in Postgres, not in files. A step's result and its change are saved in one statement, and a file
 can't do that.
@@ -45,6 +46,7 @@ What each step does today:
 | Add tag | Adds the tag to the contact. Starts no "Tag added" automation |
 | Remove tag | Takes the tag off the contact if it has it, matched exactly. Starts no automation |
 | Create a task | Adds one open task for the run's contact, with merge fields filled in the title and an optional due date |
+| Move a deal | Moves the contact's one open deal in the chosen stage's pipeline to that stage, and keeps the move in the deal's history. Starts no automation |
 | Wait | Holds the run for the time set |
 
 ## Rules
@@ -52,7 +54,9 @@ What each step does today:
 Code enforces these. Each proof is a test name in [workflow-durability.test.ts](../../server/jobs/workflow-durability.test.ts),
 [workflow-runner.test.ts](../../server/jobs/workflow-runner.test.ts),
 [create-task-step.test.ts](../../server/jobs/create-task-step.test.ts),
-[remove-tag-step.test.ts](../../server/jobs/remove-tag-step.test.ts) or
+[remove-tag-step.test.ts](../../server/jobs/remove-tag-step.test.ts),
+[move-deal-step.test.ts](../../server/jobs/move-deal-step.test.ts),
+[workflows.test.ts](../../server/routes/workflows.test.ts) or
 [merge-fields.test.ts](../../server/lib/merge-fields.test.ts), unless it says otherwise.
 
 | # | Rule | Proof |
@@ -71,11 +75,17 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 | 12 | A "Remove tag" step with no tag is skipped and changes nothing. The builder keeps Add step off with no tag | `is skipped, changing nothing, when no tag is set`. App for the builder |
 | 13 | A "Remove tag" step never changes a contact in another location, and a worker that lost the run can't do it | `the database refuses to change a contact in another location`, `a worker that lost its claim cannot remove the tag` |
 | 14 | Removing a tag starts no automation | `removing a tag starts no automation` |
+| 15 | A "Move a deal" step moves the run contact's one open deal in the chosen stage's pipeline to that stage, and the deal's history shows it was moved by an automation. A deal already in that stage is left as it is and the step says so | `moves the run contact's open deal into the stage and leaves other contacts' deals`, `the move is kept in the deal history as made by an automation`, `a deal already in the stage is left as it is, and the run says so`. App |
+| 16 | With no open deal in that pipeline, or more than one, nothing moves and the step says why. Won, lost and abandoned deals are never moved | `with no open deal in that pipeline, the step is skipped and moves nothing`, `a deal that is won, lost or abandoned is not moved`, `with more than one open deal in that pipeline, none is moved and the run says how many` |
+| 17 | A "Move a deal" step with no stage, or a stage that was removed or is in another location, is skipped. Saving the steps refuses a "Move a deal" step whose stage isn't in this location, and the builder keeps Add step off until a stage is picked. If the stage is removed after the step was saved, the step card says so, and saving shows why and keeps the unsaved steps on screen until the step is taken out | `is skipped, moving nothing, when no stage is set`, `is skipped when the stage was removed or belongs to another location`, `PUT /:id/actions accepts a Move a deal step for a stage in this location (200)`, `PUT /:id/actions refuses a Move a deal step with no stage, or a stage not in this location (400)`. App for the builder |
+| 18 | A "Move a deal" step never moves a deal in another location, a deal that is no longer open, or into a stage outside the deal's pipeline, and a worker that lost the run can't do it | `the database refuses a deal in another location, or a stage outside the deal pipeline`, `a deal closed after the step was planned is not moved`, `a worker that lost its claim cannot move the deal` |
+| 19 | Moving a deal from an automation starts no "Deal moved to a stage" automation | `moving a deal starts no "Deal moved to a stage" automation` |
 
 ## Outputs
 
 - The run and each step's result, in `workflow_runs`
-- Each step's change: a timeline entry, a tag added to or removed from the contact, or a row in `contact_tasks`
+- Each step's change: a timeline entry, a tag added to or removed from the contact, a row in `contact_tasks`, or a
+  deal's new stage with a row in `opportunity_stage_moves`
 
 ## When something goes wrong
 
@@ -84,6 +94,7 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 | A step fails | The run waits to try it again later | Nothing. If it fails every time, the run ends as failed with the step shown |
 | The worker dies mid-run | The run, up to the last saved step | Nothing. Another worker takes it over once the claim runs out |
 | A step has no contact, a task step has no title, or a tag step has no tag | The step, as skipped | Fix the automation if the step should have run |
+| A "Move a deal" step finds no open deal, more than one, or a removed stage | The step, as skipped, saying which | Move the deal by hand, or fix the automation's stage |
 
 ## Check
 
@@ -93,6 +104,10 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
   shows one open task with the contact's first name, due in 2 days, and Recent runs shows the run
 - In the app: add two "Add tag" steps and then a "Remove tag" step for the first tag, turn the automation on and add
   a contact. The contact keeps the second tag, not the first, and its run says the tag was removed
+- In the app: give a contact one open deal, add a "Move a deal" step for another stage in that deal's pipeline,
+  turn the automation on and start it for the contact. The deal board shows the deal in the new stage's column and
+  not the old one, and its run says the deal was moved. Then remove a stage a saved step points at: the step card
+  says the stage was removed, and saving shows "Pick a stage for each Move a deal step." until the step is taken out
 - A person checks: that the step names and the step card text say what will happen
 
 ## Known limits
@@ -100,8 +115,13 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 - Text and email steps are only logged on the timeline, never delivered.
 - A task step's task has no body, no assignee and no time of day beyond the run time plus the days set.
 - The builder can't edit a step. Remove it and add it again.
-- The dry run on the `feat/automation-preview` branch doesn't know the "Create a task" or "Remove tag" steps yet. When the two are
-  merged, its preview has to learn it.
+- The dry run on the `feat/automation-preview` branch doesn't know the "Create a task", "Remove tag" or "Move a deal" steps yet. When the
+  two are merged, its preview has to learn them.
+- A "Move a deal" step picks the deal by the run's contact and the stage's pipeline, not by the deal that started
+  the run. A contact with two open deals in that pipeline gets neither moved.
+- The step reads the deal just before it saves the move. If a person moves or closes the deal in between, the
+  step's text can describe the deal as it was a moment earlier; the saved move is still checked against the deal as
+  it is, so a closed deal is not moved.
 - A "Remove tag" step matches the tag exactly, so "Lead" doesn't remove "lead". There is no "Tag removed" trigger.
 - Nothing saves a separate first or last name yet, so they come from the full name, split at the first space. A
   two-word first name such as "Mary Ann Smith" gives "Mary" and "Ann Smith".

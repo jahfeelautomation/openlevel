@@ -62,6 +62,7 @@ export interface RunClaim {
 export type StepEffect =
   | { kind: 'add_tag'; contactId: string; tag: string }
   | { kind: 'remove_tag'; contactId: string; tag: string }
+  | { kind: 'move_deal'; dealId: string; stageId: string }
   | { kind: 'log_activity'; contactId: string; payload: Record<string, unknown> }
   | { kind: 'create_task'; contactId: string; title: string; dueAt: string | null }
 
@@ -182,6 +183,21 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
         UPDATE contacts
         SET tags = array_remove(tags, $7::text), updated_at = now()
         WHERE location_id = $1 AND id = $8 AND $7::text = ANY(tags) AND EXISTS (SELECT 1 FROM advanced))`
+    } else if (effect?.kind === 'move_deal') {
+      // Only an open deal in this location, into a stage of its own pipeline that it is not
+      // already in. The move is kept in the deal's history like any other, marked as made by
+      // an automation. Writing it here, not through the deals route, starts no automation.
+      params.push(effect.stageId, effect.dealId, nanoid())
+      effectSql = `, moved AS (
+        UPDATE opportunities o SET stage_id = $7::text, updated_at = now()
+        WHERE o.location_id = $1 AND o.id = $8::text AND o.status = 'open' AND o.stage_id IS DISTINCT FROM $7::text
+          AND EXISTS (SELECT 1 FROM pipeline_stages s
+                      WHERE s.id = $7::text AND s.location_id = $1 AND s.pipeline_id = o.pipeline_id)
+          AND EXISTS (SELECT 1 FROM advanced)
+        RETURNING o.id
+      ), effect AS (
+        INSERT INTO opportunity_stage_moves (id, location_id, opportunity_id, stage_id, source)
+        SELECT $9::text, $1::text, id, $7::text, 'automation' FROM moved)`
     } else if (effect?.kind === 'log_activity') {
       params.push(nanoid(), effect.contactId, JSON.stringify(effect.payload))
       effectSql = `, effect AS (

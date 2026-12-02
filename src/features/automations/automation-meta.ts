@@ -35,7 +35,7 @@ export const TRIGGERS: TriggerType[] = [
   'payment_received',
   'task_completed',
 ]
-export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'wait']
+export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'wait']
 
 interface TriggerMeta {
   label: string
@@ -109,12 +109,14 @@ const ACTION_META: Record<ActionType, ActionMeta> = {
   add_tag: { label: 'Add tag', icon: Tag, tile: 'bg-emerald-50 text-emerald-600' },
   remove_tag: { label: 'Remove tag', icon: Tag, tile: 'bg-rose-50 text-rose-600' },
   create_task: { label: 'Create a task', icon: ListTodo, tile: 'bg-sky-50 text-sky-600' },
+  move_deal: { label: 'Move a deal', icon: Kanban, tile: 'bg-indigo-50 text-indigo-600' },
   wait: { label: 'Wait', icon: Clock, tile: 'bg-amber-50 text-amber-600' },
 }
 export const actionMeta = (t: string): ActionMeta => ACTION_META[t as ActionType] ?? DEFAULT_ACTION
 
-/** A one-line human summary of a step's config for the builder canvas. */
-export function actionSummary(type: string, config: Record<string, unknown>): string {
+/** A one-line human summary of a step's config for the builder canvas. `stages` names the
+ *  stage a "Move a deal" step moves to. */
+export function actionSummary(type: string, config: Record<string, unknown>, stages: StageNames = {}): string {
   const str = (v: unknown) => (typeof v === 'string' ? v : '')
   const num = (v: unknown) => (typeof v === 'number' ? v : Number(v) || 0)
   switch (type) {
@@ -135,6 +137,11 @@ export function actionSummary(type: string, config: Record<string, unknown>): st
       if (!title) return 'No task title yet'
       const d = num(config.dueInDays)
       return d > 0 ? `Task “${title}”, due in ${d} ${d === 1 ? 'day' : 'days'}` : `Task “${title}”`
+    }
+    case 'move_deal': {
+      const stageId = str(config.stageId)
+      if (!stageId) return 'No stage yet'
+      return `Move deal to “${stages[stageId] ?? 'a stage that was removed'}”`
     }
     case 'wait': {
       const m = num(config.minutes)

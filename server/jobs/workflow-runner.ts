@@ -3,6 +3,7 @@ import type { Database } from '../db/database'
 import { renderTemplate } from '../lib/merge-fields'
 import { type Contact, ContactsRepo } from '../repos/contacts-repo'
 import { CustomValuesRepo } from '../repos/custom-values-repo'
+import { PipelinesRepo } from '../repos/pipelines-repo'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import {
   type ClaimedRun,
@@ -65,7 +66,7 @@ function describeWait(config: Record<string, unknown>): string {
  * Work out one action's result row and the change it makes, without making it:
  * the repo saves both together. Effects are real where we can be honest about
  * them: add_tag and remove_tag change the contact; create_task adds an open task for the
- * contact; send_sms/send_email render the body with
+ * contact; move_deal moves the contact's one open deal in the stage's pipeline; send_sms/send_email render the body with
  * merge fields and log an activity event (wiring these to a live SMS/email
  * carrier is a later integration, so we never claim "delivered"). A missing
  * contact or empty config yields a `skipped` step rather than a failure.
@@ -76,6 +77,7 @@ function planAction(
   position: number,
   customValues: Record<string, string>,
   at: Date,
+  deal: DealFacts | null = null,
 ): { step: WorkflowRunStep; effect: StepEffect | null } {
   const base = { position, type: action.type }
   const skip = (detail: string) => ({ step: { ...base, status: 'skipped' as const, detail }, effect: null })
@@ -118,6 +120,22 @@ function planAction(
         effect: { kind: 'create_task', contactId: contact.id, title, dueAt },
       }
     }
+    case 'move_deal': {
+      if (!deal || deal.kind === 'no_stage') return skip('No stage configured')
+      if (deal.kind === 'stage_gone') return skip('The stage was removed')
+      if (!contact) return skip('No contact whose deal to move')
+      const { stage, pipelineName, open } = deal
+      if (open.length === 0) return skip(`No open deal in ${pipelineName} to move`)
+      if (open.length > 1) return skip(`${open.length} open deals in ${pipelineName}, so none was moved`)
+      const d = open[0]!
+      if (d.stage_id === stage.id) {
+        return { step: { ...base, status: 'done', detail: `Deal "${d.name}" is already in ${stage.name}` }, effect: null }
+      }
+      return {
+        step: { ...base, status: 'done', detail: `Moved deal "${d.name}" to ${stage.name}` },
+        effect: { kind: 'move_deal', dealId: d.id, stageId: stage.id },
+      }
+    }
     case 'send_sms':
     case 'send_email': {
       const channel = action.type === 'send_sms' ? 'SMS' : 'Email'
@@ -144,6 +162,43 @@ function planAction(
     default:
       return skip(`Unsupported action: ${action.type}`)
   }
+}
+
+/** What a "Move a deal" step needs, read fresh just before it runs. */
+type DealFacts =
+  | { kind: 'no_stage' }
+  | { kind: 'stage_gone' }
+  | {
+      kind: 'found'
+      stage: { id: string; name: string }
+      pipelineName: string
+      open: { id: string; name: string; stage_id: string }[]
+    }
+
+/** The step's stage, if it is still in this location, and the contact's open deals in
+ *  that stage's pipeline. Read right before the step so an earlier step or a person's
+ *  edit since the run began is seen. */
+async function readDealFacts(
+  db: Database,
+  locationId: string,
+  config: Record<string, unknown>,
+  contactId: string | null,
+): Promise<DealFacts> {
+  const stageId = typeof config.stageId === 'string' ? config.stageId.trim() : ''
+  if (!stageId) return { kind: 'no_stage' }
+  const pipelines = new PipelinesRepo(db, locationId)
+  const stage = await pipelines.getStage(stageId)
+  if (!stage) return { kind: 'stage_gone' }
+  const pipeline = await pipelines.get(stage.pipeline_id)
+  const open = contactId
+    ? await db.query<{ id: string; name: string; stage_id: string }>(
+        `SELECT id, name, stage_id FROM opportunities
+          WHERE location_id = $1 AND contact_id = $2 AND pipeline_id = $3 AND status = 'open'
+          ORDER BY created_at`,
+        [locationId, contactId, stage.pipeline_id],
+      )
+    : []
+  return { kind: 'found', stage: { id: stage.id, name: stage.name }, pipelineName: pipeline?.name ?? 'this pipeline', open }
 }
 
 /** The contact as a saved tag step left it, so later steps in the same pass see the change
@@ -215,7 +270,11 @@ async function executeRun(
         return waiting ?? orCurrent(await runsRepo.hold(claim(), now()))
       }
 
-      const { step, effect } = planAction(action, contact, position, customValues, now())
+      const deal =
+        action.type === 'move_deal'
+          ? await readDealFacts(db, run.location_id, action.config, contact?.id ?? null)
+          : null
+      const { step, effect } = planAction(action, contact, position, customValues, now(), deal)
       const saved = await runsRepo.advance(claim(), step, effect, new Date(now().getTime() + CLAIM_MS))
       // Either the workflow was paused, so hold the run, or the claim was lost, in
       // which case hold does nothing.
