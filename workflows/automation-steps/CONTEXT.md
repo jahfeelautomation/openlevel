@@ -43,6 +43,7 @@ What each step does today:
 |---|---|
 | Send SMS, Send email | Logged on the contact's timeline with merge fields filled in. Never delivered |
 | Add tag | Adds the tag to the contact. Starts no "Tag added" automation |
+| Remove tag | Takes the tag off the contact if it has it, matched exactly. Starts no automation |
 | Create a task | Adds one open task for the run's contact, with merge fields filled in the title and an optional due date |
 | Wait | Holds the run for the time set |
 
@@ -50,7 +51,8 @@ What each step does today:
 
 Code enforces these. Each proof is a test name in [workflow-durability.test.ts](../../server/jobs/workflow-durability.test.ts),
 [workflow-runner.test.ts](../../server/jobs/workflow-runner.test.ts),
-[create-task-step.test.ts](../../server/jobs/create-task-step.test.ts) or
+[create-task-step.test.ts](../../server/jobs/create-task-step.test.ts),
+[remove-tag-step.test.ts](../../server/jobs/remove-tag-step.test.ts) or
 [merge-fields.test.ts](../../server/lib/merge-fields.test.ts), unless it says otherwise.
 
 | # | Rule | Proof |
@@ -65,11 +67,15 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 | 8 | A "Create a task" step never makes a task for a contact in another location | `never makes a task for a contact in another location`, `the database refuses to add the task for a contact in another location` |
 | 9 | The task a step makes is open, so it starts no "Task completed" automation | `the task it makes is open, so it starts no "Task completed" automation` |
 | 10 | When a contact has no first or last name saved, `{{first_name}}` is the first word of its full name and `{{last_name}}` the rest. A saved first or last name wins. The template editor's preview fills them the same way | `with only a full name saved, first_name is its first word and last_name the rest`, `a saved first or last name wins over the full name`, `for a contact saved with only a full name, first and last name come from it`, `the editor preview renders names the same way as the server`. App |
+| 11 | A "Remove tag" step takes that exact tag off the run's contact and leaves its other tags. A contact without the tag is left as it was and the step says so | `takes the tag off the run contact and leaves its other tags`, `a tag the contact does not have changes nothing, and the run says so`, `the tag must match exactly, the same way it was added`, `an added tag can be removed later in the same run`, `a tag added by an earlier step with no wait between is removed, and the run says so`, `removing the same tag twice says the second time there was nothing to remove`. App |
+| 12 | A "Remove tag" step with no tag is skipped and changes nothing. The builder keeps Add step off with no tag | `is skipped, changing nothing, when no tag is set`. App for the builder |
+| 13 | A "Remove tag" step never changes a contact in another location, and a worker that lost the run can't do it | `the database refuses to change a contact in another location`, `a worker that lost its claim cannot remove the tag` |
+| 14 | Removing a tag starts no automation | `removing a tag starts no automation` |
 
 ## Outputs
 
 - The run and each step's result, in `workflow_runs`
-- Each step's change: a timeline entry, a tag on the contact, or a row in `contact_tasks`
+- Each step's change: a timeline entry, a tag added to or removed from the contact, or a row in `contact_tasks`
 
 ## When something goes wrong
 
@@ -77,7 +83,7 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 |---|---|---|
 | A step fails | The run waits to try it again later | Nothing. If it fails every time, the run ends as failed with the step shown |
 | The worker dies mid-run | The run, up to the last saved step | Nothing. Another worker takes it over once the claim runs out |
-| A step has no contact, or a task step has no title | The step, as skipped | Fix the automation if the step should have run |
+| A step has no contact, a task step has no title, or a tag step has no tag | The step, as skipped | Fix the automation if the step should have run |
 
 ## Check
 
@@ -85,6 +91,8 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 - In the app: with sample data, add a "Create a task" step with a title such as `Call {{first_name}} back` and a due
   date of 2 days, save it, turn the automation on and add a contact with a first and last name. The contact panel
   shows one open task with the contact's first name, due in 2 days, and Recent runs shows the run
+- In the app: add two "Add tag" steps and then a "Remove tag" step for the first tag, turn the automation on and add
+  a contact. The contact keeps the second tag, not the first, and its run says the tag was removed
 - A person checks: that the step names and the step card text say what will happen
 
 ## Known limits
@@ -92,8 +100,9 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 - Text and email steps are only logged on the timeline, never delivered.
 - A task step's task has no body, no assignee and no time of day beyond the run time plus the days set.
 - The builder can't edit a step. Remove it and add it again.
-- The dry run on the `feat/automation-preview` branch doesn't know the "Create a task" step yet. When the two are
+- The dry run on the `feat/automation-preview` branch doesn't know the "Create a task" or "Remove tag" steps yet. When the two are
   merged, its preview has to learn it.
+- A "Remove tag" step matches the tag exactly, so "Lead" doesn't remove "lead". There is no "Tag removed" trigger.
 - Nothing saves a separate first or last name yet, so they come from the full name, split at the first space. A
   two-word first name such as "Mary Ann Smith" gives "Mary" and "Ann Smith".
 - Tests use in-memory Postgres. Real Postgres and two servers running the same run at the same moment have not been

@@ -18,7 +18,7 @@ export const TRIGGER_TYPES = [
   'task_completed',
 ] as const
 
-export const ACTION_TYPES = ['send_sms', 'send_email', 'add_tag', 'create_task', 'wait'] as const
+export const ACTION_TYPES = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'wait'] as const
 
 export type TriggerType = (typeof TRIGGER_TYPES)[number]
 export type ActionType = (typeof ACTION_TYPES)[number]
@@ -42,6 +42,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   send_sms: 'Send SMS',
   send_email: 'Send email',
   add_tag: 'Add tag',
+  remove_tag: 'Remove tag',
   create_task: 'Create a task',
   wait: 'Wait',
 }

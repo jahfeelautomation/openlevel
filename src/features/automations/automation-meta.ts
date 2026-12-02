@@ -35,7 +35,7 @@ export const TRIGGERS: TriggerType[] = [
   'payment_received',
   'task_completed',
 ]
-export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'create_task', 'wait']
+export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'wait']
 
 interface TriggerMeta {
   label: string
@@ -107,6 +107,7 @@ const ACTION_META: Record<ActionType, ActionMeta> = {
   send_sms: DEFAULT_ACTION,
   send_email: { label: 'Send email', icon: Mail, tile: 'bg-violet-50 text-violet-600' },
   add_tag: { label: 'Add tag', icon: Tag, tile: 'bg-emerald-50 text-emerald-600' },
+  remove_tag: { label: 'Remove tag', icon: Tag, tile: 'bg-rose-50 text-rose-600' },
   create_task: { label: 'Create a task', icon: ListTodo, tile: 'bg-sky-50 text-sky-600' },
   wait: { label: 'Wait', icon: Clock, tile: 'bg-amber-50 text-amber-600' },
 }
@@ -124,6 +125,10 @@ export function actionSummary(type: string, config: Record<string, unknown>): st
     case 'add_tag': {
       const tag = str(config.tag)
       return tag ? `Tag “${tag}”` : 'No tag yet'
+    }
+    case 'remove_tag': {
+      const tag = str(config.tag)
+      return tag ? `Remove tag “${tag}”` : 'No tag yet'
     }
     case 'create_task': {
       const title = str(config.title)

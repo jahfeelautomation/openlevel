@@ -164,6 +164,16 @@ test('PUT /:id/actions accepts a Create a task step (200)', async () => {
   expect(res.status).toBe(200)
 })
 
+test('PUT /:id/actions accepts a Remove tag step (200)', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+  db.enqueue([{ id: 'a1', position: 0 }]) // replaceAll
+  const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {
+    actions: [{ type: 'remove_tag', config: { tag: 'trial' } }],
+  })
+  expect(res.status).toBe(200)
+})
+
 test('PUT /:id/actions rejects an unknown action type (400)', async () => {
   const db = new FakeDatabase()
   const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {

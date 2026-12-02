@@ -618,7 +618,7 @@ export type TriggerType =
   | 'deal_status_changed'
   | 'payment_received'
   | 'task_completed'
-export type ActionType = 'send_sms' | 'send_email' | 'add_tag' | 'create_task' | 'wait'
+export type ActionType = 'send_sms' | 'send_email' | 'add_tag' | 'remove_tag' | 'create_task' | 'wait'
 export type WorkflowStatus = 'draft' | 'live'
 
 export interface Workflow {

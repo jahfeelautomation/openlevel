@@ -12,7 +12,7 @@ const textareaClass =
 
 /** Add one action step: pick the action type, then fill the fields that type
  *  needs. The config shape mirrors the server vocab (send_sms{body},
- *  send_email{subject,body}, add_tag{tag}, create_task{title,dueInDays?},
+ *  send_email{subject,body}, add_tag{tag}, remove_tag{tag}, create_task{title,dueInDays?},
  *  wait{minutes}). */
 /** Empty, or a whole number of days from 1 to 365 (the runner ignores anything else). */
 const dueValid = (v: string) => {
@@ -39,7 +39,7 @@ export function AddStepDialog({
   const valid =
     (type === 'send_sms' && body.trim().length > 0) ||
     (type === 'send_email' && subject.trim().length > 0 && body.trim().length > 0) ||
-    (type === 'add_tag' && tag.trim().length > 0) ||
+    ((type === 'add_tag' || type === 'remove_tag') && tag.trim().length > 0) ||
     (type === 'create_task' && taskTitle.trim().length > 0 && dueValid(dueDays)) ||
     (type === 'wait' && Number(minutes) > 0)
 
@@ -49,7 +49,7 @@ export function AddStepDialog({
     let config: Record<string, unknown> = {}
     if (type === 'send_sms') config = { body: body.trim() }
     else if (type === 'send_email') config = { subject: subject.trim(), body: body.trim() }
-    else if (type === 'add_tag') config = { tag: tag.trim() }
+    else if (type === 'add_tag' || type === 'remove_tag') config = { tag: tag.trim() }
     else if (type === 'create_task')
       config = dueDays.trim() ? { title: taskTitle.trim(), dueInDays: Number(dueDays) } : { title: taskTitle.trim() }
     else if (type === 'wait') config = { minutes: Number(minutes) }
@@ -114,9 +114,9 @@ export function AddStepDialog({
             </div>
           )}
 
-          {type === 'add_tag' && (
+          {(type === 'add_tag' || type === 'remove_tag') && (
             <div>
-              <Label htmlFor="step-tag">Tag</Label>
+              <Label htmlFor="step-tag">{type === 'remove_tag' ? 'Tag to remove' : 'Tag'}</Label>
               <Input
                 id="step-tag"
                 value={tag}
@@ -124,6 +124,9 @@ export function AddStepDialog({
                 placeholder="e.g. lead"
                 autoFocus
               />
+              {type === 'remove_tag' && (
+                <p className="mt-1 text-xs text-slate-500">Spelled exactly as on the contact.</p>
+              )}
             </div>
           )}
 

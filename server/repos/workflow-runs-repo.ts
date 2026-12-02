@@ -61,6 +61,7 @@ export interface RunClaim {
 /** What a step changes, saved in the same statement as the step's result. */
 export type StepEffect =
   | { kind: 'add_tag'; contactId: string; tag: string }
+  | { kind: 'remove_tag'; contactId: string; tag: string }
   | { kind: 'log_activity'; contactId: string; payload: Record<string, unknown> }
   | { kind: 'create_task'; contactId: string; title: string; dueAt: string | null }
 
@@ -174,6 +175,13 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
         SET tags = CASE WHEN $7::text = ANY(tags) THEN tags ELSE array_append(tags, $7::text) END,
             updated_at = now()
         WHERE location_id = $1 AND id = $8 AND EXISTS (SELECT 1 FROM advanced))`
+    } else if (effect?.kind === 'remove_tag') {
+      // Only touches a contact in this location that still has the tag.
+      params.push(effect.tag, effect.contactId)
+      effectSql = `, effect AS (
+        UPDATE contacts
+        SET tags = array_remove(tags, $7::text), updated_at = now()
+        WHERE location_id = $1 AND id = $8 AND $7::text = ANY(tags) AND EXISTS (SELECT 1 FROM advanced))`
     } else if (effect?.kind === 'log_activity') {
       params.push(nanoid(), effect.contactId, JSON.stringify(effect.payload))
       effectSql = `, effect AS (

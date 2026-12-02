@@ -64,7 +64,7 @@ function describeWait(config: Record<string, unknown>): string {
 /**
  * Work out one action's result row and the change it makes, without making it:
  * the repo saves both together. Effects are real where we can be honest about
- * them: add_tag changes the contact; create_task adds an open task for the
+ * them: add_tag and remove_tag change the contact; create_task adds an open task for the
  * contact; send_sms/send_email render the body with
  * merge fields and log an activity event (wiring these to a live SMS/email
  * carrier is a later integration, so we never claim "delivered"). A missing
@@ -88,6 +88,17 @@ function planAction(
       return {
         step: { ...base, status: 'done', detail: `Added tag "${tag}"` },
         effect: { kind: 'add_tag', contactId: contact.id, tag },
+      }
+    }
+    case 'remove_tag': {
+      const tag = typeof action.config.tag === 'string' ? action.config.tag.trim() : ''
+      if (!tag) return skip('No tag configured')
+      if (!contact) return skip('No contact to remove the tag from')
+      // The removal is saved either way, so a tag added since the contact was read still comes off.
+      const had = (contact.tags ?? []).includes(tag)
+      return {
+        step: { ...base, status: 'done', detail: had ? `Removed tag "${tag}"` : `No "${tag}" tag to remove` },
+        effect: { kind: 'remove_tag', contactId: contact.id, tag },
       }
     }
     case 'create_task': {
@@ -135,6 +146,16 @@ function planAction(
   }
 }
 
+/** The contact as a saved tag step left it, so later steps in the same pass see the change
+ *  without reading the contact again. Matches the SQL: a tag is added once and removed fully. */
+function withTagChange(contact: Contact | null, effect: StepEffect | null): Contact | null {
+  if (!contact || !effect) return contact
+  const tags = contact.tags ?? []
+  if (effect.kind === 'add_tag' && !tags.includes(effect.tag)) return { ...contact, tags: [...tags, effect.tag] }
+  if (effect.kind === 'remove_tag') return { ...contact, tags: tags.filter((t) => t !== effect.tag) }
+  return contact
+}
+
 /**
  * Run a claimed run from its current step until it waits, ends, or can't go on.
  * Every save checks that this worker still holds the claim, so a worker that was
@@ -174,7 +195,7 @@ async function executeRun(
   try {
     // Read once per run, and again after a wait, so edits made meanwhile to the
     // contact or the location's custom values are picked up.
-    const contact = run.contact_id
+    let contact = run.contact_id
       ? ((await new ContactsRepo(db, run.location_id).get(run.contact_id)) ?? null)
       : null
     const customValues = await new CustomValuesRepo(db, run.location_id).map()
@@ -200,6 +221,7 @@ async function executeRun(
       // which case hold does nothing.
       if (!saved) return orCurrent(await runsRepo.hold(claim(), now()))
       run = saved
+      contact = withTagChange(contact, effect)
       position += 1
       attempts = 1
     }
