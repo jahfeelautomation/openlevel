@@ -12,7 +12,15 @@ const textareaClass =
 
 /** Add one action step: pick the action type, then fill the fields that type
  *  needs. The config shape mirrors the server vocab (send_sms{body},
- *  send_email{subject,body}, add_tag{tag}, wait{minutes}). */
+ *  send_email{subject,body}, add_tag{tag}, create_task{title,dueInDays?},
+ *  wait{minutes}). */
+/** Empty, or a whole number of days from 1 to 365 (the runner ignores anything else). */
+const dueValid = (v: string) => {
+  if (!v.trim()) return true
+  const n = Number(v)
+  return Number.isInteger(n) && n >= 1 && n <= 365
+}
+
 export function AddStepDialog({
   onCancel,
   onAdd,
@@ -24,12 +32,15 @@ export function AddStepDialog({
   const [body, setBody] = useState('')
   const [subject, setSubject] = useState('')
   const [tag, setTag] = useState('')
+  const [taskTitle, setTaskTitle] = useState('')
+  const [dueDays, setDueDays] = useState('')
   const [minutes, setMinutes] = useState('5')
 
   const valid =
     (type === 'send_sms' && body.trim().length > 0) ||
     (type === 'send_email' && subject.trim().length > 0 && body.trim().length > 0) ||
     (type === 'add_tag' && tag.trim().length > 0) ||
+    (type === 'create_task' && taskTitle.trim().length > 0 && dueValid(dueDays)) ||
     (type === 'wait' && Number(minutes) > 0)
 
   const submit = (e: FormEvent) => {
@@ -39,6 +50,8 @@ export function AddStepDialog({
     if (type === 'send_sms') config = { body: body.trim() }
     else if (type === 'send_email') config = { subject: subject.trim(), body: body.trim() }
     else if (type === 'add_tag') config = { tag: tag.trim() }
+    else if (type === 'create_task')
+      config = dueDays.trim() ? { title: taskTitle.trim(), dueInDays: Number(dueDays) } : { title: taskTitle.trim() }
     else if (type === 'wait') config = { minutes: Number(minutes) }
     onAdd({ type, config })
   }
@@ -112,6 +125,37 @@ export function AddStepDialog({
                 autoFocus
               />
             </div>
+          )}
+
+          {type === 'create_task' && (
+            <>
+              <div>
+                <Label htmlFor="step-task-title">Task</Label>
+                <Input
+                  id="step-task-title"
+                  value={taskTitle}
+                  onChange={(e) => setTaskTitle(e.target.value)}
+                  placeholder="e.g. Call {{name}} back"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <Label htmlFor="step-task-due">Due in (days, optional)</Label>
+                <Input
+                  id="step-task-due"
+                  type="number"
+                  min={1}
+                  max={365}
+                  step={1}
+                  value={dueDays}
+                  onChange={(e) => setDueDays(e.target.value)}
+                  placeholder="No due date"
+                />
+                {!dueValid(dueDays) && (
+                  <p className="mt-1 text-xs text-red-600">Use a whole number of days from 1 to 365, or leave it empty.</p>
+                )}
+              </div>
+            </>
           )}
 
           {type === 'wait' && (

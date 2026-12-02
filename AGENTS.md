@@ -10,6 +10,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change how AI replies are drafted, approved or sent | [workflows/reply-approval/CONTEXT.md](workflows/reply-approval/CONTEXT.md) |
 | Change how campaigns are sent (no AI) | [workflows/campaign-send/CONTEXT.md](workflows/campaign-send/CONTEXT.md) |
 | Change what starts an automation, or how duplicate runs are prevented (no AI) | [workflows/automation-start/CONTEXT.md](workflows/automation-start/CONTEXT.md) |
+| Change what an automation step does, or how a run does each step once (no AI) | [workflows/automation-steps/CONTEXT.md](workflows/automation-steps/CONTEXT.md) |
 | Change how appointments are booked, moved or change status | [workflows/appointments/CONTEXT.md](workflows/appointments/CONTEXT.md) |
 | Add a workflow, with or without AI | Copy [workflows/_templates/CONTEXT.md](workflows/_templates/CONTEXT.md) into a new folder under `workflows/` |
 | Change how invoice payments are matched, saved or sent to a person (no AI) | [workflows/invoice-payments/CONTEXT.md](workflows/invoice-payments/CONTEXT.md) |

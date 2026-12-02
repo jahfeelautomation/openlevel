@@ -62,6 +62,7 @@ export interface RunClaim {
 export type StepEffect =
   | { kind: 'add_tag'; contactId: string; tag: string }
   | { kind: 'log_activity'; contactId: string; payload: Record<string, unknown> }
+  | { kind: 'create_task'; contactId: string; title: string; dueAt: string | null }
 
 // The fields the app sees. The engine's own columns are deliberately left out.
 const RUN_COLUMNS =
@@ -179,6 +180,15 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, payload)
         SELECT $7::text, $1::text, $8::text, 'automation_action', 'workflows', $9::jsonb
         WHERE EXISTS (SELECT 1 FROM advanced))`
+    } else if (effect?.kind === 'create_task') {
+      // An open task for the run's contact, only if that contact is in this location.
+      // It goes in with the step, so a crash or a lost claim can't make it twice.
+      params.push(nanoid(), effect.contactId, effect.title, effect.dueAt)
+      effectSql = `, effect AS (
+        INSERT INTO contact_tasks (id, location_id, contact_id, title, due_at)
+        SELECT $7::text, $1::text, c.id, $9::text, $10::timestamptz
+        FROM contacts c
+        WHERE c.location_id = $1 AND c.id = $8 AND EXISTS (SELECT 1 FROM advanced))`
     }
     const rows = await this.scopedWrite<WorkflowRun>(
       `WITH advanced AS (

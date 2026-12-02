@@ -218,4 +218,5 @@ Broken on purpose, one change at a time, for rules 29 to 32: the route tests cau
 - Every task marked done starts the "Task completed" automations. One can't be limited to some tasks.
 - Tasks aren't marked done any other way today. A new way has to send the same event.
 - Automation text and email steps are only logged on the timeline, never delivered, whatever starts them.
-- This contract does not cover waits, step retries, pausing or manual test runs. They have no contract yet.
+- What happens after a run is saved, including waits, step retries and pausing, is in
+  [automation-steps](../automation-steps/CONTEXT.md). Manual test runs have no contract yet.

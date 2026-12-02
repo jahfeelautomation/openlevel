@@ -38,6 +38,7 @@ const CLAIM_MS = 5 * 60_000
 
 const RETRY_BASE_MS = 30_000
 const RETRY_MAX_MS = 4 * 60_000
+const DAY_MS = 24 * 60 * 60_000
 
 /** Translate a wait step's config into milliseconds. Sums any supported units;
  *  ignores zero/negative/non-numeric values so a delay is never negative. */
@@ -63,7 +64,8 @@ function describeWait(config: Record<string, unknown>): string {
 /**
  * Work out one action's result row and the change it makes, without making it:
  * the repo saves both together. Effects are real where we can be honest about
- * them: add_tag changes the contact; send_sms/send_email render the body with
+ * them: add_tag changes the contact; create_task adds an open task for the
+ * contact; send_sms/send_email render the body with
  * merge fields and log an activity event (wiring these to a live SMS/email
  * carrier is a later integration, so we never claim "delivered"). A missing
  * contact or empty config yields a `skipped` step rather than a failure.
@@ -73,6 +75,7 @@ function planAction(
   contact: Contact | null,
   position: number,
   customValues: Record<string, string>,
+  at: Date,
 ): { step: WorkflowRunStep; effect: StepEffect | null } {
   const base = { position, type: action.type }
   const skip = (detail: string) => ({ step: { ...base, status: 'skipped' as const, detail }, effect: null })
@@ -85,6 +88,23 @@ function planAction(
       return {
         step: { ...base, status: 'done', detail: `Added tag "${tag}"` },
         effect: { kind: 'add_tag', contactId: contact.id, tag },
+      }
+    }
+    case 'create_task': {
+      const raw = typeof action.config.title === 'string' ? action.config.title : ''
+      if (!raw.trim()) return skip('No task title configured')
+      if (!contact) return skip('No contact for the task')
+      const title = renderTemplate(raw, contact, customValues).trim()
+      if (!title) return skip('The task title came out empty')
+      // Due a whole number of days (1 to 365) after this step runs; anything else
+      // leaves the due date off rather than guessing.
+      const d = action.config.dueInDays
+      const days = typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 365 ? d : null
+      const dueAt = days ? new Date(at.getTime() + days * DAY_MS).toISOString() : null
+      const due = days ? `, due in ${days} ${days === 1 ? 'day' : 'days'}` : ''
+      return {
+        step: { ...base, status: 'done', detail: `Created task "${title}"${due}` },
+        effect: { kind: 'create_task', contactId: contact.id, title, dueAt },
       }
     }
     case 'send_sms':
@@ -174,7 +194,7 @@ async function executeRun(
         return waiting ?? orCurrent(await runsRepo.hold(claim(), now()))
       }
 
-      const { step, effect } = planAction(action, contact, position, customValues)
+      const { step, effect } = planAction(action, contact, position, customValues, now())
       const saved = await runsRepo.advance(claim(), step, effect, new Date(now().getTime() + CLAIM_MS))
       // Either the workflow was paused, so hold the run, or the claim was lost, in
       // which case hold does nothing.

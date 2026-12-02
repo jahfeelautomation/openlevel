@@ -33,5 +33,5 @@ test('every trigger type has exactly one label (no gaps, no orphans)', () => {
 })
 
 test('the action vocabulary is unchanged by the trigger addition', () => {
-  expect(ACTION_TYPES).toEqual(['send_sms', 'send_email', 'add_tag', 'wait'])
+  expect(ACTION_TYPES).toEqual(['send_sms', 'send_email', 'add_tag', 'create_task', 'wait'])
 })
