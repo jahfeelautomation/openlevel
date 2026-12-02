@@ -5,7 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { coerceCustomFieldValue } from '../lib/custom-field-key'
-import { eventKey } from '../lib/event-key'
+import { eventKey, tagAddedEvent } from '../lib/event-key'
 import { ContactNotesRepo } from '../repos/contact-notes-repo'
 import { ContactTasksRepo } from '../repos/contact-tasks-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -267,11 +267,15 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
   // its chips. 404 if the contact is not in this location.
   app.post('/:id/tags', zValidator('json', contactTagSchema), async (c) => {
     const loc = c.get('locationId')
-    const contact = await new ContactsRepo(deps.db, loc).addTag(
+    const tag = c.req.valid('json').tag
+    const { contact, addId } = await new ContactsRepo(deps.db, loc).addTagReporting(
       c.req.param('id'),
-      c.req.valid('json').tag,
+      tag,
+      'manual',
     )
     if (!contact) return c.json({ error: 'not found' }, 404)
+    // Only a tag the contact didn't have starts the "Tag added" automations.
+    if (addId) await deps.dispatch?.(tagAddedEvent(loc, contact.id, tag, addId))
     return c.json({ ok: true, contact })
   })
 

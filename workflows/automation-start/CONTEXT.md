@@ -24,13 +24,16 @@ To change this workflow, start with these files:
 - Staff actions that start automations, for rules 9 to 12: [contacts.ts](../../server/routes/contacts.ts),
   [calendars.ts](../../server/routes/calendars.ts) and `perform` in
   [operator-tools.ts](../../server/lib/operator-tools.ts)
+- Tag added, for rules 13 to 16: `addTagReporting` in [contacts-repo.ts](../../server/repos/contacts-repo.ts), the
+  `contact_tag_adds` table in [schema.sql](../../db/schema.sql), and the tag check in
+  [workflows.ts](../../server/routes/workflows.ts)
 
 ## Steps
 
 | Step | Code | AI | Person |
 |---|---|---|---|
-| 1. Set up | Saves the automation, its trigger and its steps | None | Builds it and turns it on or off |
-| 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking. The staff assistant only proposes a booking: nothing is saved and no event is sent until a person confirms it | A visitor, customer or team member may have done it. Staff add contacts, book appointments, and confirm or skip what the assistant proposes |
+| 1. Set up | Saves the automation, its trigger and its steps. Refuses a "Tag added" automation with no tag | None | Builds it, names the tag for a "Tag added" automation, and turns it on or off |
+| 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking. The staff assistant only proposes a booking: nothing is saved and no event is sent until a person confirms it. The AI agent may add a tag to the contact it is talking to, and code saves the tag add and builds the event the same way as a person adding it | A visitor, customer or team member may have done it. Staff add contacts, book appointments, and confirm or skip what the assistant proposes |
 | 3. Queue | Puts the event and its key in one job. In the local demo, handles it right away | None | None |
 | 4. Start runs | Finds the live automations for the trigger and saves at most one run of each for this key. If one can't start, tries the others and then retries | None | None |
 | 5. Review | Shows each automation's saved runs | None | Checks the runs |
@@ -52,11 +55,12 @@ A key is `<trigger>:<record>:<record ID>`. The record is saved before the event 
 | Proposal signed | `proposal_signed` | `proposal` |
 | Known contact opens a trigger link | `trigger_link_clicked` | `trigger_link_click` |
 | Customer message | `inbound_message` | `message` |
+| Tag newly added to a contact: on the contact page, by the AI agent, by the staff assistant once a person confirms, or by a form, funnel page or survey | `tag_added` | `tag_add`, the saved tag add |
 
 ## Rules
 
 Code enforces these. Each proof names a test or a check. Rule 1 has one test for each source. Rules 1 to 8
-have not been tested in the app. Rules 9 to 11 were also checked in the web app with sample data ("App"). The
+have not been tested in the app. Rules 9 to 11 and 13 to 15 were also checked in the web app with sample data ("App"). The
 screen's run list does not show event keys, so the keys are proven by the tests only. A test that builds the whole
 app checks that each of these routes is given the automation starter. None has been tested live.
 
@@ -77,6 +81,17 @@ app checks that each of these routes is given the automation starter. None has b
 
 Broken on purpose, one change at a time, for rules 9 to 12: the route tests caught 13 of 13 breaks, and the app
 proof caught 4 of 4 (each route left without the automation starter, and all three at once).
+
+| # | Rule | Proof |
+|---|---|---|
+| 13 | A "Tag added" automation names one tag. Making one with no tag, or clearing its tag, is refused with "Pick the tag that starts this automation." The tag is saved trimmed | `tag-trigger.test.ts`, "rule 13". App |
+| 14 | Adding a tag the contact doesn't have starts the live automations for that exact tag once, keyed by the saved tag add. A tag the contact already has, two adds at once, another tag, a draft automation, another location or a redelivered event start nothing new. Removing the tag and adding it again starts it again | `tag-trigger.test.ts`, "rule 14". App |
+| 15 | Every way a tag is added sends the same event: the contact page, the AI agent, the staff assistant once a person confirms in the web app or through the hub, and forms, funnel pages and surveys | `tag-trigger.test.ts`, "rule 15", and one test through the whole app. App for the contact page and the assistant |
+| 16 | Renaming a tag, or an automation step adding a tag, starts nothing | `tag-trigger.test.ts`, "rule 16" |
+
+Broken on purpose, one change at a time, for rules 13 to 16: the route tests caught 14 of 14 breaks, and the app
+proof caught 3 of 3 (the dialog sending no tag, and the contact page and the assistant confirm each left without the
+starter).
 
 ## Outputs
 
@@ -125,4 +140,9 @@ proof caught 4 of 4 (each route left without the automation starter, and all thr
   message test covers only how its event is built. No test covers the code in `index.ts` that queues it.
 - The other tests use in-memory Postgres, and the queue tests use a stand-in for the queue. Real Postgres, the real queue and two servers
   handling an event at the same moment have not been tested.
+- A tag added by an automation step starts no "Tag added" automation, so automations can't set each other off in a
+  loop. Renaming a tag starts nothing either.
+- A tag matches exactly, including capital letters: an automation for `seller` does not start for `Seller`.
+- The screen names the tag only when the automation is made. The builder can't change an automation's trigger.
+- Contacts don't get tags any other way today. A new way to add tags has to use `addTagReporting` and send the event.
 - This contract does not cover waits, step retries, pausing or manual test runs. They have no contract yet.

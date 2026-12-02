@@ -13,6 +13,8 @@ export interface WorkflowEvent {
   contactId: string | null
   /** Identifies the event however many times it is queued. Build it with `eventKey()`. */
   eventKey: string
+  /** For `tag_added`: the tag that was added. Only automations listening for it start. */
+  tag?: string
 }
 
 /** An event as read from the queue. Jobs queued before events had keys have none. */
@@ -47,9 +49,14 @@ export async function dispatchWorkflowEvent(
   event: QueuedWorkflowEvent,
   opts: { eventKey?: string } = {},
 ): Promise<WorkflowRun[]> {
-  const live = await new WorkflowsRepo(deps.db, event.locationId).listLiveByTrigger(
+  const listening = await new WorkflowsRepo(deps.db, event.locationId).listLiveByTrigger(
     event.triggerType,
   )
+  // A "Tag added" automation listens for one tag. An event with no tag starts none.
+  const live =
+    event.triggerType === 'tag_added'
+      ? listening.filter((w) => w.trigger_config?.tag === event.tag)
+      : listening
 
   const runs: WorkflowRun[] = []
   const errors: unknown[] = []

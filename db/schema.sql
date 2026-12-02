@@ -1158,3 +1158,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS push_tokens_token_unique
   ON push_tokens(token);
 CREATE INDEX IF NOT EXISTS push_tokens_by_operator
   ON push_tokens(operator_id);
+
+-- Each time a tag is newly added to a contact. The "Tag added" automation trigger is
+-- keyed by this row, so adding a tag the contact already has starts nothing, and
+-- removing a tag and adding it again is a new event. `source` says how it was added.
+CREATE TABLE IF NOT EXISTS contact_tag_adds (
+  id          text PRIMARY KEY,
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  contact_id  text NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  tag         text NOT NULL,
+  source      text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS contact_tag_adds_by_contact
+  ON contact_tag_adds(location_id, contact_id, created_at DESC);

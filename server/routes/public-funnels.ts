@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
-import { eventKey } from '../lib/event-key'
+import { eventKey, tagAddedEvent } from '../lib/event-key'
 import { renderFunnelNotFound, renderFunnelPage } from '../lib/funnel-page'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -118,7 +118,10 @@ export function publicFunnelsRoute(deps: {
     )
 
     const tag = typeof step.content.tag === 'string' ? step.content.tag : undefined
-    if (tag) await contactsRepo.addTag(contact.id, tag)
+    if (tag) {
+      const { addId } = await contactsRepo.addTagReporting(contact.id, tag, `funnel:${slug}`)
+      if (addId) await deps.dispatch?.(tagAddedEvent(loc, contact.id, tag, addId))
+    }
 
     await stepsRepo.incrementSubmissions(step.id)
     // The timeline entry is the only record saved for each submission.

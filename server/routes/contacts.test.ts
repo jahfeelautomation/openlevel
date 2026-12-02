@@ -317,7 +317,7 @@ test('adds a tag to a contact and returns the updated contact', async () => {
   })
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({ ok: true, contact: { id: 'c1', tags: ['vip'] } })
-  expect(db.calls[0]?.params).toEqual(['locA', 'vip', 'c1']) // location, tag, contact id
+  expect(db.calls[0]?.params).toEqual(['locA', 'vip', 'c1', expect.any(String), 'manual']) // location, tag, contact id
 })
 
 test('trims a tag before adding (matches the automation runner)', async () => {

@@ -17,6 +17,19 @@ const createWorkflowSchema = z.object({
   triggerConfig: configSchema.optional(),
 })
 
+const NEEDS_TAG = 'Pick the tag that starts this automation.'
+
+/** A "Tag added" automation must name its tag. Returns the config with the tag
+ *  trimmed, or null when there is no usable tag. Other triggers pass through. */
+function checkTriggerConfig(
+  triggerType: string,
+  config: Record<string, unknown> | undefined,
+): Record<string, unknown> | null {
+  if (triggerType !== 'tag_added') return config ?? {}
+  const tag = typeof config?.tag === 'string' ? config.tag.trim() : ''
+  return tag ? { ...config, tag } : null
+}
+
 const patchWorkflowSchema = z
   .object({
     name: z.string().min(1).optional(),
@@ -64,7 +77,10 @@ export function workflowsRoute(deps: {
 
   app.post('/', zValidator('json', createWorkflowSchema), async (c) => {
     const loc = c.get('locationId')
-    const workflow = await new WorkflowsRepo(deps.db, loc).create(c.req.valid('json'))
+    const input = c.req.valid('json')
+    const triggerConfig = checkTriggerConfig(input.triggerType, input.triggerConfig)
+    if (!triggerConfig) return c.json({ error: NEEDS_TAG }, 400)
+    const workflow = await new WorkflowsRepo(deps.db, loc).create({ ...input, triggerConfig })
     return c.json({ ok: true, workflow }, 201)
   })
 
@@ -80,7 +96,19 @@ export function workflowsRoute(deps: {
   app.patch('/:id', zValidator('json', patchWorkflowSchema), async (c) => {
     const loc = c.get('locationId')
     const id = c.req.param('id')
-    const workflow = await new WorkflowsRepo(deps.db, loc).update(id, c.req.valid('json'))
+    const patch = c.req.valid('json')
+    const repo = new WorkflowsRepo(deps.db, loc)
+    if (patch.triggerType !== undefined || patch.triggerConfig !== undefined) {
+      const current = await repo.get(id)
+      if (!current) return c.json({ error: 'not found' }, 404)
+      const triggerConfig = checkTriggerConfig(
+        patch.triggerType ?? current.trigger_type,
+        patch.triggerConfig ?? current.trigger_config,
+      )
+      if (!triggerConfig) return c.json({ error: NEEDS_TAG }, 400)
+      if (patch.triggerConfig !== undefined) patch.triggerConfig = triggerConfig
+    }
+    const workflow = await repo.update(id, patch)
     if (!workflow) return c.json({ error: 'not found' }, 404)
     return c.json({ ok: true, workflow })
   })

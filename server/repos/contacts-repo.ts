@@ -164,17 +164,39 @@ export class ContactsRepo extends LocationScopedRepo {
     )
   }
 
-  /** Append a tag, idempotently — a repeat tag is a no-op (no duplicate). Used by
-   *  the automation runner's add_tag action. */
-  async addTag(contactId: string, tag: string): Promise<Contact | undefined> {
+  /** Append a tag, idempotently — a repeat tag is a no-op (no duplicate). */
+  async addTag(contactId: string, tag: string, source = 'manual'): Promise<Contact | undefined> {
+    return (await this.addTagReporting(contactId, tag, source)).contact
+  }
+
+  /**
+   * Append a tag and say whether it was new. A new tag is saved as a tag add in the
+   * same statement, and `addId` is that row's ID, which keys the "Tag added" trigger.
+   * A tag the contact already has changes nothing and gives `addId: null`. Two adds
+   * at once save one: the second finds the tag already there. `contact` is undefined
+   * when the contact is not in this location.
+   */
+  async addTagReporting(
+    contactId: string,
+    tag: string,
+    source: string,
+  ): Promise<{ contact: Contact | undefined; addId: string | null }> {
+    const addId = nanoid()
     const rows = await this.scopedWrite<Contact>(
-      `UPDATE contacts
-          SET tags = CASE WHEN $2 = ANY(tags) THEN tags ELSE array_append(tags, $2) END,
-              updated_at = now()
-        WHERE location_id = $1 AND id = $3 RETURNING *`,
-      [tag, contactId],
+      `WITH added AS (
+         UPDATE contacts
+            SET tags = array_append(COALESCE(tags, '{}'), $2::text), updated_at = now()
+          WHERE location_id = $1 AND id = $3 AND NOT ($2::text = ANY(COALESCE(tags, '{}')))
+          RETURNING *
+       ), logged AS (
+         INSERT INTO contact_tag_adds (id, location_id, contact_id, tag, source)
+         SELECT $4::text, $1::text, id, $2::text, $5::text FROM added
+       )
+       SELECT * FROM added`,
+      [tag, contactId, addId, source],
     )
-    return rows[0]
+    if (rows[0]) return { contact: rows[0], addId }
+    return { contact: await this.get(contactId), addId: null }
   }
 
   /**

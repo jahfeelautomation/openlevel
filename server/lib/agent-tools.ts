@@ -8,7 +8,7 @@ import type { AnthropicTool } from './anthropic'
 import { bookableDates, dateLabel, parseYmd, slotsForDate, zonedYmd } from './availability'
 import { calendarBusyFor, toConfig } from './booking-availability'
 import { isUniqueViolation } from './db-errors'
-import { eventKey } from './event-key'
+import { eventKey, tagAddedEvent } from './event-key'
 
 /** A tool invocation handed down from the runner (lib/agent-runner). */
 export interface AgentToolCall {
@@ -243,7 +243,8 @@ export function buildAgentTools(deps: AgentToolsDeps): AgentToolset {
   async function addTag(input: Record<string, unknown>): Promise<AgentToolResult> {
     const tag = typeof input.tag === 'string' ? input.tag.trim() : ''
     if (!tag) return { toolUseId: '', content: 'add_tag needs a non-empty `tag`.', isError: true }
-    await new ContactsRepo(db, locationId).addTag(contactId, tag)
+    const { contact, addId } = await new ContactsRepo(db, locationId).addTagReporting(contactId, tag, 'agent')
+    if (contact && addId) await workflowDispatch?.(tagAddedEvent(locationId, contact.id, tag, addId))
     return { toolUseId: '', content: `Tagged the contact "${tag}".` }
   }
 

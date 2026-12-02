@@ -11,6 +11,7 @@ export const TRIGGER_TYPES = [
   'trigger_link_clicked',
   'survey_submitted',
   'proposal_signed',
+  'tag_added',
 ] as const
 
 export const ACTION_TYPES = ['send_sms', 'send_email', 'add_tag', 'wait'] as const
@@ -26,6 +27,7 @@ export const TRIGGER_LABELS: Record<TriggerType, string> = {
   trigger_link_clicked: 'Trigger link clicked',
   survey_submitted: 'Survey submitted',
   proposal_signed: 'Proposal signed',
+  tag_added: 'Tag added',
 }
 
 export const ACTION_LABELS: Record<ActionType, string> = {

@@ -49,7 +49,7 @@ test('addTag appends only when absent (idempotent) and scopes to location+id', a
   const c = await repo.addTag('c1', 'vip')
   expect(c?.tags).toEqual(['vip'])
   expect(db.calls[0]?.sql).toMatch(/array_append/i) // guarded so a repeat tag is a no-op
-  expect(db.calls[0]?.params).toEqual(['locA', 'vip', 'c1'])
+  expect(db.calls[0]?.params).toEqual(['locA', 'vip', 'c1', expect.any(String), 'manual'])
 })
 
 test('removeTag strips a tag and scopes to location+id', async () => {

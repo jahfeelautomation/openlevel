@@ -18,7 +18,7 @@ import { AddStepDialog } from './AddStepDialog'
 import { NewWorkflowDialog } from './NewWorkflowDialog'
 import { RunsRail } from './RunsRail'
 import { TestRunDialog } from './TestRunDialog'
-import { actionMeta, actionSummary, triggerMeta } from './automation-meta'
+import { actionMeta, actionSummary, triggerLabel } from './automation-meta'
 
 const toInput = (a: WorkflowAction): WorkflowActionInput => ({
   type: a.type as WorkflowActionInput['type'],
@@ -249,7 +249,7 @@ export function AutomationsPage() {
                 <h1 className="truncate text-lg font-semibold text-slate-900">{selected.name}</h1>
                 <p className="text-xs text-slate-500">
                   {steps.length} {steps.length === 1 ? 'step' : 'steps'} ·{' '}
-                  {triggerMeta(selected.trigger_type).label}
+                  {triggerLabel(selected)}
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -291,7 +291,7 @@ export function AutomationsPage() {
                         Trigger
                       </p>
                       <p className="truncate text-sm font-medium text-slate-900">
-                        {triggerMeta(selected.trigger_type).label}
+                        {triggerLabel(selected)}
                       </p>
                     </div>
                   </div>
@@ -447,7 +447,7 @@ function WorkflowRailRow({
           {workflow.name}
         </p>
         <p className="truncate text-[11px] text-slate-500">
-          {triggerMeta(workflow.trigger_type).label}
+          {triggerLabel(workflow)}
         </p>
       </div>
       <span

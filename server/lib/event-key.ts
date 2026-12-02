@@ -12,6 +12,7 @@ export type EventRecord =
   | 'opportunity'
   | 'proposal'
   | 'survey_submission'
+  | 'tag_add'
   | 'trigger_link_click'
 
 /**
@@ -21,6 +22,22 @@ export type EventRecord =
  */
 export function eventKey(trigger: TriggerType, record: EventRecord, id: string): string {
   return `${trigger}:${record}:${id}`
+}
+
+/** The event for a tag newly added to a contact, keyed by its saved tag add. */
+export function tagAddedEvent(
+  locationId: string,
+  contactId: string,
+  tag: string,
+  addId: string,
+): WorkflowEvent {
+  return {
+    locationId,
+    triggerType: 'tag_added',
+    contactId,
+    tag,
+    eventKey: eventKey('tag_added', 'tag_add', addId),
+  }
 }
 
 /** The event for a new customer message. */

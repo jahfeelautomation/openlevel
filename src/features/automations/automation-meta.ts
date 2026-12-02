@@ -24,6 +24,7 @@ export const TRIGGERS: TriggerType[] = [
   'trigger_link_clicked',
   'survey_submitted',
   'proposal_signed',
+  'tag_added',
 ]
 export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'wait']
 
@@ -40,9 +41,17 @@ const TRIGGER_META: Record<TriggerType, TriggerMeta> = {
   trigger_link_clicked: { label: 'Trigger link clicked', icon: MousePointerClick },
   survey_submitted: { label: 'Survey submitted', icon: ClipboardCheck },
   proposal_signed: { label: 'Proposal signed', icon: FileSignature },
+  tag_added: { label: 'Tag added', icon: Tag },
 }
 export const triggerMeta = (t: string): TriggerMeta =>
   TRIGGER_META[t as TriggerType] ?? DEFAULT_TRIGGER
+
+/** The trigger as people read it, with the tag for a "Tag added" automation. */
+export function triggerLabel(w: { trigger_type: string; trigger_config?: Record<string, unknown> }): string {
+  const label = triggerMeta(w.trigger_type).label
+  const tag = w.trigger_config?.tag
+  return w.trigger_type === 'tag_added' && typeof tag === 'string' && tag ? `${label}: ${tag}` : label
+}
 
 interface ActionMeta {
   label: string

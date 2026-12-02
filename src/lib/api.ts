@@ -613,6 +613,7 @@ export type TriggerType =
   | 'trigger_link_clicked'
   | 'survey_submitted'
   | 'proposal_signed'
+  | 'tag_added'
 export type ActionType = 'send_sms' | 'send_email' | 'add_tag' | 'wait'
 export type WorkflowStatus = 'draft' | 'live'
 

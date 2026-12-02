@@ -8,8 +8,8 @@ import { TRIGGERS, triggerMeta } from './automation-meta'
 const selectClass =
   'h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-sm transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30'
 
-/** Create a workflow: name it and pick the trigger that starts it. Steps are
- *  added afterward in the builder. */
+/** Create a workflow: name it and pick the trigger that starts it. A "Tag added"
+ *  trigger also names its tag. Steps are added afterward in the builder. */
 export function NewWorkflowDialog({
   onCancel,
   onCreate,
@@ -19,14 +19,25 @@ export function NewWorkflowDialog({
 }) {
   const [name, setName] = useState('')
   const [triggerType, setTriggerType] = useState<TriggerType>('contact_created')
+  const [tag, setTag] = useState('')
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const needsTag = triggerType === 'tag_added'
+  const ready = Boolean(name.trim()) && (!needsTag || Boolean(tag.trim()))
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!name.trim() || saving) return
+    if (!ready || saving) return
     setSaving(true)
+    setError(null)
     try {
-      await onCreate({ name: name.trim(), triggerType })
+      await onCreate(
+        needsTag
+          ? { name: name.trim(), triggerType, triggerConfig: { tag: tag.trim() } }
+          : { name: name.trim(), triggerType },
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The workflow was not created. Try again.')
     } finally {
       setSaving(false)
     }
@@ -76,13 +87,34 @@ export function NewWorkflowDialog({
               The event that enrolls a contact into this workflow.
             </p>
           </div>
+
+          {needsTag && (
+            <div>
+              <Label htmlFor="wf-tag">Tag</Label>
+              <Input
+                id="wf-tag"
+                value={tag}
+                onChange={(e) => setTag(e.target.value)}
+                placeholder="e.g. seller"
+              />
+              <p className="mt-1.5 text-xs text-slate-500">
+                Starts when this exact tag is added to a contact who doesn't have it.
+              </p>
+            </div>
+          )}
+
+          {error && (
+            <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              {error}
+            </p>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3.5">
           <Button type="button" variant="outline" size="sm" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" disabled={!name.trim() || saving}>
+          <Button type="submit" size="sm" disabled={!ready || saving}>
             {saving ? 'Creating…' : 'Create workflow'}
           </Button>
         </div>

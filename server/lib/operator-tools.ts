@@ -10,7 +10,7 @@ import { PipelinesRepo } from '../repos/pipelines-repo'
 import type { AnthropicTool } from './anthropic'
 import type { ToolCall, ToolResult } from './agent-runner'
 import { isUniqueViolation } from './db-errors'
-import { eventKey } from './event-key'
+import { eventKey, tagAddedEvent } from './event-key'
 import { normalizePhone } from './contact-match'
 
 /**
@@ -564,8 +564,11 @@ function makeWriteOps({ db, locationId, sendText, workflowDispatch }: WriteOpsDe
         }
       }
       case 'tag_contact': {
-        const c = await contacts.addTag(str(params.contactId), str(params.tag))
+        const tag = str(params.tag)
+        const { contact: c, addId } = await contacts.addTagReporting(str(params.contactId), tag, 'assistant')
         if (!c) return 'That contact no longer exists — nothing was changed.'
+        // A person confirmed this. Only a tag the contact didn't have starts automations.
+        if (addId) await workflowDispatch?.(tagAddedEvent(locationId, c.id, tag, addId))
         return `Tagged ${c.name ?? 'the contact'} as "${str(params.tag)}".`
       }
       case 'untag_contact': {
