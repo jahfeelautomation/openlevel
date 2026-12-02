@@ -1,6 +1,6 @@
-import { ArrowLeft, RotateCcw, Search, UserPlus } from 'lucide-react'
+import { RotateCcw, Search, UserPlus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
@@ -9,12 +9,10 @@ import { type Contact, api } from '../../lib/api'
 import { cn, formatPhone } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { AddContactDialog } from './AddContactDialog'
-import { ContactDetail } from './ContactDetail'
 
 export function ContactsPage() {
   const { current } = useTenant()
   const navigate = useNavigate()
-  const { id } = useParams<{ id: string }>()
   const [contacts, setContacts] = useState<Contact[]>([])
   const [status, setStatus] = useState<'loading' | 'ready'>('loading')
   const [q, setQ] = useState('')
@@ -36,15 +34,6 @@ export function ContactsPage() {
     setContacts((prev) => (prev.some((c) => c.id === contact.id) ? prev : [contact, ...prev]))
     setAdding(false)
     navigate(`/contacts/${contact.id}`)
-  }
-
-  // A contact was archived from its detail pane: drop it from the live list, drop
-  // any loaded Archived cache (it'll re-load fresh next open), and go back to the
-  // list so the operator isn't staring at a now-archived record.
-  function handleArchived(contact: Contact) {
-    setContacts((prev) => prev.filter((c) => c.id !== contact.id))
-    setArchivedStatus('idle')
-    navigate('/contacts')
   }
 
   // Restore an archived contact: pull it from the Archived list and put it back
@@ -75,8 +64,8 @@ export function ContactsPage() {
 
   // Load the Archived list lazily — only when the operator opens that tab, and
   // only if it hasn't loaded yet (status 'idle'). The active→archived view change
-  // drives it; after an archive, handleArchived resets status to 'idle' so the
-  // next open re-fetches. archivedStatus is read here but deliberately NOT a dep:
+  // drives it; archiving happens on the contact's own page, and coming back
+  // mounts this page fresh at 'idle', so the next open re-fetches. archivedStatus is read here but deliberately NOT a dep:
   // the effect sets it to 'loading' itself, so listing it would re-trigger the
   // effect, whose cleanup flips active=false and discards our own in-flight
   // fetch — wedging the tab on a spinner forever.
@@ -126,15 +115,8 @@ export function ContactsPage() {
       {adding && <AddContactDialog onCancel={() => setAdding(false)} onCreate={handleCreate} />}
 
       <div className="flex min-h-0 flex-1">
-        {/* Contact list. On phones the list and the profile share the screen:
-            the URL decides which is visible (no id = list, id = profile); from
-            lg up both panes render side by side as before. */}
-        <div
-          className={cn(
-            'w-full flex-col border-r border-slate-200 bg-white lg:flex lg:w-80 lg:shrink-0',
-            id ? 'hidden' : 'flex',
-          )}
-        >
+        {/* Contact list. Opening a contact goes to its own page (ContactWorkspace). */}
+        <div className="flex w-full flex-col border-r border-slate-200 bg-white lg:w-80 lg:shrink-0">
           {/* Active / Archived toggle. Archived is the soft-delete bin — where a
               "Deleted" contact goes, and where it's restored from. */}
           <div className="flex gap-1 border-b border-slate-100 p-2">
@@ -169,16 +151,12 @@ export function ContactsPage() {
               ) : (
                 filtered.map((c) => {
                   const name = c.name ?? formatPhone(c.phones[0]) ?? 'Unknown'
-                  const active = c.id === id
                   return (
                     <button
                       type="button"
                       key={c.id}
                       onClick={() => navigate(`/contacts/${c.id}`)}
-                      className={cn(
-                        'flex w-full items-center gap-3 border-b border-slate-50 px-3 py-2.5 text-left transition-colors',
-                        active ? 'bg-brand-50' : 'hover:bg-slate-50',
-                      )}
+                      className="flex w-full items-center gap-3 border-b border-slate-50 px-3 py-2.5 text-left transition-colors hover:bg-slate-50"
                     >
                       <Avatar name={name} size="sm" />
                       <div className="min-w-0 flex-1">
@@ -228,29 +206,8 @@ export function ContactsPage() {
           </div>
         </div>
 
-        <div
-          className={cn(
-            'min-w-0 flex-1 flex-col bg-slate-50 lg:flex',
-            id ? 'flex' : 'hidden',
-          )}
-        >
-          {id ? (
-            <>
-              <button
-                type="button"
-                onClick={() => navigate('/contacts')}
-                className="flex items-center gap-1.5 border-b border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 lg:hidden"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                All contacts
-              </button>
-              <div className="min-h-0 flex-1">
-                <ContactDetail locationId={loc} contactId={id} onArchived={handleArchived} />
-              </div>
-            </>
-          ) : (
-            <EmptyShell message="Select a contact to see their profile and activity." />
-          )}
+        <div className="hidden min-w-0 flex-1 flex-col bg-slate-50 lg:flex">
+          <EmptyShell message="Select a contact to open their page." />
         </div>
       </div>
     </div>

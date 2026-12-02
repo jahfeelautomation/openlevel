@@ -8,7 +8,7 @@ import { BlogPage } from './features/blog/BlogPage'
 import { CalendarsPage } from './features/calendars/CalendarsPage'
 import { CallsPage } from './features/calls/CallsPage'
 import { CommunitiesPage } from './features/communities/CommunitiesPage'
-import { ContactPreview } from './features/contacts/ContactPreview'
+import { ContactWorkspace } from './features/contacts/ContactWorkspace'
 import { ContactsPage } from './features/contacts/ContactsPage'
 import { InboxPage } from './features/conversations/InboxPage'
 import { CustomFieldsPage } from './features/custom-fields/CustomFieldsPage'
@@ -83,8 +83,9 @@ export default function App() {
           <Route path="conversations" element={<InboxPage />} />
           <Route path="conversations/:id" element={<InboxPage />} />
           <Route path="contacts" element={<ContactsPage />} />
-          <Route path="contacts/:id" element={<ContactsPage />} />
-          <Route path="contacts/:id/preview" element={<ContactPreview />} />
+          <Route path="contacts/:id" element={<ContactWorkspace />} />
+          {/* The design preview became the contact page; old preview links land there. */}
+          <Route path="contacts/:id/preview" element={<Navigate to=".." relative="path" replace />} />
           <Route path="tags" element={<TagsPage />} />
           <Route path="settings" element={<SettingsLayout />}>
             <Route index element={<Navigate to="/settings/pipelines" replace />} />

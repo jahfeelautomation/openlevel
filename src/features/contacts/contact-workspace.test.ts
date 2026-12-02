@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
-import { activityOf, firstNameOf, linkedDealOf, nextActionOf } from './contact-preview'
+import { activityOf, firstNameOf, linkedDealOf, nextActionOf, whenText } from './contact-workspace'
 
 const task = (id: string, over: Partial<ContactTask> = {}): ContactTask => ({
   id,
@@ -206,5 +206,18 @@ describe('first name', () => {
     expect(firstNameOf({ first_name: 'Riley', name: 'Riley Sample' })).toBe('Riley')
     expect(firstNameOf({ first_name: null, name: 'Riley Sample' })).toBe('Riley')
     expect(firstNameOf({ first_name: null, name: null })).toBe('this contact')
+  })
+})
+
+describe('when text', () => {
+  const now = new Date(2026, 11, 2, 18, 0)
+  test('shows only the time for something from today', () => {
+    expect(whenText(new Date(2026, 11, 2, 15, 0).toISOString(), now)).toBe('3:00 PM')
+  })
+  test('adds the day for anything older', () => {
+    expect(whenText(new Date(2026, 10, 28, 9, 5).toISOString(), now)).toBe('Nov 28, 9:05 AM')
+  })
+  test('adds the year when it is not this year', () => {
+    expect(whenText(new Date(2025, 11, 30, 9, 5).toISOString(), now)).toBe('Dec 30, 2025, 9:05 AM')
   })
 })

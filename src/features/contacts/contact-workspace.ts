@@ -1,4 +1,4 @@
-// Pure helpers for the contact workspace design preview (workflows/contact-preview/CONTEXT.md).
+// Pure helpers for the contact page (workflows/contact-page/CONTEXT.md).
 // They only arrange data the app already saved. Nothing here saves, sends or invents anything.
 import type { Contact, ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
 
@@ -85,4 +85,17 @@ export function activityOf(first: string, timeline: TimelineEvent[], notes: Cont
 
 export function firstNameOf(contact: Pick<Contact, 'first_name' | 'name'>): string {
   return contact.first_name?.trim() || contact.name?.trim().split(/\s+/)[0] || 'this contact'
+}
+
+/** When something happened: the time for today, the day and time before that, and the year when it differs. */
+export function whenText(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso)
+  const time = d.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' })
+  if (d.toDateString() === now.toDateString()) return time
+  const day = d.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  })
+  return `${day}, ${time}`
 }
