@@ -11,6 +11,9 @@ export class ApiError extends Error {
   }
 }
 
+/** What a person sees when the server's input checks refuse a request. Nothing is saved then. */
+export const INVALID_INPUT = "Some details are missing or aren't in the right format. Nothing was changed."
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     credentials: 'include',
@@ -20,8 +23,11 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let message = `request failed (${res.status})`
     try {
-      const data = (await res.json()) as { error?: string }
-      if (data.error) message = data.error
+      const data = (await res.json()) as { error?: unknown }
+      // Show the server's sentence. The input checks send details for developers
+      // instead, which would show as "[object Object]", so say it in words.
+      if (typeof data.error === 'string' && data.error) message = data.error
+      else if (res.status === 400 && data.error) message = INVALID_INPUT
     } catch {
       /* non-JSON error body — keep the status message */
     }
