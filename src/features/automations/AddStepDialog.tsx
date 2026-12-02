@@ -135,7 +135,7 @@ export function AddStepDialog({
                   id="step-task-title"
                   value={taskTitle}
                   onChange={(e) => setTaskTitle(e.target.value)}
-                  placeholder="e.g. Call {{name}} back"
+                  placeholder="e.g. Call {{first_name}} back"
                   autoFocus
                 />
               </div>

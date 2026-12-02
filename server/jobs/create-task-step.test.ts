@@ -106,6 +106,14 @@ describe('Create a task step', () => {
     expect(step!.detail).toContain('Call Derek back')
   })
 
+  test('for a contact saved with only a full name, first and last name come from it', async () => {
+    const { db, addWorkflow } = await setup()
+    await db.query("INSERT INTO contacts (id, location_id, name) VALUES ('c_nina',$1,'Nina Proofstep')", [loc])
+    await addWorkflow([task('Call {{first_name}} ({{last_name}}) back')])
+    await dispatchWorkflowEvent({ db, now: at(0) }, { ...event, contactId: 'c_nina' }, { eventKey: 'job-1' })
+    expect((await tasksOf(db)).map((t) => t.title)).toEqual(['Call Nina (Proofstep) back'])
+  })
+
   test('with no due date set, the task has no due date', async () => {
     const { db, addWorkflow } = await setup()
     await addWorkflow([task('Send the welcome pack')])

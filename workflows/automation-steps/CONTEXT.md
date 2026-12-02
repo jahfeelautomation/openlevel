@@ -22,6 +22,8 @@ To change this workflow, start with these files:
   [workflow-runs-repo.ts](../../server/repos/workflow-runs-repo.ts)
 - Builder: [AddStepDialog.tsx](../../src/features/automations/AddStepDialog.tsx) and
   [automation-meta.ts](../../src/features/automations/automation-meta.ts)
+- Merge fields: [merge-fields.ts](../../server/lib/merge-fields.ts), mirrored for the template editor's preview in
+  [templates-meta.ts](../../src/features/templates/templates-meta.ts). Campaigns use the same renderer
 
 ## Steps
 
@@ -47,8 +49,9 @@ What each step does today:
 ## Rules
 
 Code enforces these. Each proof is a test name in [workflow-durability.test.ts](../../server/jobs/workflow-durability.test.ts),
-[workflow-runner.test.ts](../../server/jobs/workflow-runner.test.ts) or
-[create-task-step.test.ts](../../server/jobs/create-task-step.test.ts), unless it says otherwise.
+[workflow-runner.test.ts](../../server/jobs/workflow-runner.test.ts),
+[create-task-step.test.ts](../../server/jobs/create-task-step.test.ts) or
+[merge-fields.test.ts](../../server/lib/merge-fields.test.ts), unless it says otherwise.
 
 | # | Rule | Proof |
 |---|---|---|
@@ -61,6 +64,7 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 | 7 | A "Create a task" step with no title is skipped and makes nothing. The builder keeps Add step off with no title, or with a due date that isn't a whole number of days from 1 to 365 | `is skipped, making nothing, when no title is set`. App for the builder |
 | 8 | A "Create a task" step never makes a task for a contact in another location | `never makes a task for a contact in another location`, `the database refuses to add the task for a contact in another location` |
 | 9 | The task a step makes is open, so it starts no "Task completed" automation | `the task it makes is open, so it starts no "Task completed" automation` |
+| 10 | When a contact has no first or last name saved, `{{first_name}}` is the first word of its full name and `{{last_name}}` the rest. A saved first or last name wins. The template editor's preview fills them the same way | `with only a full name saved, first_name is its first word and last_name the rest`, `a saved first or last name wins over the full name`, `for a contact saved with only a full name, first and last name come from it`, `the editor preview renders names the same way as the server`. App |
 
 ## Outputs
 
@@ -78,9 +82,9 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 ## Check
 
 - Automated: `npx vitest run server/jobs`
-- In the app: with sample data, add a "Create a task" step with a title such as `Call {{name}} back` and a due date
-  of 2 days, save it, turn the automation on and add a contact. The contact panel shows one open task with the
-  contact's name, due in 2 days, and Recent runs shows the run
+- In the app: with sample data, add a "Create a task" step with a title such as `Call {{first_name}} back` and a due
+  date of 2 days, save it, turn the automation on and add a contact with a first and last name. The contact panel
+  shows one open task with the contact's first name, due in 2 days, and Recent runs shows the run
 - A person checks: that the step names and the step card text say what will happen
 
 ## Known limits
@@ -90,7 +94,7 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 - The builder can't edit a step. Remove it and add it again.
 - The dry run on the `feat/automation-preview` branch doesn't know the "Create a task" step yet. When the two are
   merged, its preview has to learn it.
-- `{{first_name}}` and `{{last_name}}` come out empty for contacts added in the app, because nothing saves a first or
-  last name yet. `{{name}}` works. This affects text, email and task steps alike.
+- Nothing saves a separate first or last name yet, so they come from the full name, split at the first space. A
+  two-word first name such as "Mary Ann Smith" gives "Mary" and "Ann Smith".
 - Tests use in-memory Postgres. Real Postgres and two servers running the same run at the same moment have not been
   tested.
