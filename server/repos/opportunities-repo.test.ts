@@ -29,7 +29,7 @@ test('move sets stage and scopes the update to location + id', async () => {
   const o = await repo.move('o1', 's2')
 
   expect(o?.stage_id).toBe('s2')
-  expect(db.calls[0]?.params).toEqual(['locA', 's2', 'o1'])
+  expect(db.calls[0]?.params).toEqual(['locA', 's2', 'o1', expect.any(String), 'manual'])
 })
 
 test('setStatus scopes the update to location + id', async () => {

@@ -10,7 +10,7 @@ import { PipelinesRepo } from '../repos/pipelines-repo'
 import type { AnthropicTool } from './anthropic'
 import type { ToolCall, ToolResult } from './agent-runner'
 import { isUniqueViolation } from './db-errors'
-import { eventKey, tagAddedEvent } from './event-key'
+import { dealStageEvent, eventKey, tagAddedEvent } from './event-key'
 import { normalizePhone } from './contact-match'
 
 /**
@@ -582,8 +582,13 @@ function makeWriteOps({ db, locationId, sendText, workflowDispatch }: WriteOpsDe
         return `Created the task "${t.title}".`
       }
       case 'move_opportunity': {
-        const o = await opps.move(str(params.opportunityId), str(params.stageId))
+        const { opportunity: o, moveId } = await opps.moveReporting(
+          str(params.opportunityId),
+          str(params.stageId),
+          'assistant',
+        )
         if (!o) return 'That deal no longer exists — nothing was changed.'
+        if (moveId) await workflowDispatch?.(dealStageEvent(locationId, o, moveId))
         return `Moved the deal "${o.name}" to its new stage.`
       }
       case 'set_opportunity_status': {

@@ -15,6 +15,8 @@ export interface WorkflowEvent {
   eventKey: string
   /** For `tag_added`: the tag that was added. Only automations listening for it start. */
   tag?: string
+  /** For `deal_stage_changed`: the stage the deal moved into. Only automations for it start. */
+  stageId?: string
 }
 
 /** An event as read from the queue. Jobs queued before events had keys have none. */
@@ -52,11 +54,14 @@ export async function dispatchWorkflowEvent(
   const listening = await new WorkflowsRepo(deps.db, event.locationId).listLiveByTrigger(
     event.triggerType,
   )
-  // A "Tag added" automation listens for one tag. An event with no tag starts none.
+  // A "Tag added" automation listens for one tag, and a "Deal moved to a stage"
+  // automation for one stage. An event without one starts none of them.
   const live =
     event.triggerType === 'tag_added'
       ? listening.filter((w) => w.trigger_config?.tag === event.tag)
-      : listening
+      : event.triggerType === 'deal_stage_changed'
+        ? listening.filter((w) => w.trigger_config?.stageId === event.stageId)
+        : listening
 
   const runs: WorkflowRun[] = []
   const errors: unknown[] = []

@@ -1172,3 +1172,17 @@ CREATE TABLE IF NOT EXISTS contact_tag_adds (
 );
 CREATE INDEX IF NOT EXISTS contact_tag_adds_by_contact
   ON contact_tag_adds(location_id, contact_id, created_at DESC);
+
+-- Each time a deal is moved into a different stage. The "Deal moved to a stage" automation
+-- trigger is keyed by this row, so a move to the stage the deal is already in starts
+-- nothing, and moving a deal away and back is a new event. `source` says who moved it.
+CREATE TABLE IF NOT EXISTS opportunity_stage_moves (
+  id             text PRIMARY KEY,
+  location_id    text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  opportunity_id text NOT NULL REFERENCES opportunities(id) ON DELETE CASCADE,
+  stage_id       text NOT NULL REFERENCES pipeline_stages(id) ON DELETE CASCADE,
+  source         text NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS opportunity_stage_moves_by_deal
+  ON opportunity_stage_moves(location_id, opportunity_id, created_at DESC);

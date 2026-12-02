@@ -27,12 +27,15 @@ To change this workflow, start with these files:
 - Tag added, for rules 13 to 16: `addTagReporting` in [contacts-repo.ts](../../server/repos/contacts-repo.ts), the
   `contact_tag_adds` table in [schema.sql](../../db/schema.sql), and the tag check in
   [workflows.ts](../../server/routes/workflows.ts)
+- Deal moved to a stage, for rules 17 to 20: `moveReporting` in
+  [opportunities-repo.ts](../../server/repos/opportunities-repo.ts), the `opportunity_stage_moves` table in
+  [schema.sql](../../db/schema.sql), and the stage check in [workflows.ts](../../server/routes/workflows.ts)
 
 ## Steps
 
 | Step | Code | AI | Person |
 |---|---|---|---|
-| 1. Set up | Saves the automation, its trigger and its steps. Refuses a "Tag added" automation with no tag | None | Builds it, names the tag for a "Tag added" automation, and turns it on or off |
+| 1. Set up | Saves the automation, its trigger and its steps. Refuses a "Tag added" automation with no tag, and a "Deal moved to a stage" automation with no stage in this location | None | Builds it, names the tag or picks the stage, and turns it on or off |
 | 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking. The staff assistant only proposes a booking: nothing is saved and no event is sent until a person confirms it. The AI agent may add a tag to the contact it is talking to, and code saves the tag add and builds the event the same way as a person adding it | A visitor, customer or team member may have done it. Staff add contacts, book appointments, and confirm or skip what the assistant proposes |
 | 3. Queue | Puts the event and its key in one job. In the local demo, handles it right away | None | None |
 | 4. Start runs | Finds the live automations for the trigger and saves at most one run of each for this key. If one can't start, tries the others and then retries | None | None |
@@ -56,11 +59,12 @@ A key is `<trigger>:<record>:<record ID>`. The record is saved before the event 
 | Known contact opens a trigger link | `trigger_link_clicked` | `trigger_link_click` |
 | Customer message | `inbound_message` | `message` |
 | Tag newly added to a contact: on the contact page, by the AI agent, by the staff assistant once a person confirms, or by a form, funnel page or survey | `tag_added` | `tag_add`, the saved tag add |
+| Deal moved into a different stage: on the board, or by the staff assistant once a person confirms in the web app or through the hub | `deal_stage_changed` | `stage_move`, the saved stage move |
 
 ## Rules
 
 Code enforces these. Each proof names a test or a check. Rule 1 has one test for each source. Rules 1 to 8
-have not been tested in the app. Rules 9 to 11 and 13 to 15 were also checked in the web app with sample data ("App"). The
+have not been tested in the app. Rules 9 to 11, 13 to 15 and 17 to 19 were also checked in the web app with sample data ("App"). The
 screen's run list does not show event keys, so the keys are proven by the tests only. A test that builds the whole
 app checks that each of these routes is given the automation starter. None has been tested live.
 
@@ -92,6 +96,15 @@ proof caught 4 of 4 (each route left without the automation starter, and all thr
 Broken on purpose, one change at a time, for rules 13 to 16: the route tests caught 14 of 14 breaks, and the app
 proof caught 3 of 3 (the dialog sending no tag, and the contact page and the assistant confirm each left without the
 starter).
+
+| # | Rule | Proof |
+|---|---|---|
+| 17 | A "Deal moved to a stage" automation names one stage in this location. Making one with no stage, a stage that doesn't exist or another location's stage, or switching to one of those later, is refused with "Pick the stage that starts this automation." | `deal-stage-trigger.test.ts`, "rule 17". App |
+| 18 | Moving a deal into a different stage starts the live automations for that stage once, keyed by the saved stage move, for the deal's contact. A move to the stage the deal is already in, two moves at once, another stage, a draft automation, another location or a redelivered event start nothing new. Moving it away and back starts it again. A new deal created in the stage starts nothing | `deal-stage-trigger.test.ts`, "rule 18". App |
+| 19 | A stage move the staff assistant proposed starts the automations only once a person confirms it, in the web app or through the hub. Confirming it again starts nothing new | `deal-stage-trigger.test.ts`, "rule 19", and one test through the whole app. App for the web app |
+| 20 | A deal can only move to a stage of its own pipeline. A move to another pipeline's or location's stage is refused and starts nothing. Marking a deal won or lost, or renaming it, starts nothing | `deal-stage-trigger.test.ts`, "rule 20" |
+
+Broken on purpose, one change at a time, for rules 17 to 20: the route tests caught 12 of 12 breaks, and the app proof caught 3 of 3 (the dialog sending no stage, and the board and the assistant confirm each left without the starter).
 
 ## Outputs
 
@@ -145,4 +158,12 @@ starter).
 - A tag matches exactly, including capital letters: an automation for `seller` does not start for `Seller`.
 - The screen names the tag only when the automation is made. The builder can't change an automation's trigger.
 - Contacts don't get tags any other way today. A new way to add tags has to use `addTagReporting` and send the event.
+- A deal with no contact still starts the stage automations. Their steps have no one to send to or tag, so each one is
+  skipped.
+- If a stage is deleted, its automations stay but can never start. The screen names the trigger "Deal moved to a
+  stage: a stage that was removed". A stage with deals in it can't be deleted.
+- The screen names the stage only when the automation is made. The builder can't change an automation's trigger.
+- A deal's status (won, lost) has no trigger yet. That is a separate item.
+- Deals don't move any other way today. A new way to move deals, such as an automation step, has to use
+  `moveReporting`, and an automation step must start nothing, so automations can't set each other off in a loop.
 - This contract does not cover waits, step retries, pausing or manual test runs. They have no contract yet.

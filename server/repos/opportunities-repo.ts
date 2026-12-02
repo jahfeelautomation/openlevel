@@ -75,13 +75,40 @@ export class OpportunitiesRepo extends LocationScopedRepo {
   }
 
   /** Move a card to another stage (the kanban drag-drop). */
-  async move(id: string, stageId: string): Promise<Opportunity | undefined> {
+  async move(id: string, stageId: string, source = 'manual'): Promise<Opportunity | undefined> {
+    return (await this.moveReporting(id, stageId, source)).opportunity
+  }
+
+  /**
+   * Move a deal to another stage of its own pipeline and say whether it moved. A real
+   * move is saved as a stage move in the same statement, and `moveId` is that row's ID,
+   * which keys the "Deal moved to a stage" trigger. A move to the stage the deal is
+   * already in, or to a stage outside its pipeline or this location, changes nothing
+   * and gives `moveId: null`. Two moves to the same stage at once save one: the second
+   * finds the deal already there. `opportunity` is undefined when the deal is not here.
+   */
+  async moveReporting(
+    id: string,
+    stageId: string,
+    source: string,
+  ): Promise<{ opportunity: Opportunity | undefined; moveId: string | null }> {
+    const moveId = nanoid()
     const rows = await this.scopedWrite<Opportunity>(
-      `UPDATE opportunities SET stage_id=$2, updated_at=now()
-       WHERE location_id=$1 AND id=$3 RETURNING *`,
-      [stageId, id],
+      `WITH moved AS (
+         UPDATE opportunities o SET stage_id=$2, updated_at=now()
+          WHERE o.location_id=$1 AND o.id=$3 AND o.stage_id IS DISTINCT FROM $2
+            AND EXISTS (SELECT 1 FROM pipeline_stages s
+                         WHERE s.id=$2 AND s.location_id=$1 AND s.pipeline_id=o.pipeline_id)
+          RETURNING o.*
+       ), logged AS (
+         INSERT INTO opportunity_stage_moves (id, location_id, opportunity_id, stage_id, source)
+         SELECT $4::text, $1::text, id, $2::text, $5::text FROM moved
+       )
+       SELECT * FROM moved`,
+      [stageId, id, moveId, source],
     )
-    return rows[0]
+    if (rows[0]) return { opportunity: rows[0], moveId }
+    return { opportunity: await this.get(id), moveId: null }
   }
 
   async setStatus(id: string, status: string): Promise<Opportunity | undefined> {

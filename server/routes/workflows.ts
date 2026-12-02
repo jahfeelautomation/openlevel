@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { runWorkflow as realRunWorkflow } from '../jobs/workflow-runner'
 import { ACTION_TYPES, TRIGGER_TYPES } from '../lib/automation-vocab'
+import { PipelinesRepo } from '../repos/pipelines-repo'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import { WorkflowRunsRepo } from '../repos/workflow-runs-repo'
 import { WorkflowsRepo } from '../repos/workflows-repo'
@@ -18,16 +19,29 @@ const createWorkflowSchema = z.object({
 })
 
 const NEEDS_TAG = 'Pick the tag that starts this automation.'
+const NEEDS_STAGE = 'Pick the stage that starts this automation.'
 
-/** A "Tag added" automation must name its tag. Returns the config with the tag
- *  trimmed, or null when there is no usable tag. Other triggers pass through. */
-function checkTriggerConfig(
+/**
+ * A "Tag added" automation must name its tag, and a "Deal moved to a stage" automation
+ * a stage in this location. Returns the config to save (the tag trimmed), or the
+ * reason it can't be saved. Other triggers pass through.
+ */
+async function checkTriggerConfig(
+  db: Database,
+  loc: string,
   triggerType: string,
   config: Record<string, unknown> | undefined,
-): Record<string, unknown> | null {
-  if (triggerType !== 'tag_added') return config ?? {}
-  const tag = typeof config?.tag === 'string' ? config.tag.trim() : ''
-  return tag ? { ...config, tag } : null
+): Promise<{ config: Record<string, unknown> } | { error: string }> {
+  if (triggerType === 'tag_added') {
+    const tag = typeof config?.tag === 'string' ? config.tag.trim() : ''
+    return tag ? { config: { ...config, tag } } : { error: NEEDS_TAG }
+  }
+  if (triggerType === 'deal_stage_changed') {
+    const stageId = typeof config?.stageId === 'string' ? config.stageId : ''
+    const stage = stageId ? await new PipelinesRepo(db, loc).getStage(stageId) : undefined
+    return stage ? { config: { ...config, stageId } } : { error: NEEDS_STAGE }
+  }
+  return { config: config ?? {} }
 }
 
 const patchWorkflowSchema = z
@@ -78,9 +92,9 @@ export function workflowsRoute(deps: {
   app.post('/', zValidator('json', createWorkflowSchema), async (c) => {
     const loc = c.get('locationId')
     const input = c.req.valid('json')
-    const triggerConfig = checkTriggerConfig(input.triggerType, input.triggerConfig)
-    if (!triggerConfig) return c.json({ error: NEEDS_TAG }, 400)
-    const workflow = await new WorkflowsRepo(deps.db, loc).create({ ...input, triggerConfig })
+    const checked = await checkTriggerConfig(deps.db, loc, input.triggerType, input.triggerConfig)
+    if ('error' in checked) return c.json({ error: checked.error }, 400)
+    const workflow = await new WorkflowsRepo(deps.db, loc).create({ ...input, triggerConfig: checked.config })
     return c.json({ ok: true, workflow }, 201)
   })
 
@@ -101,12 +115,14 @@ export function workflowsRoute(deps: {
     if (patch.triggerType !== undefined || patch.triggerConfig !== undefined) {
       const current = await repo.get(id)
       if (!current) return c.json({ error: 'not found' }, 404)
-      const triggerConfig = checkTriggerConfig(
+      const checked = await checkTriggerConfig(
+        deps.db,
+        loc,
         patch.triggerType ?? current.trigger_type,
         patch.triggerConfig ?? current.trigger_config,
       )
-      if (!triggerConfig) return c.json({ error: NEEDS_TAG }, 400)
-      if (patch.triggerConfig !== undefined) patch.triggerConfig = triggerConfig
+      if ('error' in checked) return c.json({ error: checked.error }, 400)
+      if (patch.triggerConfig !== undefined) patch.triggerConfig = checked.config
     }
     const workflow = await repo.update(id, patch)
     if (!workflow) return c.json({ error: 'not found' }, 404)

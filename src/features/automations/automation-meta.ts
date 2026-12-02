@@ -3,6 +3,7 @@ import {
   ClipboardCheck,
   Clock,
   FileSignature,
+  Kanban,
   type LucideIcon,
   Mail,
   MessageSquare,
@@ -25,6 +26,7 @@ export const TRIGGERS: TriggerType[] = [
   'survey_submitted',
   'proposal_signed',
   'tag_added',
+  'deal_stage_changed',
 ]
 export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'wait']
 
@@ -42,15 +44,29 @@ const TRIGGER_META: Record<TriggerType, TriggerMeta> = {
   survey_submitted: { label: 'Survey submitted', icon: ClipboardCheck },
   proposal_signed: { label: 'Proposal signed', icon: FileSignature },
   tag_added: { label: 'Tag added', icon: Tag },
+  deal_stage_changed: { label: 'Deal moved to a stage', icon: Kanban },
 }
 export const triggerMeta = (t: string): TriggerMeta =>
   TRIGGER_META[t as TriggerType] ?? DEFAULT_TRIGGER
 
-/** The trigger as people read it, with the tag for a "Tag added" automation. */
-export function triggerLabel(w: { trigger_type: string; trigger_config?: Record<string, unknown> }): string {
+/** Stage names by stage ID, as "Stage (Pipeline)", for labelling stage triggers. */
+export type StageNames = Record<string, string>
+
+/** The trigger as people read it, with the tag for a "Tag added" automation and the
+ *  stage for a "Deal moved to a stage" one. A stage that was removed says so. */
+export function triggerLabel(
+  w: { trigger_type: string; trigger_config?: Record<string, unknown> },
+  stages: StageNames = {},
+): string {
   const label = triggerMeta(w.trigger_type).label
   const tag = w.trigger_config?.tag
-  return w.trigger_type === 'tag_added' && typeof tag === 'string' && tag ? `${label}: ${tag}` : label
+  if (w.trigger_type === 'tag_added') return typeof tag === 'string' && tag ? `${label}: ${tag}` : label
+  if (w.trigger_type === 'deal_stage_changed') {
+    const stageId = w.trigger_config?.stageId
+    if (typeof stageId !== 'string' || !stageId) return label
+    return `${label}: ${stages[stageId] ?? 'a stage that was removed'}`
+  }
+  return label
 }
 
 interface ActionMeta {

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
-import { eventKey } from '../lib/event-key'
+import { dealStageEvent, eventKey } from '../lib/event-key'
 import { OpportunitiesRepo } from '../repos/opportunities-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
 
@@ -121,7 +121,12 @@ export function opportunitiesRoute(deps: {
       if (!stage || stage.pipeline_id !== existing.pipeline_id) {
         return c.json({ error: STAGE_GONE }, 400)
       }
-      opportunity = await repo.move(id, body.stageId)
+      const moved = await repo.moveReporting(id, body.stageId, 'manual')
+      opportunity = moved.opportunity
+      // Only a move into a different stage starts the "Deal moved to a stage" automations.
+      if (moved.opportunity && moved.moveId) {
+        await deps.dispatch?.(dealStageEvent(loc, moved.opportunity, moved.moveId))
+      }
     } else if (body.status !== undefined) {
       opportunity = await repo.setStatus(id, body.status)
     } else {

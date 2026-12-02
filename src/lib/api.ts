@@ -614,6 +614,7 @@ export type TriggerType =
   | 'survey_submitted'
   | 'proposal_signed'
   | 'tag_added'
+  | 'deal_stage_changed'
 export type ActionType = 'send_sms' | 'send_email' | 'add_tag' | 'wait'
 export type WorkflowStatus = 'draft' | 'live'
 

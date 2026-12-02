@@ -1,29 +1,49 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
-import type { NewWorkflow, TriggerType } from '../../lib/api'
+import { type NewWorkflow, type Pipeline, type TriggerType, api } from '../../lib/api'
 import { TRIGGERS, triggerMeta } from './automation-meta'
 
 const selectClass =
   'h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-sm transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30'
 
 /** Create a workflow: name it and pick the trigger that starts it. A "Tag added"
- *  trigger also names its tag. Steps are added afterward in the builder. */
+ *  trigger also names its tag, and a "Deal moved to a stage" trigger its stage.
+ *  Steps are added afterward in the builder. */
 export function NewWorkflowDialog({
+  loc,
   onCancel,
   onCreate,
 }: {
+  loc?: string
   onCancel: () => void
   onCreate: (input: NewWorkflow) => Promise<void>
 }) {
   const [name, setName] = useState('')
   const [triggerType, setTriggerType] = useState<TriggerType>('contact_created')
   const [tag, setTag] = useState('')
+  const [stageId, setStageId] = useState('')
+  const [pipelines, setPipelines] = useState<Pipeline[] | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const needsTag = triggerType === 'tag_added'
-  const ready = Boolean(name.trim()) && (!needsTag || Boolean(tag.trim()))
+  const needsStage = triggerType === 'deal_stage_changed'
+  const ready =
+    Boolean(name.trim()) && (!needsTag || Boolean(tag.trim())) && (!needsStage || Boolean(stageId))
+
+  // The stage list is read once the stage trigger is picked.
+  useEffect(() => {
+    if (!needsStage || !loc || pipelines) return
+    let active = true
+    api
+      .pipelines(loc)
+      .then((r) => active && setPipelines(r.pipelines))
+      .catch(() => active && setError("The deal stages couldn't be loaded. Close this and try again."))
+    return () => {
+      active = false
+    }
+  }, [needsStage, loc, pipelines])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -34,7 +54,9 @@ export function NewWorkflowDialog({
       await onCreate(
         needsTag
           ? { name: name.trim(), triggerType, triggerConfig: { tag: tag.trim() } }
-          : { name: name.trim(), triggerType },
+          : needsStage
+            ? { name: name.trim(), triggerType, triggerConfig: { stageId } }
+            : { name: name.trim(), triggerType },
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The workflow was not created. Try again.')
@@ -99,6 +121,34 @@ export function NewWorkflowDialog({
               />
               <p className="mt-1.5 text-xs text-slate-500">
                 Starts when this exact tag is added to a contact who doesn't have it.
+              </p>
+            </div>
+          )}
+
+          {needsStage && (
+            <div>
+              <Label htmlFor="wf-stage">Stage</Label>
+              <select
+                id="wf-stage"
+                value={stageId}
+                onChange={(e) => setStageId(e.target.value)}
+                className={selectClass}
+                disabled={!pipelines}
+              >
+                <option value="">{pipelines ? 'Pick a stage' : 'Loading stages…'}</option>
+                {pipelines?.map((p) => (
+                  <optgroup key={p.id} label={p.name}>
+                    {p.stages.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <p className="mt-1.5 text-xs text-slate-500">
+                Starts when a deal is moved into this stage from another one. A new deal created in
+                it doesn't count.
               </p>
             </div>
           )}

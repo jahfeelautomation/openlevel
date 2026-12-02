@@ -149,7 +149,7 @@ test('PATCH /:id with stageId moves the card', async () => {
 
   expect(res.status).toBe(200)
   expect(await res.json()).toMatchObject({ ok: true, opportunity: { stage_id: 's2' } })
-  expect(db.calls[2]?.params).toEqual(['locA', 's2', 'o1']) // move scoped to location + id
+  expect(db.calls[2]?.params).toEqual(['locA', 's2', 'o1', expect.any(String), 'manual']) // move scoped to location + id
 })
 
 test('PATCH /:id rejects moving a card into another pipeline stage (400)', async () => {

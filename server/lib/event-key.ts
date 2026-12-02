@@ -11,6 +11,7 @@ export type EventRecord =
   | 'message'
   | 'opportunity'
   | 'proposal'
+  | 'stage_move'
   | 'survey_submission'
   | 'tag_add'
   | 'trigger_link_click'
@@ -37,6 +38,21 @@ export function tagAddedEvent(
     contactId,
     tag,
     eventKey: eventKey('tag_added', 'tag_add', addId),
+  }
+}
+
+/** The event for a deal moved into a different stage, keyed by its saved stage move. */
+export function dealStageEvent(
+  locationId: string,
+  deal: { contact_id: string | null; stage_id: string },
+  moveId: string,
+): WorkflowEvent {
+  return {
+    locationId,
+    triggerType: 'deal_stage_changed',
+    contactId: deal.contact_id ?? null,
+    stageId: deal.stage_id,
+    eventKey: eventKey('deal_stage_changed', 'stage_move', moveId),
   }
 }
 
