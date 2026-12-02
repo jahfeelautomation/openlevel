@@ -67,6 +67,15 @@ export interface Contact {
   /** US state (2-letter code) for legal texting hours; null/absent = not set,
    *  which the gateway refuses as unknown_state. Set via setContactState. */
   state?: string | null
+  /** The person on this location's team who looks after the contact; null = no
+   *  owner. Set via setContactOwner. */
+  owner_id?: string | null
+}
+
+/** Someone with access to a location, as the owner picker sees them. */
+export interface TeamMember {
+  id: string
+  name: string | null
 }
 
 /** One operator-defined custom-field *definition* (the "Custom Fields" settings
@@ -1908,6 +1917,15 @@ export const api = {
     req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/state`, {
       method: 'PUT',
       body: JSON.stringify({ state }),
+    }),
+  // The people with access to this location (id and name only), for the owner picker.
+  team: (loc: string) => req<{ team: TeamMember[] }>(`/loc/${loc}/team`),
+  // Set the contact owner, or null for no owner. The server refuses anyone not on
+  // this location's team with "Pick someone on this team."
+  setContactOwner: (loc: string, id: string, ownerId: string | null) =>
+    req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/owner`, {
+      method: 'PUT',
+      body: JSON.stringify({ ownerId }),
     }),
   contactNotes: (loc: string, contactId: string) =>
     req<{ notes: ContactNote[] }>(`/loc/${loc}/contacts/${contactId}/notes`),

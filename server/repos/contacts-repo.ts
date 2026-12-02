@@ -24,6 +24,9 @@ export interface Contact {
    *  window the gateway enforces (8am-9pm in THAT state's timezone). null =
    *  not set, which the gateway blocks as unknown_state. Set by setState(). */
   state: string | null
+  /** The person on this location's team who looks after the contact. null = no
+   *  owner. Set only by setOwner(), which refuses anyone without access here. */
+  owner_id: string | null
 }
 
 export interface ContactInput {
@@ -213,6 +216,23 @@ export class ContactsRepo extends LocationScopedRepo {
       `UPDATE contacts SET state = $2, updated_at = now()
         WHERE location_id = $1 AND id = $3 RETURNING *`,
       [state, id],
+    )
+    return rows[0]
+  }
+
+  /** Set or clear the contact owner. The person must have access to this
+   *  location, checked in the same statement, so the check and the write cannot
+   *  drift apart. undefined = contact not in this location, or that person is not
+   *  on this location's team; nothing is changed either way. */
+  async setOwner(id: string, ownerId: string | null): Promise<Contact | undefined> {
+    const rows = await this.scopedWrite<Contact>(
+      `UPDATE contacts SET owner_id = $2::text, updated_at = now()
+        WHERE location_id = $1 AND id = $3
+          AND ($2::text IS NULL OR EXISTS (
+                SELECT 1 FROM operator_locations ol
+                 WHERE ol.operator_id = $2::text AND ol.location_id = $1))
+        RETURNING *`,
+      [ownerId, id],
     )
     return rows[0]
   }

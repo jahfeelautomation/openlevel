@@ -7,6 +7,7 @@ import { type Contact, type TimelineEvent, api } from '../../lib/api'
 import { formatPhone } from '../../lib/utils'
 import { ConfirmDeleteContactDialog } from './ConfirmDeleteContactDialog'
 import { ContactCustomFields } from './ContactCustomFields'
+import { ContactOwner } from './ContactOwner'
 import { ContactState } from './ContactState'
 import { ContactTags } from './ContactTags'
 import { Notes } from './Notes'
@@ -107,6 +108,10 @@ export function ContactDetail({
 
         <div className="mt-3">
           <ContactState locationId={locationId} contactId={contactId} initialState={contact.state} />
+        </div>
+
+        <div className="mt-3">
+          <ContactOwner locationId={locationId} contactId={contactId} initialOwnerId={contact.owner_id} />
         </div>
 
         <div className="mt-3">

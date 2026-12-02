@@ -58,6 +58,13 @@ CREATE INDEX IF NOT EXISTS contacts_live ON contacts(location_id) WHERE archived
 -- unknown_state rather than guessing a timezone (an Arizona guess would wave a
 -- too-late North-Carolina text through). Bryan's leads are AZ + NC today.
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS state text;
+-- Contact owner: the one person on the team who looks after this contact. NULL =
+-- no owner. Only someone with access to the contact's location can be set
+-- (ContactsRepo.setOwner checks operator_locations in the same statement). If
+-- the person is removed from the system the contact keeps no dangling owner.
+-- Losing access to one location does not clear it here; the panel shows that
+-- person as no longer on the team. See workflows/contact-owner/CONTEXT.md.
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_id text REFERENCES operators(id) ON DELETE SET NULL;
 
 -- Operator-defined custom field *definitions* (the GHL "Custom Fields" settings
 -- area). Each row is a field the operator added to their contact records: a
