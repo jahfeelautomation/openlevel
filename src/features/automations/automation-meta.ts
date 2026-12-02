@@ -2,6 +2,7 @@ import {
   CalendarCheck,
   ClipboardCheck,
   Clock,
+  DollarSign,
   FileSignature,
   Kanban,
   type LucideIcon,
@@ -29,6 +30,7 @@ export const TRIGGERS: TriggerType[] = [
   'tag_added',
   'deal_stage_changed',
   'deal_status_changed',
+  'payment_received',
 ]
 export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'wait']
 
@@ -48,6 +50,7 @@ const TRIGGER_META: Record<TriggerType, TriggerMeta> = {
   tag_added: { label: 'Tag added', icon: Tag },
   deal_stage_changed: { label: 'Deal moved to a stage', icon: Kanban },
   deal_status_changed: { label: 'Deal status changed', icon: Trophy },
+  payment_received: { label: 'Payment received', icon: DollarSign },
 }
 export const triggerMeta = (t: string): TriggerMeta =>
   TRIGGER_META[t as TriggerType] ?? DEFAULT_TRIGGER

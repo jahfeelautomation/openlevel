@@ -33,13 +33,16 @@ To change this workflow, start with these files:
 - Deal status changed, for rules 21 to 24: `setStatusReporting` in
   [opportunities-repo.ts](../../server/repos/opportunities-repo.ts), the `opportunity_status_changes` table in
   [schema.sql](../../db/schema.sql), and the status check in [workflows.ts](../../server/routes/workflows.ts)
+- Payment received, for rules 25 to 28: `savePayment` in [invoices-repo.ts](../../server/repos/invoices-repo.ts),
+  [invoices.ts](../../server/routes/invoices.ts) and [webhooks-payments.ts](../../server/routes/webhooks-payments.ts).
+  When an invoice may be paid is in [invoice-payments](../invoice-payments/CONTEXT.md)
 
 ## Steps
 
 | Step | Code | AI | Person |
 |---|---|---|---|
 | 1. Set up | Saves the automation, its trigger and its steps. Refuses a "Tag added" automation with no tag, a "Deal moved to a stage" automation with no stage in this location, and a "Deal status changed" automation with no status | None | Builds it, names the tag or picks the stage or status, and turns it on or off |
-| 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking. The staff assistant only proposes a booking: nothing is saved and no event is sent until a person confirms it. The AI agent may add a tag to the contact it is talking to, and code saves the tag add and builds the event the same way as a person adding it | A visitor, customer or team member may have done it. Staff add contacts, book appointments, and confirm or skip what the assistant proposes |
+| 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking. The staff assistant only proposes a booking: nothing is saved and no event is sent until a person confirms it. The AI agent may add a tag to the contact it is talking to, and code saves the tag add and builds the event the same way as a person adding it. AI can't mark an invoice paid: a person records it, or code applies a processor payment | A visitor, customer or team member may have done it. Staff add contacts, book appointments, and confirm or skip what the assistant proposes |
 | 3. Queue | Puts the event and its key in one job. In the local demo, handles it right away | None | None |
 | 4. Start runs | Finds the live automations for the trigger and saves at most one run of each for this key. If one can't start, tries the others and then retries | None | None |
 | 5. Review | Shows each automation's saved runs | None | Checks the runs |
@@ -64,11 +67,12 @@ A key is `<trigger>:<record>:<record ID>`. The record is saved before the event 
 | Tag newly added to a contact: on the contact page, by the AI agent, by the staff assistant once a person confirms, or by a form, funnel page or survey | `tag_added` | `tag_add`, the saved tag add |
 | Deal moved into a different stage: on the board, or by the staff assistant once a person confirms in the web app or through the hub | `deal_stage_changed` | `stage_move`, the saved stage move |
 | Deal changed to a different status: Won or Lost on the board, or by the staff assistant once a person confirms in the web app or through the hub | `deal_status_changed` | `status_change`, the saved status change |
+| Invoice marked paid: a person records the payment, or code applies a Stripe or Square payment | `payment_received` | `invoice`. A paid invoice never opens again, so it is paid once |
 
 ## Rules
 
 Code enforces these. Each proof names a test or a check. Rule 1 has one test for each source. Rules 1 to 8
-have not been tested in the app. Rules 9 to 11, 13 to 15, 17 to 19 and 21 to 23 were also checked in the web app with sample data ("App"). The
+have not been tested in the app. Rules 9 to 11, 13 to 15, 17 to 19, 21 to 23 and 25 to 26 were also checked in the web app with sample data ("App"). The
 screen's run list does not show event keys, so the keys are proven by the tests only. A test that builds the whole
 app checks that each of these routes is given the automation starter. None has been tested live.
 
@@ -118,6 +122,15 @@ Broken on purpose, one change at a time, for rules 17 to 20: the route tests cau
 | 24 | Only the four statuses are saved: any other status, on the board or in a confirm, is refused and changes nothing. A new deal, a stage move or a detail edit starts nothing | `deal-status-trigger.test.ts`, "rule 24" |
 
 Broken on purpose, one change at a time, for rules 21 to 24: the route tests caught 10 of 10 breaks, and the app proof caught 3 of 3 (the dialog sending no status, and the board and the assistant confirm each left without the starter). The first run missed one: nothing checked that the save itself refuses a status deals don't have, because the routes refuse it first. A test for that was added, and it catches the break.
+
+| # | Rule | Proof |
+|---|---|---|
+| 25 | A "Payment received" automation needs no setting. It can be made, or switched to, with nothing more | `payment-trigger.test.ts`, "rule 25". App |
+| 26 | A payment a person records starts the live "Payment received" automations once, keyed by the invoice, for the invoice's contact (or no contact). Recording it again is refused and starts nothing new, and two at once start it once. A draft automation or another location starts nothing | `payment-trigger.test.ts`, "rule 26", and one test through the whole app. App |
+| 27 | A Stripe or Square payment that code applies starts them the same way, once. The same payment delivered again starts nothing new. A payment saved for a person to check starts nothing, and neither does one for an invoice already paid. If the automations can't be started, the processor's retry starts them, once | `payment-trigger.test.ts`, "rule 27", and one test through the whole app |
+| 28 | Nothing else on an invoice starts them: making, editing, sending or voiding it. AI has no way to record a payment: no assistant tool saves one | `payment-trigger.test.ts`, "rule 28" |
+
+Broken on purpose, one change at a time, for rules 25 to 28: the route tests caught 12 of 12 breaks (no start for a recorded payment or a processor payment, no restart on a processor retry, one key for every payment, a new key each delivery, the app not handing the starter to the invoice screen or the processor route, the trigger missing from the list, a paid invoice paid again, and a payment saved for review, a sent invoice or a voided invoice starting them), and the app proof caught 2 of 2 (the dialog not offering the trigger, and a recorded payment starting nothing).
 
 ## Outputs
 
@@ -177,6 +190,13 @@ Broken on purpose, one change at a time, for rules 21 to 24: the route tests cau
   stage: a stage that was removed". A stage with deals in it can't be deleted.
 - The screen names the stage only when the automation is made. The builder can't change an automation's trigger.
 - The board offers only Won and Lost. Abandoned and Reopened are reached through the staff assistant or the API.
+- If a payment a person records is saved but its event can't be queued, the screen reports a failure even though the
+  invoice is paid, and recording it again is refused as already paid. A processor payment recovers, because the
+  processor delivers it again.
+- An invoice with no contact still starts the payment automations. Their steps have no one to send to or tag, so each
+  one is skipped.
+- Stripe and Square payments are proven with signed stand-in deliveries in route tests only. The app proof records
+  payments by hand.
 - Deals don't move any other way today. A new way to move deals, such as an automation step, has to use
   `moveReporting`, and an automation step must start nothing, so automations can't set each other off in a loop.
   The same goes for status: a new way to change it has to use `setStatusReporting`.

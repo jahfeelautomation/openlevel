@@ -142,7 +142,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/public/booking', publicBookingRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Payment-processor webhooks + the post-checkout landing page. Signature-
   // verified per location; a completed checkout marks the invoice paid.
-  app.route('/api/public/pay', paymentsWebhookRoute({ db: deps.db }))
+  app.route('/api/public/pay', paymentsWebhookRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Voice-provider webhooks (Twilio status callbacks / Vapi call reports).
   // Signature-verified per location; events keep the call log honest.
   app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db }))
@@ -200,7 +200,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
   app.route('/api/loc/:loc/funnels', funnelsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/forms', formsRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/invoices', invoicesRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/invoices', invoicesRoute({ db: deps.db, dispatch: deps.dispatch }))
   // The reusable product/service catalog (Payments -> Products): saved items an
   // invoice or proposal can be built from. Editing it never sends or moves money.
   app.route('/api/loc/:loc/products', productsRoute({ db: deps.db }))

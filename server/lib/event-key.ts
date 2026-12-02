@@ -8,6 +8,7 @@ export type EventRecord =
   | 'contact'
   | 'form_submission'
   | 'funnel_submission'
+  | 'invoice'
   | 'message'
   | 'opportunity'
   | 'proposal'
@@ -69,6 +70,22 @@ export function dealStatusEvent(
     contactId: deal.contact_id ?? null,
     dealStatus: deal.status,
     eventKey: eventKey('deal_status_changed', 'status_change', changeId),
+  }
+}
+
+/**
+ * The event for an invoice marked paid, keyed by the invoice. A paid invoice never
+ * opens again, so the invoice is paid once and this key is the payment.
+ */
+export function paymentReceivedEvent(
+  locationId: string,
+  invoice: { id: string; contact_id: string | null },
+): WorkflowEvent {
+  return {
+    locationId,
+    triggerType: 'payment_received',
+    contactId: invoice.contact_id ?? null,
+    eventKey: eventKey('payment_received', 'invoice', invoice.id),
   }
 }
 

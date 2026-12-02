@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { paymentReceivedEvent } from '../lib/event-key'
 import { invoiceTotalCents } from '../lib/invoice-math'
 import type { PaymentEvent } from '../lib/payments/provider'
 import { resolvePaymentProvider } from '../lib/payments/resolve'
@@ -51,6 +53,8 @@ function deliveredUrl(c: Context<AppEnv>): string {
  */
 export function paymentsWebhookRoute(deps: {
   db: Database
+  /** Starts the "Payment received" automations when a payment is applied. */
+  dispatch?: WorkflowDispatch
   /** Injectable for tests — defaults to the real settings+vault resolver. */
   resolvePayments?: typeof resolvePaymentProvider
 }): Hono<AppEnv> {
@@ -88,7 +92,12 @@ export function paymentsWebhookRoute(deps: {
       // It doesn't match an invoice here. Answer 200, so the processor stops
       // sending a payment we can't apply.
       if (!invoice) return c.json({ ok: true, ignored: true })
-      if (invoice.provider_payment_id === event.paymentId) return c.json({ ok: true, deduped: true })
+      // Already applied. Start the automations again: if the first delivery failed to
+      // start them, this retry does, and the event key stops a second run.
+      if (invoice.provider_payment_id === event.paymentId) {
+        await deps.dispatch?.(paymentReceivedEvent(locationId, invoice))
+        return c.json({ ok: true, deduped: true })
+      }
 
       const reason = paymentProblem(invoice, event)
       if (reason) {
@@ -103,7 +112,11 @@ export function paymentsWebhookRoute(deps: {
         return c.json(added ? { ok: true, review: reason } : { ok: true, deduped: true })
       }
 
-      if (await repo.savePayment(invoice, providerName, event.paymentId)) return c.json({ ok: true })
+      const paid = await repo.savePayment(invoice, providerName, event.paymentId)
+      if (paid) {
+        await deps.dispatch?.(paymentReceivedEvent(locationId, paid))
+        return c.json({ ok: true })
+      }
       if (await repo.hasPaymentReview(providerName, event.paymentId))
         return c.json({ ok: true, deduped: true })
     }

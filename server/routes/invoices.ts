@@ -4,6 +4,8 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { paymentReceivedEvent } from '../lib/event-key'
 import { invoiceTotalCents } from '../lib/invoice-math'
 import { resolvePaymentProvider } from '../lib/payments/resolve'
 import { InvoicesRepo, isOpenInvoice } from '../repos/invoices-repo'
@@ -68,6 +70,8 @@ function refuse(c: Context<AppEnv>, invoice: Invoice | undefined) {
  */
 export function invoicesRoute(deps: {
   db: Database
+  /** Starts the "Payment received" automations when a payment is recorded. */
+  dispatch?: WorkflowDispatch
   /** Injectable for tests — defaults to the real settings+vault resolver. */
   resolvePayments?: typeof resolvePaymentProvider
 }): Hono<AppEnv> {
@@ -150,6 +154,7 @@ export function invoicesRoute(deps: {
     if (!current || !isOpenInvoice(current)) return refuse(c, current)
     const invoice = await repo.savePayment(current, method, null)
     if (!invoice) return refuse(c, await repo.get(id))
+    await deps.dispatch?.(paymentReceivedEvent(loc, invoice))
     return c.json({ ok: true, invoice })
   })
 
