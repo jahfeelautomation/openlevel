@@ -210,6 +210,10 @@ export function buildAgentTools(deps: AgentToolsDeps): AgentToolset {
         contactId, // pinned to the conversation contact — never a model-supplied id
         notes: typeof input.notes === 'string' ? input.notes.trim() || null : null,
       })
+      if (!appointment) {
+        // Overlaps another live appointment. Never name it: this text can reach the customer.
+        return { toolUseId: '', content: 'That time has just been taken. Please offer another open time.', isError: true }
+      }
       appointmentId = appointment.id
     } catch (err) {
       if (isUniqueViolation(err)) {

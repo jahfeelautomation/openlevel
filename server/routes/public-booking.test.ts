@@ -203,13 +203,22 @@ test('the appointments schema forbids two live bookings at the same calendar ins
   // A second LIVE appointment at the exact same calendar+instant must be refused
   // at the DATABASE, not merely by the slot snapshot the route happens to read —
   // that is what makes the booking race un-winnable rather than merely unlikely.
-  await expect(
-    repo.create({
+  // The insert itself now refuses any overlap and saves nothing...
+  expect(
+    await repo.create({
       calendarId: calId,
       title: 'Second',
       startsAt: FIRST_SLOT,
       endsAt: '2025-06-09T13:30:00.000Z',
     }),
+  ).toBeUndefined()
+  // ...so go around it to prove the database index still refuses the same start.
+  await expect(
+    db.query(
+      `INSERT INTO appointments (id, location_id, calendar_id, title, starts_at, ends_at)
+       VALUES ('raw-second', $1, $2, 'Second', $3, $4)`,
+      [loc, calId, FIRST_SLOT, '2025-06-09T13:30:00.000Z'],
+    ),
   ).rejects.toThrow()
 })
 

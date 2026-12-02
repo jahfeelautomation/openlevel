@@ -454,8 +454,10 @@ test('confirmOperatorWrite books the appointment end to end, location-scoped, wi
   const db = new FakeDatabase()
   db.enqueue([BOOK_CONTACT]) // resolve: contacts.get
   db.enqueue([BOOK_CAL]) // resolve: calendars.list
+  db.enqueue([]) // resolve: nothing overlaps
   db.enqueue([BOOK_CONTACT]) // perform re-resolve: contacts.get
   db.enqueue([BOOK_CAL]) // perform re-resolve: calendars.list
+  db.enqueue([]) // perform re-resolve: nothing overlaps
   db.enqueue([
     {
       id: 'a1',
@@ -487,8 +489,10 @@ test('confirmOperatorWrite reports a double-booked slot gently instead of crashi
   const db = new FakeDatabase()
   db.enqueue([BOOK_CONTACT]) // resolve: contacts.get
   db.enqueue([BOOK_CAL]) // resolve: calendars.list
+  db.enqueue([]) // resolve: nothing overlaps
   db.enqueue([BOOK_CONTACT]) // perform re-resolve: contacts.get
   db.enqueue([BOOK_CAL]) // perform re-resolve: calendars.list
+  db.enqueue([]) // perform re-resolve: nothing overlaps
   db.enqueueError({ code: '23505' }) // appointments.create -> unique violation (slot already taken)
   const res = await confirmOperatorWrite(
     { db, locationId: 'locA', now: NOW },
