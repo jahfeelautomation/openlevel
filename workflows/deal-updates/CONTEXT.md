@@ -44,8 +44,9 @@ There are three ways to ask for a change. Only the in-app assistant needs a seco
 ## Rules
 
 Code enforces these. Rules 1 to 7 are tested with a stand-in database, and the MCP test uses a stand-in API. Rules 8
-and 9 are tested against the real routes and SQL in a test database (PGlite). Nothing here was checked in the app,
-because the web app never sends a mixed change, an empty change or a contact from elsewhere. Each part of rules 8 and 9
+and 9 are tested against the real routes and SQL in a test database (PGlite). Nothing here was checked in the app. The web
+app never sends a mixed or empty change. Its new-deal form can send a contact that was removed after the form opened;
+the API refuses it, but the form does not show why yet (see Known limits). Each part of rules 8 and 9
 was also broken on purpose in the code, one at a time, and every break was caught (10 of 10).
 
 | # | Rule | Proof |
@@ -90,6 +91,8 @@ was also broken on purpose in the code, one at a time, and every break was caugh
 - The stage is checked just before the move is saved, not in the same database update.
 - The server cannot tell an AI using an operator login from a person. Connecting an AI to the MCP lets it change deals
   without a confirmation step in Open Level.
+- The web app does not show why a deal change or a new deal was refused. A refused move or status change quietly
+  reloads the board, and a refused new deal leaves the form open with no message.
 - The mobile app only shows deals.
 - The test database runs one query at a time, so rule 8's "removed in between" test proves the condition in the SQL,
   not how two real Postgres connections behave at the same moment.
