@@ -1943,6 +1943,16 @@ export const api = {
     }),
   // The people with access to this location (id and name only), for the owner picker.
   team: (loc: string) => req<{ team: TeamMember[] }>(`/loc/${loc}/team`),
+  /** A person assigns a conversation, or clears it with null. Contract: workflows/conversation-assign/CONTEXT.md */
+  assignConversation: (loc: string, id: string, operatorId: string | null) =>
+    req<{ ok: true; conversation: Conversation }>(`/loc/${loc}/conversations/${id}/assignee`, {
+      method: 'PUT',
+      body: JSON.stringify({ operatorId }),
+    }),
+  closeConversation: (loc: string, id: string) =>
+    req<{ ok: true; conversation: Conversation }>(`/loc/${loc}/conversations/${id}/close`, { method: 'POST' }),
+  reopenConversation: (loc: string, id: string) =>
+    req<{ ok: true; conversation: Conversation }>(`/loc/${loc}/conversations/${id}/reopen`, { method: 'POST' }),
   // Set the contact owner, or null for no owner. The server refuses anyone not on
   // this location's team with "Pick someone on this team."
   /** A person opts the main phone or email out of marketing messages, or undoes one a person made. */

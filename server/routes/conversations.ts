@@ -10,6 +10,7 @@ import { approveReplyDraft, sendOutboundMessage } from '../lib/outbound'
 import { resolveSecret } from '../lib/vault'
 import { ConversationsRepo } from '../repos/conversations-repo'
 import { MessagesRepo } from '../repos/messages-repo'
+import { OperatorsRepo } from '../repos/operators-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
 
 export interface ConversationsDeps {
@@ -27,6 +28,9 @@ export interface ConversationsDeps {
 const sendSchema = z.object({ body: z.string().min(1), sendKey: z.string().min(8).max(100).optional() })
 const resolveSchema = z.object({ outcome: z.enum(['sent', 'not_sent']) })
 const approveSchema = z.object({ text: z.string().trim().min(1) })
+// One person on this location's team, or null for nobody. The key must be present.
+// Contract: workflows/conversation-assign/CONTEXT.md
+const assigneeSchema = z.object({ operatorId: z.string().trim().min(1).nullable() })
 
 /**
  * Conversations for the current location. Mounted behind operatorAuth +
@@ -51,6 +55,28 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
     const messages = await new MessagesRepo(deps.db, loc).listByConversation(id)
     return c.json({ conversation, messages })
   })
+
+  // A person assigns the conversation or clears it, and closes or reopens it. NOT AI tools.
+  // Contract: workflows/conversation-assign/CONTEXT.md
+  app.put('/:id/assignee', zValidator('json', assigneeSchema), async (c) => {
+    const loc = c.get('locationId')
+    const { operatorId } = c.req.valid('json')
+    const conversation = await new ConversationsRepo(deps.db, loc).assign(c.req.param('id'), operatorId)
+    if (conversation) return c.json({ ok: true, conversation })
+    if (operatorId && !(await new OperatorsRepo(deps.db).hasAccess(operatorId, loc))) {
+      return c.json({ error: 'Pick someone on this team.' }, 400)
+    }
+    return c.json({ error: 'not found' }, 404)
+  })
+
+  for (const [path, status] of [['close', 'closed'], ['reopen', 'open']] as const) {
+    app.post(`/:id/${path}`, async (c) => {
+      const loc = c.get('locationId')
+      const conversation = await new ConversationsRepo(deps.db, loc).setStatus(c.req.param('id'), status, c.get('operatorId'))
+      if (!conversation) return c.json({ error: 'not found' }, 404)
+      return c.json({ ok: true, conversation })
+    })
+  }
 
   app.post('/:id/messages', zValidator('json', sendSchema), async (c) => {
     const loc = c.get('locationId')

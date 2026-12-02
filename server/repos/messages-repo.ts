@@ -91,7 +91,7 @@ export class MessagesRepo extends LocationScopedRepo {
          ON CONFLICT (location_id, provider, external_id) DO NOTHING
          RETURNING *
        ), latest AS (
-         UPDATE conversations c SET latest_inbound_id = saved.id, last_message_at = now()
+         UPDATE conversations c SET latest_inbound_id = saved.id, last_message_at = now(), status = 'open'
          FROM saved WHERE c.location_id = saved.location_id AND c.id = saved.conversation_id
        ), event AS (
          INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload, actor_type)

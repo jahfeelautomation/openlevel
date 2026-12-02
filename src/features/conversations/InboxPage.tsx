@@ -4,9 +4,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
 import { Badge } from '../../components/ui/badge'
 import { PageSpinner } from '../../components/ui/spinner'
-import { type Contact, type Conversation, type Message, type ReplyDraft, api } from '../../lib/api'
+import { type Contact, type Conversation, type Message, type ReplyDraft, type TeamMember, api } from '../../lib/api'
 import { cn, formatPhone, relativeTime } from '../../lib/utils'
+import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
+import { ConversationControls } from './ConversationControls'
+import { type InboxFilter, countText, filterConversations } from './inbox-view'
 import { Composer } from './Composer'
 import { ReviewPanel } from './ReviewPanel'
 import { Thread } from './Thread'
@@ -28,6 +31,9 @@ export function InboxPage() {
   const [listStatus, setListStatus] = useState<'loading' | 'ready'>('loading')
   const [loaded, setLoaded] = useState<LoadedThread | null>(null)
   const [threadError, setThreadError] = useState(false)
+  const [filter, setFilter] = useState<InboxFilter>('open')
+  const [team, setTeam] = useState<TeamMember[] | null>(null)
+  const me = useAuth().operator?.id ?? null
 
   // A late response for another conversation, or an older reload, is ignored.
   const key = loc && id ? `${loc}/${id}` : ''
@@ -55,6 +61,19 @@ export function InboxPage() {
       if (request === lastRequest.current) setThreadError(true)
     }
   }, [])
+
+  useEffect(() => {
+    if (!loc) return
+    let live = true
+    setTeam(null)
+    api
+      .team(loc)
+      .then((r) => live && setTeam(r.team))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [loc])
 
   useEffect(() => {
     if (!loc) return
@@ -105,7 +124,30 @@ export function InboxPage() {
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3.5">
         <div>
           <h1 className="text-lg font-semibold text-slate-900">Conversations</h1>
-          <p className="text-xs text-slate-500">{conversations.length} open</p>
+          <p className="text-xs text-slate-500">{countText(conversations, filter, me)}</p>
+        </div>
+        <div role="tablist" aria-label="Show" className="flex gap-1 rounded-lg bg-slate-100 p-1 text-xs">
+          {(
+            [
+              ['open', 'Open'],
+              ['mine', 'Mine'],
+              ['closed', 'Closed'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={filter === value}
+              onClick={() => setFilter(value)}
+              className={cn(
+                'rounded-md px-2.5 py-1 font-medium',
+                filter === value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900',
+              )}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </header>
 
@@ -114,6 +156,7 @@ export function InboxPage() {
             screen: the URL decides which one is visible (no id = list, id =
             thread); from lg up both panes render side by side as before. */}
         <div
+          data-testid="conversation-list"
           className={cn(
             'ol-scroll w-full flex-col overflow-y-auto border-r border-slate-200 bg-white lg:flex lg:w-80 lg:shrink-0',
             id ? 'hidden' : 'flex',
@@ -123,8 +166,12 @@ export function InboxPage() {
             <PageSpinner />
           ) : conversations.length === 0 ? (
             <p className="p-4 text-sm text-slate-400">No conversations yet.</p>
+          ) : filterConversations(conversations, filter, me).length === 0 ? (
+            <p className="p-4 text-sm text-slate-400">
+              {filter === 'closed' ? 'No closed conversations.' : filter === 'mine' ? 'Nothing open is assigned to you.' : 'Nothing open.'}
+            </p>
           ) : (
-            conversations.map((conv) => {
+            filterConversations(conversations, filter, me).map((conv) => {
               const active = conv.id === id
               const name = nameFor(conv)
               const contact = conv.contact_id ? contactsById[conv.contact_id] : undefined
@@ -173,7 +220,7 @@ export function InboxPage() {
             </div>
           ) : (
             <>
-              <div className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 lg:px-5">
+              <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 lg:px-5">
                 <button
                   type="button"
                   onClick={() => navigate('/conversations')}
@@ -183,12 +230,21 @@ export function InboxPage() {
                   <ArrowLeft className="h-5 w-5" />
                 </button>
                 <Avatar name={nameFor(selected)} size="sm" />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-slate-900">{nameFor(selected)}</p>
                   <p className="truncate text-xs text-slate-500">
                     {formatPhone(selectedContact?.phones[0]) || selected.channel || 'Conversation'}
+                    {selected.status === 'closed' ? ' · Closed' : ''}
                   </p>
                 </div>
+                <ConversationControls
+                  key={`controls ${key}`}
+                  locationId={loc}
+                  conversation={selected}
+                  team={team}
+                  me={me}
+                  onChanged={reload}
+                />
               </div>
 
               {threadError ? (

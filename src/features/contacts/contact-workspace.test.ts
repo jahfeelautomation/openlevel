@@ -341,3 +341,21 @@ describe('opt-outs', () => {
     })
   })
 })
+
+describe('conversation status rows', () => {
+  test('closing and reopening a conversation show in the activity in words, with who did it', () => {
+    const at = '2026-12-02T10:00:00Z'
+    const rows = activityOf(
+      'Riley',
+      [
+        ev('a', 'conversation_closed', {}, at, { actor_type: 'person', actor_name: 'Zoe Park' }),
+        ev('b', 'conversation_reopened', {}, at, { actor_type: 'person', actor_name: 'Al Diaz' }),
+      ],
+      [],
+    )
+    expect(rows.map((r) => [r.title, r.by])).toEqual([
+      ['Conversation closed', 'By Zoe Park'],
+      ['Conversation reopened', 'By Al Diaz'],
+    ])
+  })
+})
