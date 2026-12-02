@@ -540,9 +540,10 @@ CREATE INDEX IF NOT EXISTS invoices_by_location
   ON invoices(location_id, created_at DESC);
 
 -- Module 48: hosted checkout (pay-by-link). The location connects its OWN
--- Stripe/Square account; we mint a checkout link inside that account and store
--- the processor-side correlation id here so the payment webhook can find the
--- invoice (Stripe round-trips our metadata; Square only gives us its order id).
+-- Stripe/Square account; we mint a checkout link inside that account. These
+-- columns hold the current link. The payment webhook finds the invoice through
+-- invoice_checkout_links below (Stripe round-trips our metadata; Square only
+-- gives us its order id).
 -- ALTER + IF NOT EXISTS so existing databases upgrade in place — migrate.ts
 -- just replays this file.
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS checkout_provider text;
@@ -550,6 +551,46 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS checkout_external_id text;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS checkout_url text;
 CREATE INDEX IF NOT EXISTS invoices_by_checkout_external
   ON invoices(location_id, checkout_external_id);
+
+-- The processor's own ID for the payment that paid this invoice (a Stripe
+-- session or a Square payment). It tells a repeat of that payment apart from a
+-- second payment. Empty for payments a person recorded, and for older ones.
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS provider_payment_id text;
+
+-- Every checkout link made for an invoice. The invoice row holds only the
+-- current link, but an older link can still be paid, so it has to stay findable.
+CREATE TABLE IF NOT EXISTS invoice_checkout_links (
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  provider    text NOT NULL,
+  external_id text NOT NULL,
+  invoice_id  text NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (location_id, provider, external_id)
+);
+-- Keep the links made before this table existed. Safe to repeat.
+INSERT INTO invoice_checkout_links (location_id, provider, external_id, invoice_id)
+SELECT location_id, checkout_provider, checkout_external_id, id
+  FROM invoices
+ WHERE checkout_provider IS NOT NULL AND checkout_external_id IS NOT NULL
+ON CONFLICT DO NOTHING;
+
+-- Payments for an invoice here that could not be applied to it, for a person to
+-- check. Code never applies one later. `checked_at` only hides it from the
+-- screen: the row stays, so the same payment can't be applied if it comes again.
+CREATE TABLE IF NOT EXISTS invoice_payment_reviews (
+  id           text PRIMARY KEY,
+  location_id  text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  invoice_id   text NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+  provider     text NOT NULL,
+  payment_id   text NOT NULL,
+  amount_cents bigint,
+  currency     text,
+  reason       text NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  checked_at   timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS invoice_payment_reviews_once
+  ON invoice_payment_reviews(location_id, provider, payment_id);
 
 -- Reputation / Reviews (slice 11): the review-collection loop. An operator issues
 -- a review_request to a contact — a tokenized public link — and the customer opens

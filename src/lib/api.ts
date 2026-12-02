@@ -859,6 +859,18 @@ export interface Invoice {
   updated_at: string
 }
 
+/** A provider payment that code didn't apply, so a person needs to check it. */
+export interface PaymentReview {
+  id: string
+  invoice_id: string
+  provider: string
+  payment_id: string
+  amount_cents: number | null
+  currency: string | null
+  reason: 'void' | 'already_paid' | 'currency' | 'amount'
+  created_at: string
+}
+
 /** Edit payload for an invoice. Omitted fields are left untouched; `contactId:
  *  null` clears the bill-to. Totals are never sent — they derive from `items`. */
 export interface InvoicePatch {
@@ -2306,7 +2318,8 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
-  invoices: (loc: string) => req<{ invoices: Invoice[] }>(`/loc/${loc}/invoices`),
+  invoices: (loc: string) =>
+    req<{ invoices: Invoice[]; paymentReviews: PaymentReview[] }>(`/loc/${loc}/invoices`),
   invoice: (loc: string, id: string) => req<{ invoice: Invoice }>(`/loc/${loc}/invoices/${id}`),
   createInvoice: (loc: string, input: InvoicePatch = {}) =>
     req<{ ok: true; invoice: Invoice }>(`/loc/${loc}/invoices`, {
@@ -2327,6 +2340,11 @@ export const api = {
     }),
   voidInvoice: (loc: string, id: string) =>
     req<{ ok: true; invoice: Invoice }>(`/loc/${loc}/invoices/${id}/void`, { method: 'POST' }),
+  /** Hide a payment a person has checked. The invoice doesn't change. */
+  checkPaymentReview: (loc: string, id: string, reviewId: string) =>
+    req<{ ok: true }>(`/loc/${loc}/invoices/${id}/payment-reviews/${reviewId}/checked`, {
+      method: 'POST',
+    }),
   /** Mint a hosted checkout link for the invoice inside the location's OWN
    *  Stripe/Square account. 409 carries the honest reason when no processor is
    *  connected or the invoice is already settled. */
