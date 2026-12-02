@@ -1,6 +1,7 @@
 import {
   CalendarCheck,
   ClipboardCheck,
+  CircleCheck,
   Clock,
   DollarSign,
   FileSignature,
@@ -31,6 +32,7 @@ export const TRIGGERS: TriggerType[] = [
   'deal_stage_changed',
   'deal_status_changed',
   'payment_received',
+  'task_completed',
 ]
 export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'wait']
 
@@ -51,6 +53,7 @@ const TRIGGER_META: Record<TriggerType, TriggerMeta> = {
   deal_stage_changed: { label: 'Deal moved to a stage', icon: Kanban },
   deal_status_changed: { label: 'Deal status changed', icon: Trophy },
   payment_received: { label: 'Payment received', icon: DollarSign },
+  task_completed: { label: 'Task completed', icon: CircleCheck },
 }
 export const triggerMeta = (t: string): TriggerMeta =>
   TRIGGER_META[t as TriggerType] ?? DEFAULT_TRIGGER

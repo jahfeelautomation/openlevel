@@ -36,13 +36,18 @@ To change this workflow, start with these files:
 - Payment received, for rules 25 to 28: `savePayment` in [invoices-repo.ts](../../server/repos/invoices-repo.ts),
   [invoices.ts](../../server/routes/invoices.ts) and [webhooks-payments.ts](../../server/routes/webhooks-payments.ts).
   When an invoice may be paid is in [invoice-payments](../invoice-payments/CONTEXT.md)
+- Task completed, for rules 29 to 32: `update` in [contact-tasks-repo.ts](../../server/repos/contact-tasks-repo.ts),
+  the task route in [contacts.ts](../../server/routes/contacts.ts), and
+  [TasksPage.tsx](../../src/features/tasks/TasksPage.tsx)
+- AI tools connected through the OpenLevel MCP server: [server.mjs](../../mcp/server.mjs). They call the same routes
+  as the web app, so they start automations the same way
 
 ## Steps
 
 | Step | Code | AI | Person |
 |---|---|---|---|
 | 1. Set up | Saves the automation, its trigger and its steps. Refuses a "Tag added" automation with no tag, a "Deal moved to a stage" automation with no stage in this location, and a "Deal status changed" automation with no status | None | Builds it, names the tag or picks the stage or status, and turns it on or off |
-| 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking. The staff assistant only proposes a booking: nothing is saved and no event is sent until a person confirms it. The AI agent may add a tag to the contact it is talking to, and code saves the tag add and builds the event the same way as a person adding it. AI can't mark an invoice paid: a person records it, or code applies a processor payment | A visitor, customer or team member may have done it. Staff add contacts, book appointments, and confirm or skip what the assistant proposes |
+| 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking. The staff assistant only proposes a booking: nothing is saved and no event is sent until a person confirms it. The AI agent may add a tag to the contact it is talking to, and code saves the tag add and builds the event the same way as a person adding it. AI can't mark an invoice paid: a person records it, or code applies a processor payment. An AI tool connected through the OpenLevel MCP server works as the staff member who connected it, through the same routes as the web app. When it adds a contact, adds a tag, creates a deal, moves a deal, changes a deal's status or marks a task done, code saves it and builds the event the same way as a person doing it. Automation text and email steps are only logged on the timeline, never delivered | A visitor, customer or team member may have done it. Staff add contacts, book appointments, mark tasks done, connect any MCP tool, and confirm or skip what the assistant proposes |
 | 3. Queue | Puts the event and its key in one job. In the local demo, handles it right away | None | None |
 | 4. Start runs | Finds the live automations for the trigger and saves at most one run of each for this key. If one can't start, tries the others and then retries | None | None |
 | 5. Review | Shows each automation's saved runs | None | Checks the runs |
@@ -68,11 +73,12 @@ A key is `<trigger>:<record>:<record ID>`. The record is saved before the event 
 | Deal moved into a different stage: on the board, or by the staff assistant once a person confirms in the web app or through the hub | `deal_stage_changed` | `stage_move`, the saved stage move |
 | Deal changed to a different status: Won or Lost on the board, or by the staff assistant once a person confirms in the web app or through the hub | `deal_status_changed` | `status_change`, the saved status change |
 | Invoice marked paid: a person records the payment, or code applies a Stripe or Square payment | `payment_received` | `invoice`. A paid invoice never opens again, so it is paid once |
+| Task marked done: in the contact panel, on the Tasks page, or by an AI tool connected through the MCP server | `task_completed` | `task_completion`, the task and the time it was first marked done |
 
 ## Rules
 
 Code enforces these. Each proof names a test or a check. Rule 1 has one test for each source. Rules 1 to 8
-have not been tested in the app. Rules 9 to 11, 13 to 15, 17 to 19, 21 to 23 and 25 to 26 were also checked in the web app with sample data ("App"). The
+have not been tested in the app. Rules 9 to 11, 13 to 15, 17 to 19, 21 to 23, 25 to 26, 29 to 30 and 32 were also checked in the web app with sample data ("App"). The
 screen's run list does not show event keys, so the keys are proven by the tests only. A test that builds the whole
 app checks that each of these routes is given the automation starter. None has been tested live.
 
@@ -131,6 +137,15 @@ Broken on purpose, one change at a time, for rules 21 to 24: the route tests cau
 | 28 | Nothing else on an invoice starts them: making, editing, sending or voiding it. AI has no way to record a payment: no assistant tool saves one | `payment-trigger.test.ts`, "rule 28" |
 
 Broken on purpose, one change at a time, for rules 25 to 28: the route tests caught 12 of 12 breaks (no start for a recorded payment or a processor payment, no restart on a processor retry, one key for every payment, a new key each delivery, the app not handing the starter to the invoice screen or the processor route, the trigger missing from the list, a paid invoice paid again, and a payment saved for review, a sent invoice or a voided invoice starting them), and the app proof caught 2 of 2 (the dialog not offering the trigger, and a recorded payment starting nothing).
+
+| # | Rule | Proof |
+|---|---|---|
+| 29 | A "Task completed" automation needs no setting. It can be made, or switched to, with nothing more | `task-completed-trigger.test.ts`, "rule 29". App |
+| 30 | Marking an open task done starts the live "Task completed" automations once, keyed by the task and the time it was first marked done, for the task's contact. Marking it done again keeps that time and starts nothing new, and two clicks at once start it once. Reopening it and marking it done again starts it again. A draft automation, another location, or a task reached through another contact starts nothing | `task-completed-trigger.test.ts`, "rule 30", and one test through the whole app. App |
+| 31 | Nothing else on a task starts them: making, editing, reopening or deleting it. The staff assistant can only make tasks, not mark them done. An AI tool connected through the MCP server marks a task done through the same route as the web app, so it starts them the same way | `task-completed-trigger.test.ts`, "rule 31". The MCP route: `writes go to the right routes with the right bodies` in `mcp/server.test.mjs` |
+| 32 | If the automations can't be started, the task stays done and the screen is told it failed. The Tasks page and the contact panel say "Could not update the task." and leave the row as it was, so marking it done again starts them, once | `task-completed-trigger.test.ts`, "rule 32". App, on the Tasks page |
+
+Broken on purpose, one change at a time, for rules 29 to 32: the route tests caught 11 of 11 breaks (marking a task done starting nothing, any edit to a done task starting them, every task update starting them, a reopen starting them, marking it done again restamping the time, a key without the time, a new key each request, one key for every task, a failed start hidden from the screen, the trigger missing from the list, and the app not handing the task route the starter), and the app proof caught 3 of 3 (the dialog not offering the trigger, Mark complete starting nothing, and the Tasks page hiding a failure).
 
 ## Outputs
 
@@ -200,4 +215,7 @@ Broken on purpose, one change at a time, for rules 25 to 28: the route tests cau
 - Deals don't move any other way today. A new way to move deals, such as an automation step, has to use
   `moveReporting`, and an automation step must start nothing, so automations can't set each other off in a loop.
   The same goes for status: a new way to change it has to use `setStatusReporting`.
+- Every task marked done starts the "Task completed" automations. One can't be limited to some tasks.
+- Tasks aren't marked done any other way today. A new way has to send the same event.
+- Automation text and email steps are only logged on the timeline, never delivered, whatever starts them.
 - This contract does not cover waits, step retries, pausing or manual test runs. They have no contract yet.

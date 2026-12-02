@@ -12,10 +12,13 @@
 // Every tool here reads, adds or edits. Taking off a tag and clearing a custom
 // field count as edits.
 //
-// Creating an opportunity fires the opportunity_created trigger, the same as in
-// the web app, so any live workflow on that trigger will run. Workflow SMS and
-// email steps are recorded on the timeline, not delivered. Check this note
-// before connecting a carrier to the workflow runner.
+// These tools start automations the same way the web app does, so any live
+// workflow on that trigger will run: create_contact (new contact), add_tag (tag
+// added), create_opportunity (deal created), update_opportunity (deal moved to a
+// stage, or deal status changed) and update_task with completed (task
+// completed). A new contact that matches an existing phone or email starts
+// nothing. Workflow SMS and email steps are recorded on the timeline, not
+// delivered. Check this note before connecting a carrier to the workflow runner.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'

@@ -265,7 +265,7 @@ test('completes a task (toggle) and returns it', async () => {
   })
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({ ok: true, task: { id: 't1', completed_at: '2026-06-03T18:00:00Z' } })
-  expect(db.calls[0]?.sql).toMatch(/completed_at=now\(\)/i)
+  expect(db.calls[0]?.sql).toMatch(/completed_at=COALESCE\(completed_at, now\(\)\)/i)
 })
 
 test('task patch with no fields is rejected before touching the db', async () => {

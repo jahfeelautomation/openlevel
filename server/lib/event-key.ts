@@ -16,6 +16,7 @@ export type EventRecord =
   | 'status_change'
   | 'survey_submission'
   | 'tag_add'
+  | 'task_completion'
   | 'trigger_link_click'
 
 /**
@@ -86,6 +87,24 @@ export function paymentReceivedEvent(
     triggerType: 'payment_received',
     contactId: invoice.contact_id ?? null,
     eventKey: eventKey('payment_received', 'invoice', invoice.id),
+  }
+}
+
+/**
+ * The event for a task marked done, keyed by the task and the time it was first
+ * marked done. Marking it done again keeps that time, so it is the same event.
+ * Reopening it and marking it done again is a new one.
+ */
+export function taskCompletedEvent(
+  locationId: string,
+  task: { id: string; contact_id: string; completed_at: string | Date },
+): WorkflowEvent {
+  const at = new Date(task.completed_at).toISOString()
+  return {
+    locationId,
+    triggerType: 'task_completed',
+    contactId: task.contact_id,
+    eventKey: eventKey('task_completed', 'task_completion', `${task.id}@${at}`),
   }
 }
 
