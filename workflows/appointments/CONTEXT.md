@@ -39,6 +39,8 @@ booking that lands between a check and a save is still refused.
 
 Each proof is a test name in [appointment-edits.test.ts](../../server/routes/appointment-edits.test.ts).
 "App" means it was also checked in the web app with sample data.
+Each rule was also broken on purpose in the code, one at a time: 18 of 18 server breaks and 8 of 8 screen breaks were
+caught. One screen break (the status not put back after a refusal) was missed at first and caught once proof 9 was added.
 
 | # | Rule | Proof |
 |---|---|---|
