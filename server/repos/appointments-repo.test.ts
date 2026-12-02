@@ -44,24 +44,25 @@ test('create sets location_id explicitly ($1) and returns the row', async () => 
     contactId: 'ct1',
   })
 
-  expect(appt.id).toBe('a_new')
+  expect(appt?.id).toBe('a_new')
   expect(db.calls[0]?.params[0]).toBe('locA') // $1 = location_id
   expect(db.calls[0]?.params).toContain('cal1')
   expect(db.calls[0]?.params).toContain('Inspection')
   expect(db.calls[0]?.params).toContain('ct1')
 })
 
-test('reschedule sets both timestamps and scopes to location + id', async () => {
+test('edit with new times sets both timestamps and scopes to location + id', async () => {
   const db = new FakeDatabase()
   db.enqueue([{ id: 'a1', starts_at: '2026-06-05T10:00:00Z' }])
   const repo = new AppointmentsRepo(db, 'locA')
-  const appt = await repo.reschedule('a1', '2026-06-05T10:00:00Z', '2026-06-05T10:30:00Z')
+  const appt = await repo.edit('a1', { startsAt: '2026-06-05T10:00:00Z', endsAt: '2026-06-05T10:30:00Z' })
 
   expect(appt?.id).toBe('a1')
   expect(db.calls[0]?.params).toEqual([
     'locA',
     '2026-06-05T10:00:00Z',
     '2026-06-05T10:30:00Z',
+    null,
     'a1',
   ])
 })
@@ -73,7 +74,7 @@ test('setStatus scopes the update to location + id', async () => {
   const appt = await repo.setStatus('a1', 'completed')
 
   expect(appt?.status).toBe('completed')
-  expect(db.calls[0]?.params).toEqual(['locA', 'completed', 'a1'])
+  expect(db.calls[0]?.params).toEqual(['locA', null, null, 'completed', 'a1'])
 })
 
 test('get scopes the lookup to the location', async () => {

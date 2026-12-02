@@ -388,6 +388,9 @@ function makeWriteOps({ db, locationId, sendText }: WriteOpsDeps) {
     const who = c.name ?? 'Appointment'
     const startsAt = startDate.toISOString()
     const endsAt = new Date(startDate.getTime() + cal.duration_min * 60_000).toISOString()
+    // Staff read this, so it may name the other appointment. The save checks again.
+    const clash = await appointments.findOverlap(cal.id, startsAt, endsAt)
+    if (clash) return { ok: false, error: `That time overlaps "${clash.title}" on ${cal.name}. Pick another time.` }
     return {
       ok: true,
       contactId,
@@ -530,6 +533,7 @@ function makeWriteOps({ db, locationId, sendText }: WriteOpsDeps) {
         const prep = await prepareBooking(params)
         if (!prep.ok) return prep.error // target vanished between propose and confirm
         const notes = str(params.notes)
+        const taken = 'That time was just taken by another booking. Pick another open time. Nothing was booked.'
         try {
           const appt = await appointments.create({
             calendarId: prep.calId,
@@ -539,13 +543,13 @@ function makeWriteOps({ db, locationId, sendText }: WriteOpsDeps) {
             endsAt: prep.endsAt,
             notes: notes || null,
           })
+          if (!appt) return taken
           return `Booked "${appt.title}" for ${prep.when}.`
         } catch (err) {
           // A double-book is a benign conflict, not a fault: report it plainly and
           // return ok so the operator just picks another time. Any other error
           // rethrows — a real fault must never be masked as a slot clash.
-          if (isUniqueViolation(err))
-            return 'That time was just taken by another booking — pick another open time. Nothing was booked.'
+          if (isUniqueViolation(err)) return taken
           throw err
         }
       }

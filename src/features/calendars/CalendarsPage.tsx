@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, ChevronDown, ExternalLink, Globe, MapPin, Plus, Settings2 } from 'lucide-react'
+import { ArrowLeft, CalendarDays, ChevronDown, Clock, ExternalLink, Globe, MapPin, Plus, Settings2, X } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
@@ -13,7 +13,9 @@ import {
 } from '../../lib/api'
 import { cn, dayKey, formatDayLabel, formatTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
+import { byStart, unconfirmed, whyNotSaved } from './appointment-meta'
 import { BookingSettingsDialog } from './BookingSettingsDialog'
+import { ChangeTimeDialog } from './ChangeTimeDialog'
 import { NewAppointmentDialog } from './NewAppointmentDialog'
 import { MonthView } from './MonthView'
 import { hostedUrl } from '../trigger-links/link-ui'
@@ -84,6 +86,11 @@ export function CalendarsPage() {
   // picker; the back button surfaces the picker. Desktop shows both panes.
   const [agendaOpen, setAgendaOpen] = useState(true)
   const [view, setView] = useState<'agenda' | 'month'>('month')
+  // Why the last appointment change wasn't saved, naming the appointment.
+  const [notice, setNotice] = useState<string | null>(null)
+  // Appointments with a status change on its way. Their status can't change again until it answers.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
+  const [moving, setMoving] = useState<Appointment | null>(null)
 
   useEffect(() => {
     if (!loc) return
@@ -128,17 +135,61 @@ export function CalendarsPage() {
     setAppts(r.appointments)
   }
 
+  const settle = (id: string) =>
+    setBusy((prev) => {
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
+
+  // The new status shows at once. If the server refuses it or never answers, the
+  // old status comes back, the message says why, and the list reloads what's saved.
   function setStatusOf(id: string, next: AppointmentStatus) {
-    if (!loc) return
+    const appt = appts.find((a) => a.id === id)
+    if (!loc || !appt || busy.has(id) || appt.status === next) return
+    const before = appt.status
+    setNotice(null)
+    setBusy((prev) => new Set(prev).add(id))
     setAppts((prev) => prev.map((a) => (a.id === id ? { ...a, status: next } : a)))
-    api.setAppointmentStatus(loc, id, next).catch(() => void reload())
+    api
+      .setAppointmentStatus(loc, id, next)
+      .then(({ appointment }) => setAppts((prev) => prev.map((a) => (a.id === id ? appointment : a))))
+      .catch((e: unknown) => {
+        setAppts((prev) => prev.map((a) => (a.id === id && a.status === next ? { ...a, status: before } : a)))
+        setNotice(`${appt.title}: ${whyNotSaved('status', e)}`)
+        void reload().catch(() => {})
+      })
+      .finally(() => settle(id))
   }
 
+  // Throws one sentence for the window to show. The window keeps what was typed.
   async function createAppt(input: NewAppointment) {
     if (!loc) return
-    await api.createAppointment(loc, input)
+    try {
+      await api.createAppointment(loc, input)
+    } catch (e) {
+      if (unconfirmed(e)) void reload().catch(() => {})
+      throw new Error(whyNotSaved('book', e))
+    }
     setShowDialog(false)
-    await reload()
+    try {
+      await reload()
+    } catch {
+      setNotice(`${input.title}: Booked. We couldn't load the latest appointments. Refresh the page to see them.`)
+    }
+  }
+
+  // Throws one sentence for the window to show. Never tried again by itself.
+  async function moveAppt(appt: Appointment, startsAt: string, endsAt: string) {
+    if (!loc) return
+    try {
+      const { appointment } = await api.rescheduleAppointment(loc, appt.id, startsAt, endsAt)
+      setAppts((prev) => byStart(prev.map((a) => (a.id === appt.id ? appointment : a))))
+      setMoving(null)
+    } catch (e) {
+      if (unconfirmed(e)) void reload().catch(() => {})
+      throw new Error(whyNotSaved('move', e))
+    }
   }
 
   async function createCalendar(e: FormEvent) {
@@ -288,8 +339,8 @@ export function CalendarsPage() {
               )}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <div className="flex items-center rounded-md border border-slate-200 bg-slate-50 p-1 mr-2 hidden sm:flex">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center rounded-md border border-slate-200 bg-slate-50 p-1 mr-2">
               <button
                 type="button"
                 onClick={() => setView('month')}
@@ -311,12 +362,35 @@ export function CalendarsPage() {
                 Booking page
               </Button>
             )}
-            <Button size="sm" onClick={() => setShowDialog(true)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setNotice(null)
+                setShowDialog(true)
+              }}
+            >
               <Plus className="h-4 w-4" />
               New appointment
             </Button>
           </div>
         </header>
+
+        {notice && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 border-b border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700 lg:px-6"
+          >
+            <p className="min-w-0 flex-1">{notice}</p>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setNotice(null)}
+              className="shrink-0 rounded p-0.5 text-rose-500 hover:bg-rose-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
 
         {calendars.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 text-slate-500 bg-slate-50">
@@ -354,6 +428,11 @@ export function CalendarsPage() {
                           calendar={calById[appt.calendar_id]}
                           contactName={contactName(appt)}
                           onStatus={setStatusOf}
+                          busy={busy.has(appt.id)}
+                          onChangeTime={() => {
+                            setNotice(null)
+                            setMoving(appt)
+                          }}
                         />
                       ))}
                     </div>
@@ -372,6 +451,14 @@ export function CalendarsPage() {
           defaultCalendarId={selectedCalId ?? calendars[0]?.id ?? ''}
           onCancel={() => setShowDialog(false)}
           onCreate={createAppt}
+        />
+      )}
+
+      {moving && (
+        <ChangeTimeDialog
+          appt={moving}
+          onCancel={() => setMoving(null)}
+          onSave={(startsAt, endsAt) => moveAppt(moving, startsAt, endsAt)}
         />
       )}
 
@@ -436,11 +523,15 @@ function AppointmentRow({
   calendar,
   contactName,
   onStatus,
+  busy,
+  onChangeTime,
 }: {
   appt: Appointment
   calendar?: Calendar
   contactName?: string
   onStatus: (id: string, next: AppointmentStatus) => void
+  busy: boolean
+  onChangeTime: () => void
 }) {
   const color = calColor(calendar?.color ?? 'indigo')
   const meta = STATUS_META[appt.status]
@@ -483,9 +574,10 @@ function AppointmentRow({
           <select
             aria-label="Appointment status"
             value={appt.status}
+            disabled={busy}
             onChange={(e) => onStatus(appt.id, e.target.value as AppointmentStatus)}
             className={cn(
-              'cursor-pointer appearance-none rounded-full py-1 pl-2 pr-6 text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500/30 lg:pl-3 lg:pr-7',
+              'cursor-pointer appearance-none disabled:cursor-wait rounded-full py-1 pl-2 pr-6 text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500/30 lg:pl-3 lg:pr-7',
               meta.pill,
             )}
           >
@@ -497,6 +589,16 @@ function AppointmentRow({
           </select>
           <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 opacity-50 lg:right-2" />
         </div>
+      </div>
+      <div className="mt-2 flex justify-end">
+        <button
+          type="button"
+          onClick={onChangeTime}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
+        >
+          <Clock className="h-3.5 w-3.5" />
+          Change time
+        </button>
       </div>
     </div>
   )
