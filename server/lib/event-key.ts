@@ -12,6 +12,7 @@ export type EventRecord =
   | 'opportunity'
   | 'proposal'
   | 'stage_move'
+  | 'status_change'
   | 'survey_submission'
   | 'tag_add'
   | 'trigger_link_click'
@@ -53,6 +54,21 @@ export function dealStageEvent(
     contactId: deal.contact_id ?? null,
     stageId: deal.stage_id,
     eventKey: eventKey('deal_stage_changed', 'stage_move', moveId),
+  }
+}
+
+/** The event for a deal's status changed, keyed by its saved status change. */
+export function dealStatusEvent(
+  locationId: string,
+  deal: { contact_id: string | null; status: string },
+  changeId: string,
+): WorkflowEvent {
+  return {
+    locationId,
+    triggerType: 'deal_status_changed',
+    contactId: deal.contact_id ?? null,
+    dealStatus: deal.status,
+    eventKey: eventKey('deal_status_changed', 'status_change', changeId),
   }
 }
 

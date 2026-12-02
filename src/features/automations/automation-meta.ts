@@ -10,6 +10,7 @@ import {
   MousePointerClick,
   Tag,
   Target,
+  Trophy,
   UserPlus,
 } from 'lucide-react'
 import type { ActionType, TriggerType } from '../../lib/api'
@@ -27,6 +28,7 @@ export const TRIGGERS: TriggerType[] = [
   'proposal_signed',
   'tag_added',
   'deal_stage_changed',
+  'deal_status_changed',
 ]
 export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'wait']
 
@@ -45,15 +47,25 @@ const TRIGGER_META: Record<TriggerType, TriggerMeta> = {
   proposal_signed: { label: 'Proposal signed', icon: FileSignature },
   tag_added: { label: 'Tag added', icon: Tag },
   deal_stage_changed: { label: 'Deal moved to a stage', icon: Kanban },
+  deal_status_changed: { label: 'Deal status changed', icon: Trophy },
 }
 export const triggerMeta = (t: string): TriggerMeta =>
   TRIGGER_META[t as TriggerType] ?? DEFAULT_TRIGGER
 
+/** The deal statuses a "Deal status changed" automation can name, as people read them. */
+export const DEAL_STATUSES: { value: string; label: string }[] = [
+  { value: 'won', label: 'Won' },
+  { value: 'lost', label: 'Lost' },
+  { value: 'abandoned', label: 'Abandoned' },
+  { value: 'open', label: 'Reopened' },
+]
+
 /** Stage names by stage ID, as "Stage (Pipeline)", for labelling stage triggers. */
 export type StageNames = Record<string, string>
 
-/** The trigger as people read it, with the tag for a "Tag added" automation and the
- *  stage for a "Deal moved to a stage" one. A stage that was removed says so. */
+/** The trigger as people read it, with the tag for a "Tag added" automation, the
+ *  stage for a "Deal moved to a stage" one and the status for a "Deal status changed"
+ *  one. A stage that was removed says so. */
 export function triggerLabel(
   w: { trigger_type: string; trigger_config?: Record<string, unknown> },
   stages: StageNames = {},
@@ -65,6 +77,10 @@ export function triggerLabel(
     const stageId = w.trigger_config?.stageId
     if (typeof stageId !== 'string' || !stageId) return label
     return `${label}: ${stages[stageId] ?? 'a stage that was removed'}`
+  }
+  if (w.trigger_type === 'deal_status_changed') {
+    const status = DEAL_STATUSES.find((s) => s.value === w.trigger_config?.status)
+    return status ? `${label}: ${status.label}` : label
   }
   return label
 }

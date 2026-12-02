@@ -111,13 +111,40 @@ export class OpportunitiesRepo extends LocationScopedRepo {
     return { opportunity: await this.get(id), moveId: null }
   }
 
-  async setStatus(id: string, status: string): Promise<Opportunity | undefined> {
+  /** Set a deal's status (the seed and older callers). Saved as a status change like any other. */
+  async setStatus(id: string, status: string, source = 'manual'): Promise<Opportunity | undefined> {
+    return (await this.setStatusReporting(id, status, source)).opportunity
+  }
+
+  /**
+   * Set a deal's status and say whether it changed. A real change is saved as a status
+   * change in the same statement, and `changeId` is that row's ID, which keys the "Deal
+   * status changed" trigger. The status it already has, or a status deals don't have,
+   * changes nothing and gives `changeId: null`. Two changes to the same status at once
+   * save one: the second finds the deal already there. `opportunity` is undefined when
+   * the deal is not here.
+   */
+  async setStatusReporting(
+    id: string,
+    status: string,
+    source: string,
+  ): Promise<{ opportunity: Opportunity | undefined; changeId: string | null }> {
+    const changeId = nanoid()
     const rows = await this.scopedWrite<Opportunity>(
-      `UPDATE opportunities SET status=$2, updated_at=now()
-       WHERE location_id=$1 AND id=$3 RETURNING *`,
-      [status, id],
+      `WITH changed AS (
+         UPDATE opportunities o SET status=$2, updated_at=now()
+          WHERE o.location_id=$1 AND o.id=$3 AND o.status IS DISTINCT FROM $2
+            AND $2 IN ('open', 'won', 'lost', 'abandoned')
+          RETURNING o.*
+       ), logged AS (
+         INSERT INTO opportunity_status_changes (id, location_id, opportunity_id, status, source)
+         SELECT $4::text, $1::text, id, $2::text, $5::text FROM changed
+       )
+       SELECT * FROM changed`,
+      [status, id, changeId, source],
     )
-    return rows[0]
+    if (rows[0]) return { opportunity: rows[0], changeId }
+    return { opportunity: await this.get(id), changeId: null }
   }
 
   /**

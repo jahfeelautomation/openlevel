@@ -39,7 +39,7 @@ test('setStatus scopes the update to location + id', async () => {
   const o = await repo.setStatus('o1', 'won')
 
   expect(o?.status).toBe('won')
-  expect(db.calls[0]?.params).toEqual(['locA', 'won', 'o1'])
+  expect(db.calls[0]?.params).toEqual(['locA', 'won', 'o1', expect.any(String), 'manual'])
 })
 
 test('update writes only the provided column, bumps updated_at, pins id last', async () => {

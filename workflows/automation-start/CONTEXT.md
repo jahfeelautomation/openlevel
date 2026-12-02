@@ -30,12 +30,15 @@ To change this workflow, start with these files:
 - Deal moved to a stage, for rules 17 to 20: `moveReporting` in
   [opportunities-repo.ts](../../server/repos/opportunities-repo.ts), the `opportunity_stage_moves` table in
   [schema.sql](../../db/schema.sql), and the stage check in [workflows.ts](../../server/routes/workflows.ts)
+- Deal status changed, for rules 21 to 24: `setStatusReporting` in
+  [opportunities-repo.ts](../../server/repos/opportunities-repo.ts), the `opportunity_status_changes` table in
+  [schema.sql](../../db/schema.sql), and the status check in [workflows.ts](../../server/routes/workflows.ts)
 
 ## Steps
 
 | Step | Code | AI | Person |
 |---|---|---|---|
-| 1. Set up | Saves the automation, its trigger and its steps. Refuses a "Tag added" automation with no tag, and a "Deal moved to a stage" automation with no stage in this location | None | Builds it, names the tag or picks the stage, and turns it on or off |
+| 1. Set up | Saves the automation, its trigger and its steps. Refuses a "Tag added" automation with no tag, a "Deal moved to a stage" automation with no stage in this location, and a "Deal status changed" automation with no status | None | Builds it, names the tag or picks the stage or status, and turns it on or off |
 | 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking. The staff assistant only proposes a booking: nothing is saved and no event is sent until a person confirms it. The AI agent may add a tag to the contact it is talking to, and code saves the tag add and builds the event the same way as a person adding it | A visitor, customer or team member may have done it. Staff add contacts, book appointments, and confirm or skip what the assistant proposes |
 | 3. Queue | Puts the event and its key in one job. In the local demo, handles it right away | None | None |
 | 4. Start runs | Finds the live automations for the trigger and saves at most one run of each for this key. If one can't start, tries the others and then retries | None | None |
@@ -60,11 +63,12 @@ A key is `<trigger>:<record>:<record ID>`. The record is saved before the event 
 | Customer message | `inbound_message` | `message` |
 | Tag newly added to a contact: on the contact page, by the AI agent, by the staff assistant once a person confirms, or by a form, funnel page or survey | `tag_added` | `tag_add`, the saved tag add |
 | Deal moved into a different stage: on the board, or by the staff assistant once a person confirms in the web app or through the hub | `deal_stage_changed` | `stage_move`, the saved stage move |
+| Deal changed to a different status: Won or Lost on the board, or by the staff assistant once a person confirms in the web app or through the hub | `deal_status_changed` | `status_change`, the saved status change |
 
 ## Rules
 
 Code enforces these. Each proof names a test or a check. Rule 1 has one test for each source. Rules 1 to 8
-have not been tested in the app. Rules 9 to 11, 13 to 15 and 17 to 19 were also checked in the web app with sample data ("App"). The
+have not been tested in the app. Rules 9 to 11, 13 to 15, 17 to 19 and 21 to 23 were also checked in the web app with sample data ("App"). The
 screen's run list does not show event keys, so the keys are proven by the tests only. A test that builds the whole
 app checks that each of these routes is given the automation starter. None has been tested live.
 
@@ -105,6 +109,15 @@ starter).
 | 20 | A deal can only move to a stage of its own pipeline. A move to another pipeline's or location's stage is refused and starts nothing. Marking a deal won or lost, or renaming it, starts nothing | `deal-stage-trigger.test.ts`, "rule 20" |
 
 Broken on purpose, one change at a time, for rules 17 to 20: the route tests caught 12 of 12 breaks, and the app proof caught 3 of 3 (the dialog sending no stage, and the board and the assistant confirm each left without the starter).
+
+| # | Rule | Proof |
+|---|---|---|
+| 21 | A "Deal status changed" automation names one status: won, lost, abandoned, or open (shown as "Reopened"). Making one with no status or any other status, or switching to one of those later, is refused with "Pick the deal status that starts this automation." | `deal-status-trigger.test.ts`, "rule 21". App |
+| 22 | Changing a deal to a different status starts the live automations for that status once, keyed by the saved status change, for the deal's contact. The status it already has, two changes at once, another status, a draft automation, another location or a redelivered event start nothing new. Reopening the deal and changing it again starts it again | `deal-status-trigger.test.ts`, "rule 22". App |
+| 23 | A status change the staff assistant proposed starts the automations only once a person confirms it, in the web app or through the hub. Confirming it again starts nothing new | `deal-status-trigger.test.ts`, "rule 23", and one test through the whole app. App for the web app |
+| 24 | Only the four statuses are saved: any other status, on the board or in a confirm, is refused and changes nothing. A new deal, a stage move or a detail edit starts nothing | `deal-status-trigger.test.ts`, "rule 24" |
+
+Broken on purpose, one change at a time, for rules 21 to 24: the route tests caught 10 of 10 breaks, and the app proof caught 3 of 3 (the dialog sending no status, and the board and the assistant confirm each left without the starter). The first run missed one: nothing checked that the save itself refuses a status deals don't have, because the routes refuse it first. A test for that was added, and it catches the break.
 
 ## Outputs
 
@@ -163,7 +176,8 @@ Broken on purpose, one change at a time, for rules 17 to 20: the route tests cau
 - If a stage is deleted, its automations stay but can never start. The screen names the trigger "Deal moved to a
   stage: a stage that was removed". A stage with deals in it can't be deleted.
 - The screen names the stage only when the automation is made. The builder can't change an automation's trigger.
-- A deal's status (won, lost) has no trigger yet. That is a separate item.
+- The board offers only Won and Lost. Abandoned and Reopened are reached through the staff assistant or the API.
 - Deals don't move any other way today. A new way to move deals, such as an automation step, has to use
   `moveReporting`, and an automation step must start nothing, so automations can't set each other off in a loop.
+  The same goes for status: a new way to change it has to use `setStatusReporting`.
 - This contract does not cover waits, step retries, pausing or manual test runs. They have no contract yet.

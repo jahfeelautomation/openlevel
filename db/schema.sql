@@ -1186,3 +1186,17 @@ CREATE TABLE IF NOT EXISTS opportunity_stage_moves (
 );
 CREATE INDEX IF NOT EXISTS opportunity_stage_moves_by_deal
   ON opportunity_stage_moves(location_id, opportunity_id, created_at DESC);
+
+-- One row per real change of a deal's status (won, lost, abandoned, or open again).
+-- Its ID keys the "Deal status changed" automation trigger, so each change starts
+-- the automations for that status once.
+CREATE TABLE IF NOT EXISTS opportunity_status_changes (
+  id             text PRIMARY KEY,
+  location_id    text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  opportunity_id text NOT NULL REFERENCES opportunities(id) ON DELETE CASCADE,
+  status         text NOT NULL,
+  source         text NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS opportunity_status_changes_by_deal
+  ON opportunity_status_changes(location_id, opportunity_id, created_at DESC);

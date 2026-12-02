@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
-import { dealStageEvent, eventKey } from '../lib/event-key'
+import { dealStageEvent, dealStatusEvent, eventKey } from '../lib/event-key'
 import { OpportunitiesRepo } from '../repos/opportunities-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
 
@@ -128,7 +128,12 @@ export function opportunitiesRoute(deps: {
         await deps.dispatch?.(dealStageEvent(loc, moved.opportunity, moved.moveId))
       }
     } else if (body.status !== undefined) {
-      opportunity = await repo.setStatus(id, body.status)
+      const changed = await repo.setStatusReporting(id, body.status, 'manual')
+      opportunity = changed.opportunity
+      // Only a change to a different status starts the "Deal status changed" automations.
+      if (changed.opportunity && changed.changeId) {
+        await deps.dispatch?.(dealStatusEvent(loc, changed.opportunity, changed.changeId))
+      }
     } else {
       opportunity = await repo.update(id, {
         name: body.name,

@@ -20,6 +20,8 @@ const createWorkflowSchema = z.object({
 
 const NEEDS_TAG = 'Pick the tag that starts this automation.'
 const NEEDS_STAGE = 'Pick the stage that starts this automation.'
+const NEEDS_STATUS = 'Pick the deal status that starts this automation.'
+const DEAL_STATUSES = ['open', 'won', 'lost', 'abandoned']
 
 /**
  * A "Tag added" automation must name its tag, and a "Deal moved to a stage" automation
@@ -40,6 +42,10 @@ async function checkTriggerConfig(
     const stageId = typeof config?.stageId === 'string' ? config.stageId : ''
     const stage = stageId ? await new PipelinesRepo(db, loc).getStage(stageId) : undefined
     return stage ? { config: { ...config, stageId } } : { error: NEEDS_STAGE }
+  }
+  if (triggerType === 'deal_status_changed') {
+    const status = typeof config?.status === 'string' ? config.status : ''
+    return DEAL_STATUSES.includes(status) ? { config: { ...config, status } } : { error: NEEDS_STATUS }
   }
   return { config: config ?? {} }
 }

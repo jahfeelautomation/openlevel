@@ -3,7 +3,7 @@ import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { type NewWorkflow, type Pipeline, type TriggerType, api } from '../../lib/api'
-import { TRIGGERS, triggerMeta } from './automation-meta'
+import { DEAL_STATUSES, TRIGGERS, triggerMeta } from './automation-meta'
 
 const selectClass =
   'h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-sm transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30'
@@ -24,13 +24,18 @@ export function NewWorkflowDialog({
   const [triggerType, setTriggerType] = useState<TriggerType>('contact_created')
   const [tag, setTag] = useState('')
   const [stageId, setStageId] = useState('')
+  const [dealStatus, setDealStatus] = useState('')
   const [pipelines, setPipelines] = useState<Pipeline[] | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const needsTag = triggerType === 'tag_added'
   const needsStage = triggerType === 'deal_stage_changed'
+  const needsStatus = triggerType === 'deal_status_changed'
   const ready =
-    Boolean(name.trim()) && (!needsTag || Boolean(tag.trim())) && (!needsStage || Boolean(stageId))
+    Boolean(name.trim()) &&
+    (!needsTag || Boolean(tag.trim())) &&
+    (!needsStage || Boolean(stageId)) &&
+    (!needsStatus || Boolean(dealStatus))
 
   // The stage list is read once the stage trigger is picked.
   useEffect(() => {
@@ -56,7 +61,9 @@ export function NewWorkflowDialog({
           ? { name: name.trim(), triggerType, triggerConfig: { tag: tag.trim() } }
           : needsStage
             ? { name: name.trim(), triggerType, triggerConfig: { stageId } }
-            : { name: name.trim(), triggerType },
+            : needsStatus
+              ? { name: name.trim(), triggerType, triggerConfig: { status: dealStatus } }
+              : { name: name.trim(), triggerType },
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The workflow was not created. Try again.')
@@ -149,6 +156,29 @@ export function NewWorkflowDialog({
               <p className="mt-1.5 text-xs text-slate-500">
                 Starts when a deal is moved into this stage from another one. A new deal created in
                 it doesn't count.
+              </p>
+            </div>
+          )}
+
+          {needsStatus && (
+            <div>
+              <Label htmlFor="wf-status">Status</Label>
+              <select
+                id="wf-status"
+                value={dealStatus}
+                onChange={(e) => setDealStatus(e.target.value)}
+                className={selectClass}
+              >
+                <option value="">Pick a status</option>
+                {DEAL_STATUSES.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-xs text-slate-500">
+                Starts when a deal is changed to this status from another one. A new deal doesn't
+                count.
               </p>
             </div>
           )}
