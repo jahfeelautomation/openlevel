@@ -1,0 +1,76 @@
+# Automation run: carry a started run through its steps, and stop it when it can't finish
+
+One job: take a run that has already started and do each of its steps once, in order, through waits, pauses and
+errors, until it is marked complete or failed. Starting the run is a separate workflow.
+
+## Inputs
+
+- This run: the saved run, the copy of the steps it started with, the step it is on, and its attempt count
+- Every run: whether the automation is live, the contact, and the location's custom values
+
+Do not load: other runs, other locations, or the automation's current steps (a run keeps the steps it started with).
+
+Current state is in Postgres, not in files here. Each step and what it changes are saved in one statement, so a crash
+can't save one without the other.
+
+To change this workflow, start with these files:
+
+- Running steps, retries and limits: [workflow-runner.ts](../../server/jobs/workflow-runner.ts)
+- Saving and claiming runs: [workflow-runs-repo.ts](../../server/repos/workflow-runs-repo.ts)
+- Picking up due runs: [workflow-sweeper.ts](../../server/jobs/workflow-sweeper.ts)
+- What a person sees: [RunsRail.tsx](../../src/features/automations/RunsRail.tsx)
+
+## Steps
+
+| Step | Code | AI | Person |
+|---|---|---|---|
+| 1. Claim | Takes one due run at a time, so two workers never run it together | None | None |
+| 2. Do a step | Saves the step and its change together, then moves on | None | None |
+| 3. Wait | Saves when to continue. Any server picks it up when it's due | None | Can pause the automation, which holds the run |
+| 4. Retry | After an error, tries the same step again later, up to 5 attempts in all | None | None |
+| 5. Finish | Marks the run complete, with the same 5-attempt limit | None | None |
+| 6. Review | Shows each run and what each step did | None | Checks failed runs and decides what to do |
+
+## Rules
+
+Each proof is a test name in [workflow-durability.test.ts](../../server/jobs/workflow-durability.test.ts), unless it
+says [workflow-runner.test.ts](../../server/jobs/workflow-runner.test.ts).
+
+| # | Rule | Proof |
+|---|---|---|
+| 1 | A step that was saved is never done again | "a crash right after an action is saved does not repeat that action", "a failing step is retried later without repeating earlier steps" |
+| 2 | A step that keeps failing ends the run as failed after 5 attempts, and the run records which step | "a step that always fails ends the run as failed, with the step recorded" |
+| 3 | A run whose worker keeps dying is stopped, not tried forever | "a run that keeps crashing its worker is stopped instead of looping forever" |
+| 4 | When every step ran but the run can't be marked complete, it gets the same 5 attempts, then ends as failed with a "finish" step saying so. Its steps are not done again | "a run whose steps all ran but that cannot be marked complete stops after the attempt limit", "a run whose worker keeps dying while marking it complete is stopped instead of looping forever" |
+| 5 | A run that is marked complete on a later attempt is completed, not failed | "a run that is marked complete on a later attempt is completed, not failed" |
+| 6 | A wait continues from the database alone, and never early | "a wait is resumed from the database alone, and not before it is due", "a wait longer than a JavaScript timer can hold does not finish early" (runner test) |
+| 7 | Two sweeps at once still do each remaining step once | "overlapping sweeps run the remaining steps once" |
+| 8 | A worker that lost its claim can't act on the run or let it go | "a worker that lost its claim can neither act on the run nor release it" |
+| 9 | Pausing the automation holds its runs before the next step or wait | "a paused automation holds its waiting run until it is turned back on", "pausing between two steps stops before the second one", "pausing right before a wait does not start the wait" |
+| 10 | Editing or deleting the automation doesn't change a run in progress, and a deleted one never runs its remaining steps | "editing the steps during a wait does not change a run already in progress", "a workflow deleted during the wait never runs its remaining steps" (runner test) |
+
+## Outputs
+
+- One row per run in `workflow_runs`, with its status (`waiting`, `running`, `completed` or `failed`) and its steps.
+- The changes the steps made: tags on the contact and activity entries.
+
+## When something goes wrong
+
+| What happened | What is saved | What a person does |
+|---|---|---|
+| A step errors | The run waits and tries that step again, up to 5 attempts | Nothing, unless it ends as failed |
+| A step fails 5 times | The run is failed, with that step and the reason | Fixes the cause, then starts the automation again for the contact if needed |
+| Every step ran, but the run couldn't be marked complete 5 times | The run is failed, with every step done and a last "finish" step saying it couldn't be marked complete | Nothing to redo. The steps' changes are saved |
+| The server stops in the middle | Another sweep picks the run up after its claim runs out, at the step it was on | Nothing |
+
+## Check
+
+- Automated: `npx vitest run server/jobs/workflow-durability.test.ts server/jobs/workflow-runner.test.ts`
+- A person checks: failed runs in the automation's Recent runs panel.
+
+## Known limits
+
+- Tested on an in-memory Postgres (PGlite), one query at a time. Two servers on real Postgres at the same moment are not
+  tested.
+- A run that couldn't be marked complete shows as failed, even though its steps ran. Its last step says why.
+- Steps are limited to the ones the runner knows: tags, logged messages and waits. Real sending is not part of a run.
