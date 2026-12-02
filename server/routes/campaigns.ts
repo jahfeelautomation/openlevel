@@ -13,6 +13,7 @@ import {
 import { CampaignRecipientsRepo, noDelivery } from '../repos/campaign-recipients-repo'
 import { type Campaign, CampaignsRepo } from '../repos/campaigns-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
+import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { CustomValuesRepo } from '../repos/custom-values-repo'
 
 const CHANNELS = ['sms', 'email'] as const
@@ -91,7 +92,8 @@ export function campaignsRoute(deps: CampaignSendDeps & { db: Database }): Hono<
     const sender = await resolveCampaignSender(deps, loc, campaign.channel)
     if (!sender.ok) return c.json({ error: sender.reason }, 409)
 
-    const started = await campaigns.start(id, planRecipients(campaign.channel, audience))
+    const optedOut = await new OptOutsRepo(deps.db, loc).addresses(campaign.channel === 'email' ? 'email' : 'sms')
+    const started = await campaigns.start(id, planRecipients(campaign.channel, audience, optedOut))
     if (!started) return c.json({ error: ALREADY_STARTED }, 409)
     return c.json(await run(loc, sender.send, started, customValues))
   })

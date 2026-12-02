@@ -76,6 +76,15 @@ export interface Contact {
   owner_id?: string | null
 }
 
+/** A phone number or email that must not get marketing messages (workflows/opt-outs/CONTEXT.md). */
+export interface OptOut {
+  channel: 'sms' | 'email'
+  address: string
+  /** 'keyword' = the customer texted STOP; 'person' = someone on the team marked it. */
+  source: 'keyword' | 'person'
+  created_at: string
+}
+
 /** Someone with access to a location, as the owner picker sees them. */
 export interface TeamMember {
   id: string
@@ -1912,7 +1921,7 @@ export const api = {
       body: JSON.stringify(input),
     }),
   contact: (loc: string, id: string) =>
-    req<{ contact: Contact; timeline: TimelineEvent[] }>(`/loc/${loc}/contacts/${id}`),
+    req<{ contact: Contact; timeline: TimelineEvent[]; opt_outs?: OptOut[] }>(`/loc/${loc}/contacts/${id}`),
   // Archived (soft-deleted) contacts — the "Archived" view, newest-archived first.
   archivedContacts: (loc: string) =>
     req<{ contacts: Contact[] }>(`/loc/${loc}/contacts/archived`),
@@ -1935,6 +1944,11 @@ export const api = {
   team: (loc: string) => req<{ team: TeamMember[] }>(`/loc/${loc}/team`),
   // Set the contact owner, or null for no owner. The server refuses anyone not on
   // this location's team with "Pick someone on this team."
+  /** A person opts the main phone or email out of marketing messages, or undoes one a person made. */
+  optOutContact: (loc: string, id: string, channel: 'sms' | 'email') =>
+    req<{ ok: true }>(`/loc/${loc}/contacts/${id}/opt-outs`, { method: 'POST', body: JSON.stringify({ channel }) }),
+  undoContactOptOut: (loc: string, id: string, channel: 'sms' | 'email') =>
+    req<{ ok: true }>(`/loc/${loc}/contacts/${id}/opt-outs/${channel}`, { method: 'DELETE' }),
   /** A person's edit of the name, main phone or main email. `was` is what the form loaded.
    *  Contract: workflows/contact-edit/CONTEXT.md */
   editContact: (

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
-import { activityOf, detailsFormOf, editOf, firstNameOf, linkedDealOf, nextActionOf, whenText } from './contact-workspace'
+import { activityOf, detailsFormOf, editOf, firstNameOf, linkedDealOf, nextActionOf, optOutText, whenText } from './contact-workspace'
 
 const task = (id: string, over: Partial<ContactTask> = {}): ContactTask => ({
   id,
@@ -296,5 +296,41 @@ describe('editing the details', () => {
         'Name: Mia Sample to Maria Lopez. Phone: (555) 010-0111 to (555) 010-0456. Email added: maria@example.test. Phone removed: (555) 010-0456.',
       by: 'By Zoe Park',
     })
+  })
+})
+
+describe('opt-outs', () => {
+  test('an opt-out or opt-in shows in the activity in words, with who made it', () => {
+    const at = '2026-12-02T10:00:00Z'
+    const rows = activityOf(
+      'Riley',
+      [
+        ev('a', 'opted_out', { channel: 'sms', address: '+15550100111', source: 'keyword' }, at, { actor_type: 'contact' }),
+        ev('b', 'opted_out', { channel: 'email', address: 'r@example.test', source: 'person' }, at, { actor_type: 'person', actor_name: 'Zoe Park' }),
+        ev('c', 'opted_in', { channel: 'sms', address: '+15550100111', source: 'keyword' }, at, { actor_type: 'contact' }),
+      ],
+      [],
+    )
+    expect(rows.map((r) => [r.title, r.detail, r.by])).toEqual([
+      ['Opted out of marketing texts', 'Texted STOP from (555) 010-0111', 'By Riley'],
+      ['Opted out of marketing email', 'Marked for r@example.test', 'By Zoe Park'],
+      ['Opted back in to marketing texts', 'Texted START from (555) 010-0111', 'By Riley'],
+    ])
+  })
+
+  test('the contact details say whether each channel can get marketing messages, and why not', () => {
+    const contact = { phones: ['+15550100111'], emails: ['r@example.test'] }
+    expect(optOutText('sms', contact, [])).toEqual({ text: 'Can get marketing texts', optedOut: false, byCustomer: false })
+    expect(optOutText('sms', contact, [{ channel: 'sms', address: '+15550100111', source: 'keyword', created_at: '2026-12-02T10:00:00Z' }])).toEqual({
+      text: 'Opted out: texted STOP',
+      optedOut: true,
+      byCustomer: true,
+    })
+    expect(optOutText('email', contact, [{ channel: 'email', address: 'r@example.test', source: 'person', created_at: '2026-12-02T10:00:00Z' }])).toEqual({
+      text: 'Opted out by the team',
+      optedOut: true,
+      byCustomer: false,
+    })
+    expect(optOutText('sms', { phones: [], emails: [] }, [])).toEqual({ text: 'No phone number', optedOut: false, byCustomer: false })
   })
 })

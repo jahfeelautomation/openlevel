@@ -36,7 +36,7 @@ author name saved with it.
 | 2. Next action | Shows the open task due soonest, its due date in words ("Due", "Overdue since", "No due date"), and the task's own text as the reason. The button goes to the tasks; with no task it puts the cursor in "Add a task" | None | Decides what to do |
 | 3. Activity | Shows the timeline and notes as one list, newest first, each labelled in words, with a time and, for older days, the date | None | Reads it |
 | 4. Tasks and notes | Saves each add, edit, finish, pin and delete, then reloads that list. The next action and the activity follow without a page reload | None | Adds, edits, finishes, pins or deletes |
-| 5. Side rail | Shows the name, every email and phone, the lead source, the linked deal and its stage. Edit opens a form for the name, main phone and main email. Saves status, owner, tags and custom fields, each in its own section | None | Changes them |
+| 5. Side rail | Shows the name, every email and phone, the lead source, the linked deal and its stage. Edit opens a form for the name, main phone and main email. Marketing messages shows and changes opt-outs (see [opt-outs](../opt-outs/CONTEXT.md)). Saves status, owner, tags and custom fields, each in its own section | None | Changes them |
 | 6. Delete | Kept in the More actions menu. Asks first. Confirming archives the contact and returns to the list, where Archived can restore it | None | Confirms or cancels |
 
 ## Rules

@@ -12,6 +12,7 @@ import { normalizeEmail, normalizePhone } from '../lib/contact-match'
 import { ContactsRepo, type DetailsEdit } from '../repos/contacts-repo'
 import { CustomFieldsRepo } from '../repos/custom-fields-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
+import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
 
 // Operator-typed new contact. All three fields are optional and trimmed; the
@@ -91,6 +92,9 @@ const contactStateSchema = z.object({ state: z.string().trim().nullable() })
 // The key must be present. Contract: workflows/contact-owner/CONTEXT.md
 const contactOwnerSchema = z.object({ ownerId: z.string().trim().min(1).nullable() })
 
+// A person opts the contact's main phone or main email out. Contract: workflows/opt-outs/CONTEXT.md
+const optOutSchema = z.object({ channel: z.enum(['sms', 'email']) })
+
 // A person's edit of the name, main phone or main email. A missing key is left alone; blank or null clears
 // it. `was` is what the form loaded, so a change someone else saved first is never overwritten.
 // Contract: workflows/contact-edit/CONTEXT.md
@@ -168,7 +172,43 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
     const contact = await new ContactsRepo(deps.db, loc).get(id)
     if (!contact) return c.json({ error: 'not found' }, 404)
     const timeline = await new TimelineRepo(deps.db, loc).listByContact(id)
-    return c.json({ contact, timeline })
+    const opt_outs = await new OptOutsRepo(deps.db, loc).listFor(contact.phones ?? [], contact.emails ?? [])
+    return c.json({ contact, timeline, opt_outs })
+  })
+
+  // A person opts the contact's main phone or main email out of marketing messages, or undoes an opt-out a
+  // person made. Only the customer can undo their own STOP. NOT an AI tool.
+  // Contract: workflows/opt-outs/CONTEXT.md
+  app.post('/:id/opt-outs', zValidator('json', optOutSchema), async (c) => {
+    const loc = c.get('locationId')
+    const contact = await new ContactsRepo(deps.db, loc).get(c.req.param('id'))
+    if (!contact) return c.json({ error: 'not found' }, 404)
+    const { channel } = c.req.valid('json')
+    const address = channel === 'sms' ? contact.phones?.[0] : contact.emails?.[0]
+    if (!address) return c.json({ error: `This contact has no ${channel === 'sms' ? 'phone number' : 'email'} to opt out.` }, 400)
+    await new OptOutsRepo(deps.db, loc).optOut(channel, address, contact.id, { type: 'person', operatorId: c.get('operatorId') })
+    return c.json({ ok: true })
+  })
+
+  app.delete('/:id/opt-outs/:channel', async (c) => {
+    const loc = c.get('locationId')
+    const channel = c.req.param('channel')
+    if (channel !== 'sms' && channel !== 'email') return c.json({ error: 'not found' }, 404)
+    const contact = await new ContactsRepo(deps.db, loc).get(c.req.param('id'))
+    if (!contact) return c.json({ error: 'not found' }, 404)
+    const address = channel === 'sms' ? contact.phones?.[0] : contact.emails?.[0]
+    if (!address) return c.json({ ok: true })
+    const result = await new OptOutsRepo(deps.db, loc).optIn(channel, address, contact.id, {
+      type: 'person',
+      operatorId: c.get('operatorId'),
+    })
+    if (result === 'customer') {
+      return c.json(
+        { error: channel === 'sms' ? 'Only the customer can opt back in, by texting START.' : 'Only the customer can opt back in.' },
+        409,
+      )
+    }
+    return c.json({ ok: true })
   })
 
   // Operator "Delete" — a SOFT delete (archive). The contact drops out of the

@@ -1,6 +1,6 @@
 // Pure helpers for the contact page (workflows/contact-page/CONTEXT.md).
 // They only arrange data the app already saved. Nothing here saves, sends or invents anything.
-import type { Contact, ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
+import type { Contact, ContactNote, ContactTask, OptOut, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
 import { formatPhone } from '../../lib/utils'
 
 const time = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : Number.NaN)
@@ -79,6 +79,16 @@ function rowOf(first: string, ev: TimelineEvent): ActivityRow {
     return { ...base, kind: 'outbound', title: `${channelWord(p.channel)} to ${first}` }
   }
   if (ev.type === 'payment_received') return { ...base, kind: 'payment', title: 'Payment received' }
+  if (ev.type === 'opted_out' || ev.type === 'opted_in') {
+    const o = ev.payload as { channel?: unknown; address?: unknown; source?: unknown }
+    const email = o.channel === 'email'
+    const what = email ? 'marketing email' : 'marketing texts'
+    const title = ev.type === 'opted_out' ? `Opted out of ${what}` : `Opted back in to ${what}`
+    const where = typeof o.address === 'string' ? (email ? o.address : formatPhone(o.address)) : ''
+    const how =
+      o.source === 'keyword' && !email ? `Texted ${ev.type === 'opted_out' ? 'STOP' : 'START'} from ${where}` : `Marked for ${where}`
+    return { ...base, kind: 'other', title, detail: where ? how : null }
+  }
   if (ev.type === 'contact_edited') {
     return { ...base, kind: 'other', title: 'Contact details changed', detail: editedText(ev.payload.changes) }
   }
@@ -166,4 +176,18 @@ function editedText(changes: unknown): string | null {
     return []
   })
   return parts.length ? parts.join(' ') : null
+}
+
+/** Whether the contact's main phone or email can get marketing messages, in words, and who opted it out. */
+export function optOutText(
+  channel: 'sms' | 'email',
+  contact: Pick<Contact, 'phones' | 'emails'>,
+  optOuts: OptOut[],
+): { text: string; optedOut: boolean; byCustomer: boolean } {
+  const address = channel === 'sms' ? contact.phones[0] : contact.emails[0]
+  if (!address) return { text: channel === 'sms' ? 'No phone number' : 'No email', optedOut: false, byCustomer: false }
+  const o = optOuts.find((x) => x.channel === channel && x.address === address)
+  if (!o) return { text: channel === 'sms' ? 'Can get marketing texts' : 'Can get marketing email', optedOut: false, byCustomer: false }
+  if (o.source === 'keyword') return { text: 'Opted out: texted STOP', optedOut: true, byCustomer: true }
+  return { text: 'Opted out by the team', optedOut: true, byCustomer: false }
 }

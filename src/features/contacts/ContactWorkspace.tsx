@@ -19,6 +19,7 @@ import {
   type Contact,
   type ContactNote,
   type ContactTask,
+  type OptOut,
   type Opportunity,
   type Pipeline,
   type TimelineEvent,
@@ -28,6 +29,7 @@ import { formatPhone, relativeTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { ConfirmDeleteContactDialog } from './ConfirmDeleteContactDialog'
 import { ContactCustomFields } from './ContactCustomFields'
+import { ContactOptOuts } from './ContactOptOuts'
 import { ContactOwner } from './ContactOwner'
 import { ContactState } from './ContactState'
 import { ContactTags } from './ContactTags'
@@ -47,6 +49,7 @@ import {
 interface Loaded {
   contact: Contact
   timeline: TimelineEvent[]
+  optOuts: OptOut[]
   tasks: ContactTask[] | null
   notes: ContactNote[] | null
   deal: LinkedDeal | null | undefined
@@ -62,7 +65,7 @@ async function loadDeal(loc: string, contactId: string): Promise<LinkedDeal | nu
 }
 
 async function load(loc: string, id: string): Promise<Loaded> {
-  const { contact, timeline } = await api.contact(loc, id)
+  const { contact, timeline, opt_outs } = await api.contact(loc, id)
   const [tasks, notes, deal] = await Promise.allSettled([
     api.contactTasks(loc, id),
     api.contactNotes(loc, id),
@@ -71,6 +74,7 @@ async function load(loc: string, id: string): Promise<Loaded> {
   return {
     contact,
     timeline,
+    optOuts: opt_outs ?? [],
     tasks: ok(tasks)?.tasks ?? null,
     notes: ok(notes)?.notes ?? null,
     deal: deal.status === 'fulfilled' ? deal.value : undefined,
@@ -149,7 +153,11 @@ export function ContactWorkspace() {
     setData((d) => (d ? { ...d, contact: next } : d))
     api
       .contact(loc!, id!)
-      .then((r) => setData((d) => (d && d.contact.id === r.contact.id ? { ...d, contact: r.contact, timeline: r.timeline } : d)))
+      .then((r) =>
+        setData((d) =>
+          d && d.contact.id === r.contact.id ? { ...d, contact: r.contact, timeline: r.timeline, optOuts: r.opt_outs ?? [] } : d,
+        ),
+      )
       .catch(() => undefined)
   }
 
@@ -270,6 +278,7 @@ export function ContactWorkspace() {
               {stage ? <Detail label="Deal stage">{stage}</Detail> : null}
             </dl>
             <div className="mt-5 space-y-3">
+              <ContactOptOuts locationId={loc} contact={contact} optOuts={data.optOuts} onChanged={() => contactChanged(contact)} />
               <ContactState locationId={loc} contactId={contact.id} initialState={contact.state} />
               <ContactOwner locationId={loc} contactId={contact.id} initialOwnerId={contact.owner_id} />
               <ContactTags locationId={loc} contactId={contact.id} initialTags={contact.tags} />

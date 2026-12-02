@@ -1255,3 +1255,17 @@ CREATE TABLE IF NOT EXISTS opportunity_status_changes (
 );
 CREATE INDEX IF NOT EXISTS opportunity_status_changes_by_deal
   ON opportunity_status_changes(location_id, opportunity_id, created_at DESC);
+
+-- Text and email opt-outs (workflows/opt-outs/CONTEXT.md). One row per phone number or email
+-- address that must not get marketing messages from this location. It follows the address,
+-- not the contact. Opting back in deletes the row; the contact's activity keeps the history.
+-- source: 'keyword' = the customer texted STOP; 'person' = someone on the team marked it.
+CREATE TABLE IF NOT EXISTS opt_outs (
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  channel     text NOT NULL CHECK (channel IN ('sms','email')),
+  address     text NOT NULL,
+  source      text NOT NULL CHECK (source IN ('keyword','person')),
+  operator_id text REFERENCES operators(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (location_id, channel, address)
+);

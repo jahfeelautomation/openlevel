@@ -178,6 +178,17 @@ describe('suppression', () => {
     expect(await saved()).toEqual({ c1: ['skipped', 'unsubscribed'], c2: ['skipped', 'dnd'], c3: ['sent', null] })
     expect(email.sendEmail).toHaveBeenCalledTimes(1)
   })
+
+  it('saves an opted-out address as skipped when the campaign starts, before any sending (workflows/opt-outs)', async () => {
+    const people = [
+      await contact('c1', { emails: ['Gone@Example.com'] }),
+      await contact('c2', { phones: ['(602) 555-0123'], emails: [] }),
+      await contact('c3'),
+    ]
+    expect(planRecipients('email', people, new Set(['gone@example.com']))[0]).toEqual({ contactId: 'c1', status: 'skipped', detail: 'opted out' })
+    expect(planRecipients('sms', people, new Set(['+16025550123']))[1]).toEqual({ contactId: 'c2', status: 'skipped', detail: 'opted out' })
+    expect(planRecipients('email', people, new Set(['gone@example.com']))[2]).toMatchObject({ status: 'waiting' })
+  })
 })
 
 describe('provider problems and throttle', () => {
