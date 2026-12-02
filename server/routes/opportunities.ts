@@ -8,6 +8,11 @@ import { eventKey } from '../lib/event-key'
 import { OpportunitiesRepo } from '../repos/opportunities-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
 
+/** A deal may only point at a contact in its own location. */
+const CONTACT_NOT_HERE = "That contact isn't in this location. Nothing was changed."
+/** The board can reach this when someone else deletes a stage while it is open. */
+const STAGE_GONE = "That stage isn't in this pipeline anymore. Nothing was changed."
+
 const createSchema = z.object({
   pipelineId: z.string().min(1),
   stageId: z.string().min(1),
@@ -66,9 +71,10 @@ export function opportunitiesRoute(deps: {
     const pipeline = await pipelines.get(input.pipelineId)
     const stage = await pipelines.getStage(input.stageId)
     if (!pipeline || !stage || stage.pipeline_id !== pipeline.id) {
-      return c.json({ error: 'unknown pipeline or stage' }, 400)
+      return c.json({ error: STAGE_GONE }, 400)
     }
     const opportunity = await new OpportunitiesRepo(deps.db, loc).create(input)
+    if (!opportunity) return c.json({ error: CONTACT_NOT_HERE }, 400)
     await deps.dispatch?.({
       locationId: loc,
       triggerType: 'opportunity_created',
@@ -82,9 +88,28 @@ export function opportunitiesRoute(deps: {
     const loc = c.get('locationId')
     const id = c.req.param('id')
     const body = c.req.valid('json')
-    const repo = new OpportunitiesRepo(deps.db, loc)
 
-    // One concern per call: move (drag-drop) > status (won/lost) > field edit.
+    // Each kind of change is saved separately, so a mixed request is refused
+    // before anything is read or saved. Compare with undefined: null clears a
+    // field, so it counts as a change.
+    const { stageId, status, ...details } = body
+    const kinds = [
+      stageId !== undefined,
+      status !== undefined,
+      Object.values(details).some((value) => value !== undefined),
+    ].filter(Boolean).length
+    if (kinds === 0) return c.json({ error: 'There was nothing to change.' }, 400)
+    if (kinds > 1) {
+      return c.json(
+        {
+          error:
+            'one kind of change per request: stageId, or status, or details (name, valueCents, contactId, source, assignee). Nothing was changed.',
+        },
+        400,
+      )
+    }
+
+    const repo = new OpportunitiesRepo(deps.db, loc)
     let opportunity
     if (body.stageId !== undefined) {
       // The card stays in its own pipeline; a move may only target a stage that
@@ -94,7 +119,7 @@ export function opportunitiesRoute(deps: {
       if (!existing) return c.json({ error: 'not found' }, 404)
       const stage = await new PipelinesRepo(deps.db, loc).getStage(body.stageId)
       if (!stage || stage.pipeline_id !== existing.pipeline_id) {
-        return c.json({ error: 'unknown stage' }, 400)
+        return c.json({ error: STAGE_GONE }, 400)
       }
       opportunity = await repo.move(id, body.stageId)
     } else if (body.status !== undefined) {
@@ -107,6 +132,10 @@ export function opportunitiesRoute(deps: {
         source: body.source,
         assignee: body.assignee,
       })
+      // Nothing saved: either the deal isn't here, or the new contact isn't.
+      if (!opportunity && typeof body.contactId === 'string' && (await repo.get(id))) {
+        return c.json({ error: CONTACT_NOT_HERE }, 400)
+      }
     }
     if (!opportunity) return c.json({ error: 'not found' }, 404)
     return c.json({ ok: true, opportunity })

@@ -207,8 +207,8 @@ export function buildServer(client) {
       const given = (...keys) => keys.some((k) => patch[k] !== undefined)
       const kinds = [given('stageId'), given('status'), given('name', 'valueCents', 'contactId')].filter(Boolean).length
       if (kinds === 0) throw new Error('give at least one field to change')
-      // The API applies only one of these per request and still answers ok, so a
-      // mixed call would report changes that were never saved.
+      // The API refuses a mixed change too. Checking here as well keeps this safe
+      // with an older API, which saved only one kind of change and still said ok.
       if (kinds > 1) {
         throw new Error(
           'one kind of change per call: stageId, or status, or details (name, valueCents, contactId). Nothing was changed. Send each as its own call.',
