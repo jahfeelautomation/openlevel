@@ -1,0 +1,83 @@
+// Pure helpers for the contact workspace design preview (workflows/contact-preview/CONTEXT.md).
+// They only arrange data the app already saved. Nothing here saves, sends or invents anything.
+import type { Contact, ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
+
+const time = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : Number.NaN)
+
+/** The open task due soonest; with none dated, the oldest open task. Finished tasks never count. */
+export function nextActionOf(tasks: ContactTask[]): ContactTask | null {
+  const open = tasks.filter((t) => !t.completed_at)
+  const dated = open.filter((t) => t.due_at).sort((a, b) => time(a.due_at) - time(b.due_at))
+  if (dated[0]) return dated[0]
+  const undated = open.filter((t) => !t.due_at).sort((a, b) => time(a.created_at) - time(b.created_at))
+  return undated[0] ?? null
+}
+
+export interface LinkedDeal {
+  deal: Opportunity
+  stage: string
+  pipeline: string
+}
+
+/** The contact's most recently updated open deal, or with none open, its most recently updated closed one. */
+export function linkedDealOf(contactId: string, deals: Opportunity[], pipelines: Pipeline[]): LinkedDeal | null {
+  const mine = deals
+    .filter((d) => d.contact_id === contactId)
+    .sort((a, b) => time(b.updated_at) - time(a.updated_at))
+  const deal = mine.find((d) => d.status === 'open') ?? mine[0]
+  if (!deal) return null
+  const pipeline = pipelines.find((p) => p.id === deal.pipeline_id)
+  const stage = pipeline?.stages.find((s) => s.id === deal.stage_id)
+  return { deal, stage: stage?.name ?? 'Unknown stage', pipeline: pipeline?.name ?? 'Unknown pipeline' }
+}
+
+export interface ActivityRow {
+  id: string
+  kind: 'inbound' | 'outbound' | 'note' | 'payment' | 'draft' | 'other'
+  title: string
+  detail: string | null
+  /** Who wrote it, only when that was saved with it (a note's author). Timeline rows store nobody. */
+  by: string | null
+  at: string
+}
+
+const channelWord = (channel: unknown) => (channel === 'sms' ? 'Text' : channel === 'email' ? 'Email' : 'Message')
+const humanize = (type: string) => {
+  const words = type.replace(/_/g, ' ').trim()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Activity'
+}
+
+function rowOf(first: string, ev: TimelineEvent): ActivityRow {
+  const p = ev.payload as { direction?: string; channel?: unknown; body?: unknown }
+  const detail = typeof p.body === 'string' && p.body.trim() ? p.body : null
+  const base = { id: ev.id, detail, by: null, at: ev.occurred_at }
+  if (ev.type === 'message' && p.direction === 'inbound') {
+    return { ...base, kind: 'inbound', title: `${channelWord(p.channel)} from ${first}` }
+  }
+  if (ev.type === 'message' && p.direction === 'outbound') {
+    return { ...base, kind: 'outbound', title: `${channelWord(p.channel)} to ${first}` }
+  }
+  if (ev.type === 'payment_received') return { ...base, kind: 'payment', title: 'Payment received' }
+  if (ev.type === 'agent_draft') return { ...base, kind: 'draft', title: 'Old AI draft, never sent' }
+  return { ...base, kind: 'other', title: humanize(ev.type) }
+}
+
+/** The timeline and the notes as one feed, newest first, each row labelled in words. */
+export function activityOf(first: string, timeline: TimelineEvent[], notes: ContactNote[]): ActivityRow[] {
+  const rows: ActivityRow[] = [
+    ...timeline.map((ev) => rowOf(first, ev)),
+    ...notes.map((n) => ({
+      id: n.id,
+      kind: 'note' as const,
+      title: 'Note',
+      detail: n.body,
+      by: n.author?.trim() || null,
+      at: n.created_at,
+    })),
+  ]
+  return rows.sort((a, b) => time(b.at) - time(a.at))
+}
+
+export function firstNameOf(contact: Pick<Contact, 'first_name' | 'name'>): string {
+  return contact.first_name?.trim() || contact.name?.trim().split(/\s+/)[0] || 'this contact'
+}

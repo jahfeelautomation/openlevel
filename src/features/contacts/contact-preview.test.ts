@@ -1,0 +1,192 @@
+import { describe, expect, test } from 'vitest'
+import type { ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
+import { activityOf, firstNameOf, linkedDealOf, nextActionOf } from './contact-preview'
+
+const task = (id: string, over: Partial<ContactTask> = {}): ContactTask => ({
+  id,
+  contact_id: 'c1',
+  title: `Task ${id}`,
+  body: null,
+  due_at: null,
+  completed_at: null,
+  created_at: '2026-12-01T09:00:00Z',
+  updated_at: '2026-12-01T09:00:00Z',
+  ...over,
+})
+
+describe('next action', () => {
+  test('is the open task due soonest', () => {
+    const tasks = [
+      task('later', { due_at: '2026-12-05T15:00:00Z' }),
+      task('soon', { due_at: '2026-12-03T15:00:00Z' }),
+      task('undated'),
+    ]
+    expect(nextActionOf(tasks)?.id).toBe('soon')
+  })
+
+  test('never picks a finished task', () => {
+    const tasks = [
+      task('done', { due_at: '2026-12-02T15:00:00Z', completed_at: '2026-12-02T16:00:00Z' }),
+      task('open', { due_at: '2026-12-09T15:00:00Z' }),
+    ]
+    expect(nextActionOf(tasks)?.id).toBe('open')
+  })
+
+  test('falls back to the oldest open task with no due date', () => {
+    const tasks = [
+      task('newer', { created_at: '2026-12-02T09:00:00Z' }),
+      task('older', { created_at: '2026-11-30T09:00:00Z' }),
+      task('done', { completed_at: '2026-12-01T10:00:00Z', due_at: '2026-12-01T10:00:00Z' }),
+    ]
+    expect(nextActionOf(tasks)?.id).toBe('older')
+  })
+
+  test('is nothing when every task is done', () => {
+    expect(nextActionOf([task('done', { completed_at: '2026-12-01T10:00:00Z' })])).toBeNull()
+    expect(nextActionOf([])).toBeNull()
+  })
+})
+
+const pipeline: Pipeline = {
+  id: 'p1',
+  name: 'Sales',
+  position: 0,
+  stages: [
+    { id: 's1', name: 'New lead', position: 0 },
+    { id: 's2', name: 'Contacted', position: 1 },
+  ] as Pipeline['stages'],
+}
+const deal = (id: string, over: Partial<Opportunity> = {}): Opportunity => ({
+  id,
+  pipeline_id: 'p1',
+  stage_id: 's1',
+  contact_id: 'c1',
+  name: `Deal ${id}`,
+  value_cents: 0,
+  status: 'open',
+  source: null,
+  assignee: null,
+  created_at: '2026-12-01T09:00:00Z',
+  updated_at: '2026-12-01T09:00:00Z',
+  ...over,
+})
+
+describe('linked deal', () => {
+  test("is the contact's most recently updated open deal, with its stage named", () => {
+    const deals = [
+      deal('old', { updated_at: '2026-11-01T09:00:00Z' }),
+      deal('new', { stage_id: 's2', updated_at: '2026-12-02T09:00:00Z' }),
+      deal('won', { status: 'won', updated_at: '2026-12-02T10:00:00Z' }),
+    ]
+    expect(linkedDealOf('c1', deals, [pipeline])).toMatchObject({
+      deal: { id: 'new' },
+      stage: 'Contacted',
+      pipeline: 'Sales',
+    })
+  })
+
+  test('ignores deals for other contacts', () => {
+    expect(linkedDealOf('c1', [deal('theirs', { contact_id: 'c2' })], [pipeline])).toBeNull()
+  })
+
+  test('with no open deal, is the most recently updated closed one', () => {
+    const deals = [
+      deal('lost', { status: 'lost', updated_at: '2026-11-01T09:00:00Z' }),
+      deal('won', { status: 'won', updated_at: '2026-12-01T09:00:00Z' }),
+    ]
+    expect(linkedDealOf('c1', deals, [pipeline])?.deal.id).toBe('won')
+  })
+
+  test('names an unknown stage plainly instead of failing', () => {
+    expect(linkedDealOf('c1', [deal('x', { stage_id: 'gone' })], [pipeline])?.stage).toBe('Unknown stage')
+  })
+})
+
+const ev = (id: string, type: string, payload: Record<string, unknown>, at: string): TimelineEvent => ({
+  id,
+  contact_id: 'c1',
+  type,
+  ref_table: null,
+  ref_id: null,
+  payload,
+  occurred_at: at,
+})
+const note = (id: string, body: string, author: string | null, at: string): ContactNote => ({
+  id,
+  contact_id: 'c1',
+  body,
+  author,
+  pinned: false,
+  created_at: at,
+  updated_at: at,
+})
+
+describe('activity', () => {
+  test('merges the timeline and notes, newest first', () => {
+    const rows = activityOf(
+      'Riley',
+      [
+        ev('e1', 'message', { direction: 'inbound', channel: 'sms', body: 'Hi' }, '2026-12-02T10:00:00Z'),
+        ev('e2', 'message', { direction: 'outbound', channel: 'sms', body: 'Hello' }, '2026-12-02T12:00:00Z'),
+      ],
+      [note('n1', 'Wants an offer', 'Mia Sample', '2026-12-02T11:00:00Z')],
+    )
+    expect(rows.map((r) => r.id)).toEqual(['e2', 'n1', 'e1'])
+  })
+
+  test('labels every row in words, by channel and direction', () => {
+    const rows = activityOf(
+      'Riley',
+      [
+        ev('a', 'message', { direction: 'inbound', channel: 'sms', body: 'x' }, '2026-12-02T10:00:06Z'),
+        ev('b', 'message', { direction: 'outbound', channel: 'sms', body: 'x' }, '2026-12-02T10:00:05Z'),
+        ev('c', 'message', { direction: 'inbound', channel: 'email', body: 'x' }, '2026-12-02T10:00:04Z'),
+        ev('d', 'message', { direction: 'inbound', channel: 'whatsapp', body: 'x' }, '2026-12-02T10:00:03Z'),
+        ev('e', 'payment_received', {}, '2026-12-02T10:00:02Z'),
+        ev('f', 'agent_draft', { body: 'x' }, '2026-12-02T10:00:01Z'),
+        ev('g', 'some_new_kind', {}, '2026-12-02T10:00:00Z'),
+      ],
+      [],
+    )
+    expect(rows.map((r) => r.title)).toEqual([
+      'Text from Riley',
+      'Text to Riley',
+      'Email from Riley',
+      'Message from Riley',
+      'Payment received',
+      'Old AI draft, never sent',
+      'Some new kind',
+    ])
+  })
+
+  test('names who wrote a note only from the author saved with it, and nobody on timeline rows', () => {
+    const rows = activityOf(
+      'Riley',
+      [ev('e1', 'message', { direction: 'inbound', channel: 'sms', body: 'Hi' }, '2026-12-02T10:00:00Z')],
+      [
+        note('n1', 'Signed', 'Mia Sample', '2026-12-02T11:00:00Z'),
+        note('n2', 'Unsigned', null, '2026-12-02T09:00:00Z'),
+      ],
+    )
+    expect(rows.find((r) => r.id === 'n1')?.by).toBe('Mia Sample')
+    expect(rows.find((r) => r.id === 'n2')?.by).toBeNull()
+    expect(rows.find((r) => r.id === 'e1')?.by).toBeNull()
+  })
+
+  test('shows the message or note text as the detail', () => {
+    const rows = activityOf(
+      'Riley',
+      [ev('e1', 'message', { direction: 'inbound', channel: 'sms', body: 'Thursday works' }, '2026-12-02T10:00:00Z')],
+      [note('n1', 'Co-owns the property', null, '2026-12-02T09:00:00Z')],
+    )
+    expect(rows.map((r) => r.detail)).toEqual(['Thursday works', 'Co-owns the property'])
+  })
+})
+
+describe('first name', () => {
+  test('uses the first name, then the first word of the name, then a plain fallback', () => {
+    expect(firstNameOf({ first_name: 'Riley', name: 'Riley Sample' })).toBe('Riley')
+    expect(firstNameOf({ first_name: null, name: 'Riley Sample' })).toBe('Riley')
+    expect(firstNameOf({ first_name: null, name: null })).toBe('this contact')
+  })
+})
