@@ -100,6 +100,7 @@ export function publicSurveysRoute(deps: {
 
     await surveysRepo.incrementSubmissions(survey.id)
     await new TimelineRepo(deps.db, loc).add({
+      actor: { type: 'public' },
       contactId: contact.id,
       type: 'survey_submission',
       refTable: 'surveys',

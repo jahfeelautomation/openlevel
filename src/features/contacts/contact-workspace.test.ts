@@ -102,7 +102,13 @@ describe('linked deal', () => {
   })
 })
 
-const ev = (id: string, type: string, payload: Record<string, unknown>, at: string): TimelineEvent => ({
+const ev = (
+  id: string,
+  type: string,
+  payload: Record<string, unknown>,
+  at: string,
+  over: Partial<TimelineEvent> = {},
+): TimelineEvent => ({
   id,
   contact_id: 'c1',
   type,
@@ -110,6 +116,11 @@ const ev = (id: string, type: string, payload: Record<string, unknown>, at: stri
   ref_id: null,
   payload,
   occurred_at: at,
+  actor_type: null,
+  actor_name: null,
+  approved: false,
+  approved_by_name: null,
+  ...over,
 })
 const note = (id: string, body: string, author: string | null, at: string): ContactNote => ({
   id,
@@ -159,7 +170,7 @@ describe('activity', () => {
     ])
   })
 
-  test('names who wrote a note only from the author saved with it, and nobody on timeline rows', () => {
+  test('names who wrote a note only from the author saved with it, and nobody on a row saved without one', () => {
     const rows = activityOf(
       'Riley',
       [ev('e1', 'message', { direction: 'inbound', channel: 'sms', body: 'Hi' }, '2026-12-02T10:00:00Z')],
@@ -168,9 +179,37 @@ describe('activity', () => {
         note('n2', 'Unsigned', null, '2026-12-02T09:00:00Z'),
       ],
     )
-    expect(rows.find((r) => r.id === 'n1')?.by).toBe('Mia Sample')
+    expect(rows.find((r) => r.id === 'n1')?.by).toBe('By Mia Sample')
     expect(rows.find((r) => r.id === 'n2')?.by).toBeNull()
     expect(rows.find((r) => r.id === 'e1')?.by).toBeNull()
+  })
+
+  test('says who made each timeline row, in words, only from what was saved with it', () => {
+    const at = '2026-12-02T10:00:00Z'
+    const row = (over: Partial<TimelineEvent>) => activityOf('Riley', [ev('x', 'some_kind', {}, at, over)], [])[0]!.by
+    expect(row({ actor_type: 'person', actor_name: 'Zoe Park' })).toBe('By Zoe Park')
+    expect(row({ actor_type: 'person', actor_name: null })).toBe('By a team member')
+    expect(row({ actor_type: 'assistant', approved: true, approved_by_name: 'Zoe Park' })).toBe(
+      'Drafted by the assistant, approved by Zoe Park',
+    )
+    expect(row({ actor_type: 'assistant', approved: true, approved_by_name: null })).toBe(
+      'Drafted by the assistant, approved by a team member',
+    )
+    expect(row({ actor_type: 'assistant', approved: false })).toBe('By the assistant, with no approval')
+    expect(row({ actor_type: 'automation', actor_name: 'Welcome series' })).toBe('By the automation "Welcome series"')
+    expect(row({ actor_type: 'automation', actor_name: null })).toBe('By an automation')
+    expect(row({ actor_type: 'contact' })).toBe('By Riley')
+    expect(row({ actor_type: 'public' })).toBe('From a public page')
+    expect(row({ actor_type: null, actor_name: 'Zoe Park' })).toBeNull()
+  })
+
+  test('never names anyone from the text inside a row', () => {
+    const rows = activityOf(
+      'Riley',
+      [ev('x', 'message', { direction: 'outbound', channel: 'sms', body: 'Hi', author: 'Zoe Park', by: 'Zoe Park' }, '2026-12-02T10:00:00Z')],
+      [],
+    )
+    expect(rows[0]!.by).toBeNull()
   })
 
   test('says an automation text or email was only logged, never sent', () => {

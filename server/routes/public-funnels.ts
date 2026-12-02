@@ -126,6 +126,7 @@ export function publicFunnelsRoute(deps: {
     await stepsRepo.incrementSubmissions(step.id)
     // The timeline entry is the only record saved for each submission.
     const submission = await new TimelineRepo(deps.db, loc).add({
+      actor: { type: 'public' },
       contactId: contact.id,
       type: 'funnel_submission',
       refTable: 'funnel_steps',

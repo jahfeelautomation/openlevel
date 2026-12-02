@@ -211,6 +211,13 @@ CREATE TABLE IF NOT EXISTS timeline_events (
 );
 CREATE INDEX IF NOT EXISTS timeline_by_contact
   ON timeline_events(location_id, contact_id, occurred_at DESC);
+-- Who made each timeline entry (workflows/who-made-it/CONTEXT.md). Older rows stay NULL and
+-- name nobody. actor_id is a person's operator id or an automation's workflow id;
+-- approved_by is the person who approved something the assistant drafted.
+ALTER TABLE timeline_events ADD COLUMN IF NOT EXISTS actor_type text
+  CHECK (actor_type IN ('person','assistant','automation','contact','public'));
+ALTER TABLE timeline_events ADD COLUMN IF NOT EXISTS actor_id text;
+ALTER TABLE timeline_events ADD COLUMN IF NOT EXISTS approved_by text;
 
 -- Contact notes (slice 21): free-text notes an operator pins to a contact
 -- record. Pinned notes float to the top; within a pin group, newest first.

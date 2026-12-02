@@ -358,7 +358,7 @@ function ActivityItem({ row }: { row: ActivityRow }) {
         {row.detail ? (
           <p className="mt-0.5 break-words text-sm text-slate-700">{quoted ? `“${row.detail}”` : row.detail}</p>
         ) : null}
-        {row.by ? <p className="mt-0.5 text-xs text-slate-500">Note by {row.by}</p> : null}
+        {row.by ? <p className="mt-0.5 text-xs text-slate-500">{row.by}</p> : null}
       </div>
     </li>
   )

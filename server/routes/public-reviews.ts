@@ -96,6 +96,7 @@ export function publicReviewsRoute(deps: { db: Database }): Hono<AppEnv> {
 
     if (request.contact_id) {
       await new TimelineRepo(deps.db, loc).add({
+        actor: { type: 'public' },
         contactId: request.contact_id,
         type: 'review_received',
         refTable: 'reviews',

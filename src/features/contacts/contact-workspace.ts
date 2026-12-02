@@ -36,7 +36,7 @@ export interface ActivityRow {
   kind: 'inbound' | 'outbound' | 'note' | 'payment' | 'draft' | 'other'
   title: string
   detail: string | null
-  /** Who wrote it, only when that was saved with it (a note's author). Timeline rows store nobody. */
+  /** Who made it, in words, only from what was saved with it: a note's author, a timeline row's maker. */
   by: string | null
   at: string
 }
@@ -47,10 +47,30 @@ const humanize = (type: string) => {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Activity'
 }
 
+/** Who made a timeline row, from its saved maker only. Never from the text inside the row. */
+export function madeByText(first: string, ev: TimelineEvent): string | null {
+  switch (ev.actor_type) {
+    case 'person':
+      return `By ${ev.actor_name ?? 'a team member'}`
+    case 'assistant':
+      return ev.approved
+        ? `Drafted by the assistant, approved by ${ev.approved_by_name ?? 'a team member'}`
+        : 'By the assistant, with no approval'
+    case 'automation':
+      return ev.actor_name ? `By the automation "${ev.actor_name}"` : 'By an automation'
+    case 'contact':
+      return `By ${first}`
+    case 'public':
+      return 'From a public page'
+    default:
+      return null
+  }
+}
+
 function rowOf(first: string, ev: TimelineEvent): ActivityRow {
   const p = ev.payload as { direction?: string; channel?: unknown; body?: unknown }
   const detail = typeof p.body === 'string' && p.body.trim() ? p.body : null
-  const base = { id: ev.id, detail, by: null, at: ev.occurred_at }
+  const base = { id: ev.id, detail, by: madeByText(first, ev), at: ev.occurred_at }
   if (ev.type === 'message' && p.direction === 'inbound') {
     return { ...base, kind: 'inbound', title: `${channelWord(p.channel)} from ${first}` }
   }
@@ -76,7 +96,7 @@ export function activityOf(first: string, timeline: TimelineEvent[], notes: Cont
       kind: 'note' as const,
       title: 'Note',
       detail: n.body,
-      by: n.author?.trim() || null,
+      by: n.author?.trim() ? `By ${n.author.trim()}` : null,
       at: n.created_at,
     })),
   ]

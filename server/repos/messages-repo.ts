@@ -56,6 +56,19 @@ export interface StartSendInput {
 const NEEDS_CHECK = `direction = 'outbound' AND (status = 'uncertain'
   OR (status = 'sending' AND created_at < now() - interval '2 minutes'))`
 
+/**
+ * Who sent an outgoing message, for its timeline row (workflows/who-made-it/CONTEXT.md).
+ * An approved assistant draft is saved with the approver as its author, so the draft it came
+ * from decides: the assistant made it and that person approved it. Otherwise the saved author
+ * decides: a person, or the assistant with nobody approving. Any other author names nobody.
+ */
+const SENT_BY_JOIN = `LEFT JOIN reply_drafts r
+  ON r.location_id = done.location_id AND r.message_id = done.id AND r.status = 'approved'`
+const SENT_BY = `CASE WHEN r.id IS NOT NULL OR done.author_type = 'agent' THEN 'assistant'
+                      WHEN done.author_type = 'operator' THEN 'person' END,
+                 CASE WHEN r.id IS NULL AND done.author_type = 'operator' THEN done.author_id END,
+                 r.decided_by`
+
 export class MessagesRepo extends LocationScopedRepo {
   /**
    * Insert an inbound message. Returns the row, or null if a row with the same
@@ -81,9 +94,9 @@ export class MessagesRepo extends LocationScopedRepo {
          UPDATE conversations c SET latest_inbound_id = saved.id, last_message_at = now()
          FROM saved WHERE c.location_id = saved.location_id AND c.id = saved.conversation_id
        ), event AS (
-         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload)
+         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload, actor_type)
          SELECT $11, location_id, contact_id, 'message', 'messages', id,
-                jsonb_build_object('direction', 'inbound', 'body', body, 'channel', channel)
+                jsonb_build_object('direction', 'inbound', 'body', body, 'channel', channel), 'contact'
          FROM saved
        )
        SELECT * FROM saved`,
@@ -180,10 +193,11 @@ export class MessagesRepo extends LocationScopedRepo {
          WHERE location_id = $1 AND id = $2 AND status = 'sending'
          RETURNING *
        ), event AS (
-         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload)
-         SELECT $5, location_id, contact_id, 'message', 'messages', id,
-                jsonb_build_object('direction', 'outbound', 'body', body, 'channel', channel)
-         FROM done WHERE status = 'sent'
+         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload, actor_type, actor_id, approved_by)
+         SELECT $5, done.location_id, done.contact_id, 'message', 'messages', done.id,
+                jsonb_build_object('direction', 'outbound', 'body', done.body, 'channel', done.channel),
+                ${SENT_BY}
+         FROM done ${SENT_BY_JOIN} WHERE done.status = 'sent'
        ), touched AS (
          UPDATE conversations c SET last_message_at = now()
          FROM done WHERE done.status = 'sent' AND c.location_id = done.location_id AND c.id = done.conversation_id
@@ -210,10 +224,11 @@ export class MessagesRepo extends LocationScopedRepo {
          WHERE location_id = $1 AND conversation_id = $2 AND id = $3 AND ${NEEDS_CHECK}
          RETURNING *
        ), event AS (
-         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload)
-         SELECT $6, location_id, contact_id, 'message', 'messages', id,
-                jsonb_build_object('direction', 'outbound', 'body', body, 'channel', channel)
-         FROM done WHERE status = 'sent'
+         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload, actor_type, actor_id, approved_by)
+         SELECT $6, done.location_id, done.contact_id, 'message', 'messages', done.id,
+                jsonb_build_object('direction', 'outbound', 'body', done.body, 'channel', done.channel),
+                ${SENT_BY}
+         FROM done ${SENT_BY_JOIN} WHERE done.status = 'sent'
        ), touched AS (
          UPDATE conversations c SET last_message_at = now()
          FROM done WHERE done.status = 'sent' AND c.location_id = done.location_id AND c.id = done.conversation_id

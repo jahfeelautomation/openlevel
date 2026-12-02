@@ -240,6 +240,7 @@ export class InvoicesRepo extends LocationScopedRepo {
                WHERE r.location_id=$1 AND r.provider=$2 AND r.payment_id=$3)
           RETURNING *
        ), logged AS (
+         -- Names nobody (actor_type NULL): this save does not yet know who recorded the payment.
          INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload)
          SELECT $7, location_id, contact_id, 'payment_received', 'invoices', id, $8::jsonb
            FROM paid WHERE contact_id IS NOT NULL

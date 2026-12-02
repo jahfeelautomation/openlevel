@@ -25,8 +25,9 @@ The contact owner has its own contract: [workflows/contact-owner/CONTEXT.md](../
 
 ## Steps
 
-No AI runs on this page. Timeline entries do not record who made them, so the page names nobody on them. A note shows
-the author name saved with it.
+No AI runs on this page. Each activity row says who made it only from what was saved with it. How that is saved
+and worded has its own contract: [workflows/who-made-it/CONTEXT.md](../who-made-it/CONTEXT.md). A note shows the
+author name saved with it.
 
 | Step | Code | AI | Person |
 |---|---|---|---|
@@ -47,7 +48,7 @@ with sample data, in a browser (`ui-proof/contact-page` in the private project n
 | 1 | The next action is the open task due soonest. Open tasks with no due date come after, oldest first. A finished task never is. With none, the card says "No next action yet" | The four `next action` tests. App, including finishing a task on the page |
 | 2 | The linked deal is the contact's most recently updated open deal, or with none open, its most recently updated closed one, with that status in words. Another contact's deal never shows | The four `linked deal` tests. App |
 | 3 | Activity merges the timeline and the notes, newest first. Every row has a label in words ("Message from Riley", "Note", "Payment received"), never only a colour or an icon. An automation's send step only logs its text, so it reads "Automation text, logged only, not sent", never as a delivered message. A row from an earlier day shows its date | The `activity` and `when text` tests. App, including a greyscale capture |
-| 4 | Nobody is named as having made a change unless that was saved with it: a note shows its saved author, a timeline row names nobody | `names who wrote a note only from the author saved with it...`. App |
+| 4 | Nobody is named as having made a change unless that was saved with it: a note shows its saved author, a timeline row shows its saved maker, and an older row with none names nobody | `names who wrote a note only from the author saved with it...`. App |
 | 5 | Everything the old contact page could do still works here: every phone and email and the source show; status, owner, tags and custom fields each save and are still there after a reload; tasks add, edit, finish and delete; notes add, edit, pin and delete | App, each checked after a reload |
 | 6 | Opening the page only reads | App: every request the page makes on load is a read |
 | 7 | Delete is only in the More actions menu. Cancelling changes nothing. Confirming archives the contact and returns to the list | App |
@@ -82,7 +83,8 @@ with sample data, in a browser (`ui-proof/contact-page` in the private project n
 - Suggestion review is not on the page. OpenLevel has nowhere to keep suggestions and no way to approve one yet. A
   review card (the exact change, its source, Approve, Edit, Dismiss) comes back when real suggestions exist.
 - A note shows twice: once in the activity, once in the Notes section where it is edited.
-- Timeline entries do not record who made them ("Who made each change" is missing), so no row says "Saved by".
+- Older timeline rows and some new ones (recorded payments) name nobody. See
+  [who-made-it](../who-made-it/CONTEXT.md).
 - Email and calls are not captured. The activity shows only what the app already stores: texts, notes, payments,
   automation steps and old AI drafts.
 - One deal is shown. A contact with several open deals shows the most recently updated one. The deal is changed on the

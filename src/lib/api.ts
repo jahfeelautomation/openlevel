@@ -374,6 +374,14 @@ export interface TimelineEvent {
   ref_id: string | null
   payload: Record<string, unknown>
   occurred_at: string
+  /** Who made it (workflows/who-made-it/CONTEXT.md). null: nobody was saved with it. */
+  actor_type: 'person' | 'assistant' | 'automation' | 'contact' | 'public' | null
+  /** A team member's name, only someone with access to this location, or the automation's name. */
+  actor_name: string | null
+  /** Whether a person approved what the assistant drafted. */
+  approved: boolean
+  /** That person's name, under the same rule as actor_name. */
+  approved_by_name: string | null
 }
 
 /** A free-text note on a contact record (the GHL "Notes" panel). Pinned notes
