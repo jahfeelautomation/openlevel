@@ -19,6 +19,7 @@ To change this workflow, start with these files:
 - Saving and claiming runs: [workflow-runs-repo.ts](../../server/repos/workflow-runs-repo.ts)
 - Picking up due runs: [workflow-sweeper.ts](../../server/jobs/workflow-sweeper.ts)
 - What a person sees: [RunsRail.tsx](../../src/features/automations/RunsRail.tsx)
+- What each step card says: [automation-meta.ts](../../src/features/automations/automation-meta.ts)
 
 ## Steps
 
@@ -48,6 +49,7 @@ says [workflow-runner.test.ts](../../server/jobs/workflow-runner.test.ts).
 | 8 | A worker that lost its claim can't act on the run or let it go | "a worker that lost its claim can neither act on the run nor release it" |
 | 9 | Pausing the automation holds its runs before the next step or wait | "a paused automation holds its waiting run until it is turned back on", "pausing between two steps stops before the second one", "pausing right before a wait does not start the wait" |
 | 10 | Editing or deleting the automation doesn't change a run in progress, and a deleted one never runs its remaining steps | "editing the steps during a wait does not change a run already in progress", "a workflow deleted during the wait never runs its remaining steps" (runner test) |
+| 11 | A wait step's card shows the same length the run waits: days, hours, minutes and seconds added up, or "No wait time set" when there is nothing to wait | App only |
 
 ## Outputs
 
@@ -74,3 +76,5 @@ says [workflow-runner.test.ts](../../server/jobs/workflow-runner.test.ts).
   tested.
 - A run that couldn't be marked complete shows as failed, even though its steps ran. Its last step says why.
 - Steps are limited to the ones the runner knows: tags, logged messages and waits. Real sending is not part of a run.
+- The step builder only saves waits in minutes. Days, hours and seconds come only from steps saved another way, such as
+  through the API.

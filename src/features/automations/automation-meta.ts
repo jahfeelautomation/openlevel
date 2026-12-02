@@ -63,10 +63,27 @@ const ACTION_META: Record<ActionType, ActionMeta> = {
 }
 export const actionMeta = (t: string): ActionMeta => ACTION_META[t as ActionType] ?? DEFAULT_ACTION
 
+/**
+ * How long a wait step waits, worded like the run's own step detail. Like the
+ * runner, only positive numbers count and the units add up, so a wait the run
+ * would skip says so instead of showing a length it won't wait.
+ */
+export function waitLength(config: Record<string, unknown>): string {
+  const units: [string, unknown][] = [
+    ['day', config.days],
+    ['hour', config.hours],
+    ['minute', config.minutes],
+    ['second', config.seconds],
+  ]
+  const parts = units
+    .filter((u): u is [string, number] => typeof u[1] === 'number' && Number.isFinite(u[1]) && u[1] > 0)
+    .map(([label, v]) => `${v} ${label}${v === 1 ? '' : 's'}`)
+  return parts.length ? parts.join(' ') : 'No wait time set'
+}
+
 /** A one-line human summary of a step's config for the builder canvas. */
 export function actionSummary(type: string, config: Record<string, unknown>): string {
   const str = (v: unknown) => (typeof v === 'string' ? v : '')
-  const num = (v: unknown) => (typeof v === 'number' ? v : Number(v) || 0)
   switch (type) {
     case 'send_sms':
       return str(config.body) || 'No message yet'
@@ -76,10 +93,8 @@ export function actionSummary(type: string, config: Record<string, unknown>): st
       const tag = str(config.tag)
       return tag ? `Tag “${tag}”` : 'No tag yet'
     }
-    case 'wait': {
-      const m = num(config.minutes)
-      return `${m} ${m === 1 ? 'minute' : 'minutes'}`
-    }
+    case 'wait':
+      return waitLength(config)
     default:
       return ''
   }
