@@ -45,8 +45,8 @@ There are three ways to ask for a change. Only the in-app assistant needs a seco
 
 Code enforces these. Rules 1 to 7 are tested with a stand-in database, and the MCP test uses a stand-in API. Rules 8
 and 9 are tested against the real routes and SQL in a test database (PGlite). Nothing here was checked in the app. The web
-app never sends a mixed or empty change. Its new-deal form can send a contact that was removed after the form opened;
-the API refuses it, but the form does not show why yet (see Known limits). Each part of rules 8 and 9
+app never sends a mixed or empty change, or a contact from another location. Contacts are archived, never deleted, so a
+contact archived after the form opened still counts as here (see Known limits). Each part of rules 8 and 9
 was also broken on purpose in the code, one at a time, and every break was caught (10 of 10).
 
 | # | Rule | Proof |
@@ -91,6 +91,8 @@ was also broken on purpose in the code, one at a time, and every break was caugh
 - The stage is checked just before the move is saved, not in the same database update.
 - The server cannot tell an AI using an operator login from a person. Connecting an AI to the MCP lets it change deals
   without a confirmation step in Open Level.
+- An archived contact still counts as in this location, so a deal can be linked to one. Rule 8 refuses only contacts
+  from another location and ids that do not exist.
 - The web app does not show why a deal change or a new deal was refused. A refused move or status change quietly
   reloads the board, and a refused new deal leaves the form open with no message.
 - The mobile app only shows deals.
