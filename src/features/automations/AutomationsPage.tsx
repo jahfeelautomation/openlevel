@@ -18,7 +18,7 @@ import { AddStepDialog } from './AddStepDialog'
 import { NewWorkflowDialog } from './NewWorkflowDialog'
 import { RunsRail } from './RunsRail'
 import { TestRunDialog } from './TestRunDialog'
-import { type StageNames, actionMeta, actionSummary, triggerLabel } from './automation-meta'
+import { type PeopleNames, type StageNames, actionMeta, actionSummary, triggerLabel } from './automation-meta'
 
 const toInput = (a: WorkflowAction): WorkflowActionInput => ({
   type: a.type as WorkflowActionInput['type'],
@@ -104,6 +104,26 @@ export function AutomationsPage() {
       active = false
     }
   }, [loc, showNew, showAddStep])
+
+  // Team names label "Assign someone" steps. Null until loaded, so nobody is called "no longer
+  // on this team" just because the list hasn't arrived.
+  const [peopleNames, setPeopleNames] = useState<PeopleNames | null>(null)
+  useEffect(() => {
+    if (!loc) return
+    let active = true
+    api
+      .team(loc)
+      .then((r) => {
+        if (!active) return
+        const names: PeopleNames = {}
+        for (const m of r.team) names[m.id] = m.name || 'Team member with no name'
+        setPeopleNames(names)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [loc, showAddStep])
 
   // Contacts power the test-run picker and the run cards' name lookup.
   useEffect(() => {
@@ -349,7 +369,7 @@ export function AutomationsPage() {
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-slate-900">{meta.label}</p>
                           <p className="truncate text-xs text-slate-500">
-                            {actionSummary(step.type, step.config ?? {}, stageNames)}
+                            {actionSummary(step.type, step.config ?? {}, stageNames, peopleNames)}
                           </p>
                         </div>
                         <button

@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
-import { type ActionType, type Pipeline, type WorkflowActionInput, api } from '../../lib/api'
+import { type ActionType, type Pipeline, type TeamMember, type WorkflowActionInput, api } from '../../lib/api'
 import { ACTIONS, actionMeta } from './automation-meta'
 
 const selectClass =
@@ -13,7 +13,7 @@ const textareaClass =
 /** Add one action step: pick the action type, then fill the fields that type
  *  needs. The config shape mirrors the server vocab (send_sms{body},
  *  send_email{subject,body}, add_tag{tag}, remove_tag{tag}, create_task{title,dueInDays?},
- *  move_deal{stageId}, wait{minutes}). */
+ *  move_deal{stageId}, assign_owner{operatorId}, wait{minutes}). */
 /** Empty, or a whole number of days from 1 to 365 (the runner ignores anything else). */
 const dueValid = (v: string) => {
   if (!v.trim()) return true
@@ -41,6 +41,23 @@ export function AddStepDialog({
   const [pipelines, setPipelines] = useState<Pipeline[] | null>(null)
   const [stageError, setStageError] = useState<string | null>(null)
   const needsStage = type === 'move_deal'
+  const [operatorId, setOperatorId] = useState('')
+  const [team, setTeam] = useState<TeamMember[] | null>(null)
+  const [teamError, setTeamError] = useState<string | null>(null)
+  const needsPerson = type === 'assign_owner'
+
+  // The team is read once "Assign someone" is picked.
+  useEffect(() => {
+    if (!needsPerson || !loc || team) return
+    let active = true
+    api
+      .team(loc)
+      .then((r) => active && setTeam(r.team))
+      .catch(() => active && setTeamError("The team couldn't be loaded. Close this and try again."))
+    return () => {
+      active = false
+    }
+  }, [needsPerson, loc, team])
 
   // The stage list is read once "Move a deal" is picked.
   useEffect(() => {
@@ -61,6 +78,7 @@ export function AddStepDialog({
     ((type === 'add_tag' || type === 'remove_tag') && tag.trim().length > 0) ||
     (type === 'create_task' && taskTitle.trim().length > 0 && dueValid(dueDays)) ||
     (type === 'move_deal' && Boolean(stageId)) ||
+    (type === 'assign_owner' && Boolean(operatorId)) ||
     (type === 'wait' && Number(minutes) > 0)
 
   const submit = (e: FormEvent) => {
@@ -73,6 +91,7 @@ export function AddStepDialog({
     else if (type === 'create_task')
       config = dueDays.trim() ? { title: taskTitle.trim(), dueInDays: Number(dueDays) } : { title: taskTitle.trim() }
     else if (type === 'move_deal') config = { stageId }
+    else if (type === 'assign_owner') config = { operatorId }
     else if (type === 'wait') config = { minutes: Number(minutes) }
     onAdd({ type, config })
   }
@@ -209,6 +228,34 @@ export function AddStepDialog({
                 <p className="mt-1 text-xs text-slate-500">
                   Moves the contact's open deal in this stage's pipeline. Nothing moves if they have no
                   open deal there, or more than one.
+                </p>
+              )}
+            </div>
+          )}
+
+          {needsPerson && (
+            <div>
+              <Label htmlFor="step-person">Make this person the owner</Label>
+              <select
+                id="step-person"
+                value={operatorId}
+                onChange={(e) => setOperatorId(e.target.value)}
+                className={selectClass}
+                disabled={!team}
+              >
+                <option value="">{team ? 'Pick someone' : 'Loading the team…'}</option>
+                {team?.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name || 'Team member with no name'}
+                  </option>
+                ))}
+              </select>
+              {teamError ? (
+                <p className="mt-1 text-xs text-red-600">{teamError}</p>
+              ) : (
+                <p className="mt-1 text-xs text-slate-500">
+                  Replaces the contact's owner, if they have one. Nothing changes if this person is no
+                  longer on the team when the step runs.
                 </p>
               )}
             </div>

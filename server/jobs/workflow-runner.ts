@@ -66,7 +66,8 @@ function describeWait(config: Record<string, unknown>): string {
  * Work out one action's result row and the change it makes, without making it:
  * the repo saves both together. Effects are real where we can be honest about
  * them: add_tag and remove_tag change the contact; create_task adds an open task for the
- * contact; move_deal moves the contact's one open deal in the stage's pipeline; send_sms/send_email render the body with
+ * contact; move_deal moves the contact's one open deal in the stage's pipeline; assign_owner makes a
+ * person on this location's team the contact's owner; send_sms/send_email render the body with
  * merge fields and log an activity event (wiring these to a live SMS/email
  * carrier is a later integration, so we never claim "delivered"). A missing
  * contact or empty config yields a `skipped` step rather than a failure.
@@ -78,6 +79,7 @@ function planAction(
   customValues: Record<string, string>,
   at: Date,
   deal: DealFacts | null = null,
+  owner: OwnerFacts | null = null,
 ): { step: WorkflowRunStep; effect: StepEffect | null } {
   const base = { position, type: action.type }
   const skip = (detail: string) => ({ step: { ...base, status: 'skipped' as const, detail }, effect: null })
@@ -134,6 +136,20 @@ function planAction(
       return {
         step: { ...base, status: 'done', detail: `Moved deal "${d.name}" to ${stage.name}` },
         effect: { kind: 'move_deal', dealId: d.id, stageId: stage.id },
+      }
+    }
+    case 'assign_owner': {
+      if (!owner || owner.kind === 'no_person') return skip('No person picked')
+      if (owner.kind === 'not_on_team') return skip('That person is no longer on this team')
+      if (!contact || owner.kind === 'no_contact') return skip('No contact to assign')
+      const { person, previous } = owner
+      if (previous?.id === person.id) {
+        return { step: { ...base, status: 'done', detail: `Already owned by ${nameOf(person)}` }, effect: null }
+      }
+      const replacing = previous ? `, replacing ${nameOf(previous)}` : ''
+      return {
+        step: { ...base, status: 'done', detail: `Assigned to ${nameOf(person)}${replacing}` },
+        effect: { kind: 'assign_owner', contactId: contact.id, operatorId: person.id },
       }
     }
     case 'send_sms':
@@ -199,6 +215,47 @@ async function readDealFacts(
       )
     : []
   return { kind: 'found', stage: { id: stage.id, name: stage.name }, pipelineName: pipeline?.name ?? 'this pipeline', open }
+}
+
+/** What an "Assign someone" step needs, read fresh just before it runs. */
+type OwnerFacts =
+  | { kind: 'no_person' }
+  | { kind: 'not_on_team' }
+  | { kind: 'no_contact' }
+  | { kind: 'found'; person: TeamPerson; previous: TeamPerson | null }
+
+type TeamPerson = { id: string; name: string | null }
+
+const nameOf = (p: TeamPerson) => p.name || 'a team member with no name'
+
+/** The step's person, if they still have access to this location, and the contact's
+ *  current owner. Read right before the step so an earlier step or a person's edit since
+ *  the run began is seen. Only ids and names are read. */
+async function readOwnerFacts(
+  db: Database,
+  locationId: string,
+  config: Record<string, unknown>,
+  contactId: string | null,
+): Promise<OwnerFacts> {
+  const operatorId = typeof config.operatorId === 'string' ? config.operatorId.trim() : ''
+  if (!operatorId) return { kind: 'no_person' }
+  const [person] = await db.query<TeamPerson>(
+    `SELECT o.id, o.name FROM operators o
+       JOIN operator_locations ol ON ol.operator_id = o.id
+      WHERE ol.location_id = $1 AND o.id = $2`,
+    [locationId, operatorId],
+  )
+  if (!person) return { kind: 'not_on_team' }
+  if (!contactId) return { kind: 'no_contact' }
+  const [current] = await db.query<{ owner_id: string | null; owner_name: string | null }>(
+    `SELECT c.owner_id, o.name AS owner_name FROM contacts c
+       LEFT JOIN operators o ON o.id = c.owner_id
+      WHERE c.location_id = $1 AND c.id = $2`,
+    [locationId, contactId],
+  )
+  if (!current) return { kind: 'no_contact' }
+  const previous = current.owner_id ? { id: current.owner_id, name: current.owner_name } : null
+  return { kind: 'found', person, previous }
 }
 
 /** The contact as a saved tag step left it, so later steps in the same pass see the change
@@ -274,7 +331,11 @@ async function executeRun(
         action.type === 'move_deal'
           ? await readDealFacts(db, run.location_id, action.config, contact?.id ?? null)
           : null
-      const { step, effect } = planAction(action, contact, position, customValues, now(), deal)
+      const owner =
+        action.type === 'assign_owner'
+          ? await readOwnerFacts(db, run.location_id, action.config, contact?.id ?? null)
+          : null
+      const { step, effect } = planAction(action, contact, position, customValues, now(), deal, owner)
       const saved = await runsRepo.advance(claim(), step, effect, new Date(now().getTime() + CLAIM_MS))
       // Either the workflow was paused, so hold the run, or the claim was lost, in
       // which case hold does nothing.

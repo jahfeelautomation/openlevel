@@ -27,6 +27,10 @@ No AI takes part. Neither the in-app assistant nor the MCP has a tool that sets 
 the MCP shows the owner's id, nothing more. Like every route, the server cannot tell a person from an AI using that
 person's login.
 
+An automation's "Assign someone" step also sets the owner, with the same team check. Its rules are 20 to 23 in
+[automation-steps](../automation-steps/CONTEXT.md). An AI tool that adds a contact or a tag can start such an automation, so an AI can set off an owner change a
+person built into a step, but never pick the owner itself.
+
 | Step | Code | AI | Person |
 |---|---|---|---|
 | 1. Open a contact | Loads the people with access to this location, by name, with only their id and name | None | Opens the contact page |

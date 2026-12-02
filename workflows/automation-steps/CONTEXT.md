@@ -8,8 +8,11 @@ This contract starts where [automation-start](../automation-start/CONTEXT.md) en
 - This run: one saved run, which holds its location, contact, a copy of the automation's steps, and how far it got
 - Every run: the run's contact and the location's custom values, read again after each wait
 - A "Move a deal" step: its stage and the contact's open deals in that stage's pipeline, read just before the step
+- An "Assign someone" step: its person, if they still have access to this location, and the contact's current
+  owner, each read by id and name only, just before the step
 
-Do not load: other locations, other contacts, other contacts' deals, or the conversation and its messages.
+Do not load: other locations, other contacts, other contacts' deals, anyone's email, role or password, or the
+conversation and its messages.
 
 Live state stays in Postgres, not in files. A step's result and its change are saved in one statement, and a file
 can't do that.
@@ -28,7 +31,7 @@ To change this workflow, start with these files:
 
 ## Steps
 
-This workflow has no AI.
+No AI builds, changes or runs a step. AI can still start an automation: the MCP can add a contact or a tag, and the in-app assistant can change a tag, stage or status once a person confirms it. A live automation then runs the steps a person saved, Assign someone included, the same way it would for a person's change.
 
 | Step | Code | AI | Person |
 |---|---|---|---|
@@ -47,6 +50,7 @@ What each step does today:
 | Remove tag | Takes the tag off the contact if it has it, matched exactly. Starts no automation |
 | Create a task | Adds one open task for the run's contact, with merge fields filled in the title and an optional due date |
 | Move a deal | Moves the contact's one open deal in the chosen stage's pipeline to that stage, and keeps the move in the deal's history. Starts no automation |
+| Assign someone | Makes the chosen person on this location's team the contact's owner, replacing any earlier owner. See [contact-owner](../contact-owner/CONTEXT.md) |
 | Wait | Holds the run for the time set |
 
 ## Rules
@@ -56,6 +60,7 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 [create-task-step.test.ts](../../server/jobs/create-task-step.test.ts),
 [remove-tag-step.test.ts](../../server/jobs/remove-tag-step.test.ts),
 [move-deal-step.test.ts](../../server/jobs/move-deal-step.test.ts),
+[assign-step.test.ts](../../server/jobs/assign-step.test.ts),
 [workflows.test.ts](../../server/routes/workflows.test.ts) or
 [merge-fields.test.ts](../../server/lib/merge-fields.test.ts), unless it says otherwise.
 
@@ -80,12 +85,16 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 | 17 | A "Move a deal" step with no stage, or a stage that was removed or is in another location, is skipped. Saving the steps refuses a "Move a deal" step whose stage isn't in this location, and the builder keeps Add step off until a stage is picked. If the stage is removed after the step was saved, the step card says so, and saving shows why and keeps the unsaved steps on screen until the step is taken out | `is skipped, moving nothing, when no stage is set`, `is skipped when the stage was removed or belongs to another location`, `PUT /:id/actions accepts a Move a deal step for a stage in this location (200)`, `PUT /:id/actions refuses a Move a deal step with no stage, or a stage not in this location (400)`. App for the builder |
 | 18 | A "Move a deal" step never moves a deal in another location, a deal that is no longer open, or into a stage outside the deal's pipeline, and a worker that lost the run can't do it | `the database refuses a deal in another location, or a stage outside the deal pipeline`, `a deal closed after the step was planned is not moved`, `a worker that lost its claim cannot move the deal` |
 | 19 | Moving a deal from an automation starts no "Deal moved to a stage" automation | `moving a deal starts no "Deal moved to a stage" automation` |
+| 20 | An "Assign someone" step makes the chosen person the run contact's owner and names them, and any earlier owner it replaced. A contact already owned by that person is left as it is and the step says so. A later step in the same run sees the new owner | `makes the person the owner of the run's contact and leaves other contacts`, `replaces an earlier owner and the run names who was replaced`, `a contact already owned by that person is left as it is, and the run says so`, `a person with no name is called a team member with no name`, `a later step sees the owner an earlier step set`. App |
+| 21 | An "Assign someone" step with no person, or a person who is not on this location's team or no longer exists, is skipped and changes nothing | `is skipped, changing nothing, when no person is picked`, `is skipped when the person is not on this team, or no longer exists` |
+| 22 | Saving the steps refuses an "Assign someone" step whose person isn't on this team. The builder lists only this team and keeps Add step off until someone is picked. A saved step whose person has since left the team says so on its card | `PUT /:id/actions accepts an Assign someone step for a person on this team (200)`, `PUT /:id/actions refuses an Assign someone step with no person, or someone not on this team (400)`. App for the builder |
+| 23 | An "Assign someone" step never changes a contact in another location, never makes someone without access to the location the owner, even if they lost it after the step was planned, and a worker that lost the run can't do it | `the database refuses a contact in another location, or a person not on its team`, `a person removed from the team after the step was planned is not made owner`, `a worker that lost its claim cannot assign the contact` |
 
 ## Outputs
 
 - The run and each step's result, in `workflow_runs`
 - Each step's change: a timeline entry, a tag added to or removed from the contact, a row in `contact_tasks`, or a
-  deal's new stage with a row in `opportunity_stage_moves`
+  deal's new stage with a row in `opportunity_stage_moves`, or the contact's new owner
 
 ## When something goes wrong
 
@@ -95,6 +104,7 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 | The worker dies mid-run | The run, up to the last saved step | Nothing. Another worker takes it over once the claim runs out |
 | A step has no contact, a task step has no title, or a tag step has no tag | The step, as skipped | Fix the automation if the step should have run |
 | A "Move a deal" step finds no open deal, more than one, or a removed stage | The step, as skipped, saying which | Move the deal by hand, or fix the automation's stage |
+| An "Assign someone" step's person is no longer on the team | The step, as skipped, saying so. The contact keeps its owner | Pick the owner on the contact page, or fix the automation's person |
 
 ## Check
 
@@ -108,6 +118,8 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
   turn the automation on and start it for the contact. The deal board shows the deal in the new stage's column and
   not the old one, and its run says the deal was moved. Then remove a stage a saved step points at: the step card
   says the stage was removed, and saving shows "Pick a stage for each Move a deal step." until the step is taken out
+- In the app: add an "Assign someone" step for Mia Sample, turn the automation on and add a contact. The contact
+  page shows Mia Sample as the owner, and its run says `Assigned to Mia Sample`
 - A person checks: that the step names and the step card text say what will happen
 
 ## Known limits
@@ -115,13 +127,18 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 - Text and email steps are only logged on the timeline, never delivered.
 - A task step's task has no body, no assignee and no time of day beyond the run time plus the days set.
 - The builder can't edit a step. Remove it and add it again.
-- The dry run on the `feat/automation-preview` branch doesn't know the "Create a task", "Remove tag" or "Move a deal" steps yet. When the
+- The dry run on the `feat/automation-preview` branch doesn't know the "Create a task", "Remove tag", "Move a deal" or "Assign someone" steps yet. When the
   two are merged, its preview has to learn them.
 - A "Move a deal" step picks the deal by the run's contact and the stage's pipeline, not by the deal that started
   the run. A contact with two open deals in that pipeline gets neither moved.
 - The step reads the deal just before it saves the move. If a person moves or closes the deal in between, the
   step's text can describe the deal as it was a moment earlier; the saved move is still checked against the deal as
   it is, so a closed deal is not moved.
+- An "Assign someone" step reads the person and the current owner just before it saves. If someone changes the
+  owner or the team in between, the step's text can describe it as it was a moment earlier; the saved change is
+  still checked against the team as it is, so someone who lost access is not made owner.
+- Taking someone off a team does not change saved "Assign someone" steps. Their runs skip the step until a person
+  picks someone else. Nothing tells the team when that happens beyond the run and the step card.
 - A "Remove tag" step matches the tag exactly, so "Lead" doesn't remove "lead". There is no "Tag removed" trigger.
 - Nothing saves a separate first or last name yet, so they come from the full name, split at the first space. A
   two-word first name such as "Mary Ann Smith" gives "Mary" and "Ann Smith".

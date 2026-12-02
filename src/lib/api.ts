@@ -634,6 +634,7 @@ export type ActionType =
   | 'remove_tag'
   | 'create_task'
   | 'move_deal'
+  | 'assign_owner'
   | 'wait'
 export type WorkflowStatus = 'draft' | 'live'
 

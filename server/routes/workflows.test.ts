@@ -200,6 +200,32 @@ test('PUT /:id/actions refuses a Move a deal step with no stage, or a stage not 
   }
 })
 
+test('PUT /:id/actions accepts an Assign someone step for a person on this team (200)', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+  db.enqueue([{ '?column?': 1 }]) // has access
+  db.enqueue([{ id: 'a1', position: 0 }]) // replaceAll
+  const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {
+    actions: [{ type: 'assign_owner', config: { operatorId: 'op2' } }],
+  })
+  expect(res.status).toBe(200)
+  expect(db.calls[1]?.params).toEqual(['op2', 'locA'])
+})
+
+test('PUT /:id/actions refuses an Assign someone step with no person, or someone not on this team (400)', async () => {
+  for (const config of [{}, { operatorId: '' }, { operatorId: 'op_out' }]) {
+    const db = new FakeDatabase()
+    db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+    db.enqueue([]) // has access -> no
+    const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {
+      actions: [{ type: 'add_tag', config: { tag: 'x' } }, { type: 'assign_owner', config }],
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'Pick someone on this team for each Assign someone step.' })
+    expect(db.calls.some((c) => /workflow_actions/.test(c.sql))).toBe(false)
+  }
+})
+
 test('PUT /:id/actions rejects an unknown action type (400)', async () => {
   const db = new FakeDatabase()
   const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {

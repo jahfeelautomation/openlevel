@@ -63,6 +63,7 @@ export type StepEffect =
   | { kind: 'add_tag'; contactId: string; tag: string }
   | { kind: 'remove_tag'; contactId: string; tag: string }
   | { kind: 'move_deal'; dealId: string; stageId: string }
+  | { kind: 'assign_owner'; contactId: string; operatorId: string }
   | { kind: 'log_activity'; contactId: string; payload: Record<string, unknown> }
   | { kind: 'create_task'; contactId: string; title: string; dueAt: string | null }
 
@@ -198,6 +199,15 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
       ), effect AS (
         INSERT INTO opportunity_stage_moves (id, location_id, opportunity_id, stage_id, source)
         SELECT $9::text, $1::text, id, $7::text, 'automation' FROM moved)`
+    } else if (effect?.kind === 'assign_owner') {
+      // Only a contact in this location, only to a person with access to this location at
+      // this moment, and only if that person is not already the owner.
+      params.push(effect.operatorId, effect.contactId)
+      effectSql = `, effect AS (
+        UPDATE contacts SET owner_id = $7::text, updated_at = now()
+        WHERE location_id = $1 AND id = $8::text AND owner_id IS DISTINCT FROM $7::text
+          AND EXISTS (SELECT 1 FROM operator_locations ol WHERE ol.operator_id = $7::text AND ol.location_id = $1)
+          AND EXISTS (SELECT 1 FROM advanced))`
     } else if (effect?.kind === 'log_activity') {
       params.push(nanoid(), effect.contactId, JSON.stringify(effect.payload))
       effectSql = `, effect AS (
