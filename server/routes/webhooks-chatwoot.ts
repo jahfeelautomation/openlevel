@@ -85,8 +85,8 @@ export function chatwootWebhookRoute(deps: ChatwootWebhookDeps): Hono {
     const phone = event.contact.phone ? normalizePhone(event.contact.phone) : null
     if (keyword && phone && /\d/.test(phone)) {
       const optOuts = new OptOutsRepo(deps.db, loc)
-      if (keyword === 'out') await optOuts.optOut('sms', phone, contact.id, { type: 'contact' })
-      else await optOuts.optIn('sms', phone, contact.id, { type: 'contact' })
+      if (keyword === 'out') await optOuts.optOut('sms', phone, contact.id, { type: 'contact', via: 'keyword' })
+      else await optOuts.optIn('sms', phone, contact.id, { type: 'contact', via: 'keyword' })
       return c.json(
         { ok: true, contactId: contact.id, conversationId: conversation.id, messageId: message.id, optOut: keyword },
         200,

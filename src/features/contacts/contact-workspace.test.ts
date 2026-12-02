@@ -308,6 +308,7 @@ describe('opt-outs', () => {
         ev('a', 'opted_out', { channel: 'sms', address: '+15550100111', source: 'keyword' }, at, { actor_type: 'contact' }),
         ev('b', 'opted_out', { channel: 'email', address: 'r@example.test', source: 'person' }, at, { actor_type: 'person', actor_name: 'Zoe Park' }),
         ev('c', 'opted_in', { channel: 'sms', address: '+15550100111', source: 'keyword' }, at, { actor_type: 'contact' }),
+        ev('d', 'opted_out', { channel: 'email', address: 'r@example.test', source: 'link' }, at, { actor_type: 'contact' }),
       ],
       [],
     )
@@ -315,6 +316,7 @@ describe('opt-outs', () => {
       ['Opted out of marketing texts', 'Texted STOP from (555) 010-0111', 'By Riley'],
       ['Opted out of marketing email', 'Marked for r@example.test', 'By Zoe Park'],
       ['Opted back in to marketing texts', 'Texted START from (555) 010-0111', 'By Riley'],
+      ['Opted out of marketing email', 'Used the unsubscribe link for r@example.test', 'By Riley'],
     ])
   })
 
@@ -332,5 +334,10 @@ describe('opt-outs', () => {
       byCustomer: false,
     })
     expect(optOutText('sms', { phones: [], emails: [] }, [])).toEqual({ text: 'No phone number', optedOut: false, byCustomer: false })
+    expect(optOutText('email', contact, [{ channel: 'email', address: 'r@example.test', source: 'link', created_at: '2026-12-02T10:00:00Z' }])).toEqual({
+      text: 'Opted out: unsubscribe link',
+      optedOut: true,
+      byCustomer: true,
+    })
   })
 })

@@ -1,7 +1,7 @@
 # Opt-outs: a number or email that said no gets no marketing messages
 
-One job: save who must not get marketing messages, from a customer's STOP text or a person's choice, and check it
-before every campaign message.
+One job: save who must not get marketing messages, from a customer's STOP text, an email's unsubscribe link or a
+person's choice, and check it before every campaign message.
 
 ## Inputs
 
@@ -18,6 +18,8 @@ To change this workflow, start with these files:
 - [server/lib/opt-out-keywords.ts](../../server/lib/opt-out-keywords.ts): which texts count as STOP or START
 - [server/repos/opt-outs-repo.ts](../../server/repos/opt-outs-repo.ts): saving, undoing and reading opt-outs
 - [server/routes/webhooks-chatwoot.ts](../../server/routes/webhooks-chatwoot.ts): only the STOP and START check
+- [server/routes/public-unsubscribe.ts](../../server/routes/public-unsubscribe.ts) and
+  [server/lib/unsubscribe-page.ts](../../server/lib/unsubscribe-page.ts): the unsubscribe link's page
 - [server/routes/contacts.ts](../../server/routes/contacts.ts): `GET /:id` (`opt_outs`), `POST /:id/opt-outs` and
   `DELETE /:id/opt-outs/:channel`
 - [server/lib/sending/campaign-send.ts](../../server/lib/sending/campaign-send.ts) and
@@ -34,8 +36,9 @@ a STOP or START text.
 |---|---|---|---|
 | 1. A customer texts STOP or START | If the whole message is one of the keywords, saves or removes the opt-out for that number and adds one activity row by the customer. The text itself is kept. Nothing answers it: no assistant reply, no "incoming message" automation, no phone alert | None | None |
 | 2. A person changes it | Opts out the contact's main phone or main email, or undoes an opt-out a person made, with one activity row by that person. Refuses to undo a customer's STOP | None | Clicks Opt out or Undo opt-out under Marketing messages |
+| 2b. A customer uses an email's unsubscribe link | Opening it only asks, so a mail scanner that opens links unsubscribes nobody. The Unsubscribe button, or a mail app's one-click unsubscribe, opts that email out with one activity row by the customer. A link that was never sent, or used with another location, shows not found | None | None |
 | 3. A campaign starts | Skips every recipient whose number or email is opted out, saved as "opted out" | None | Starts the campaign |
-| 4. A campaign reaches each recipient | Checks again just before the message, so an opt-out that arrived after the start still counts | None | None |
+| 4. A campaign reaches each recipient | Checks again just before the message, so an opt-out that arrived after the start still counts. Each email ends with its own unsubscribe link and carries one-click unsubscribe headers | None | None |
 | 5. The contact page | Shows whether texts and email can get marketing messages, and why not | None | Reads it |
 
 STOP words: STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, REVOKE, OPTOUT, OPT OUT. START words: START, UNSTOP. Any
@@ -45,7 +48,8 @@ message.
 ## Rules
 
 Rules 1 to 11 are tested against the real SQL, routes and provider adapters in a test database (PGlite), in
-`server/routes/opt-outs.test.ts`. Rules 12 and 13 are tested in `src/features/contacts/contact-workspace.test.ts`.
+`server/routes/opt-outs.test.ts`, and rules 14 to 18 in `server/routes/unsubscribe.test.ts`. The start-time skip in
+rule 6 is also tested on its own in `server/lib/sending/campaign-send.test.ts`. Rules 12 and 13 are tested in `src/features/contacts/contact-workspace.test.ts`.
 "App" means it was checked in the web app with sample data, in a browser (`ui-proof/opt-outs` in the private project
 notes).
 
@@ -63,7 +67,12 @@ notes).
 | 10 | A person can opt out a contact's main phone or main email, and the activity names that person | `a person can opt a contact out of texts or email...`. App |
 | 11 | A person can undo an opt-out a person made, never a customer's STOP, even one sent after the person's. A contact with no phone or email, or in another location, cannot be changed | `a person can undo an opt-out a person made...`, `a customer's STOP takes over an opt-out a person made...`, `a contact with no phone or email cannot be opted out...`. App |
 | 12 | The activity says it in words: "Opted out of marketing texts", "Texted STOP from (555) 010-0111", "By Riley" | `an opt-out or opt-in shows in the activity in words...`. App |
-| 13 | Contact details say "Can get marketing texts", "Opted out: texted STOP" or "Opted out by the team" | `the contact details say whether each channel can get marketing messages...`. App |
+| 13 | Contact details say "Can get marketing texts", "Opted out: texted STOP", "Opted out: unsubscribe link" or "Opted out by the team" | `the contact details say whether each channel can get marketing messages...`. App |
+| 14 | Every campaign email ends with its own unsubscribe link, naming the business, and carries one-click unsubscribe headers. A text campaign gets no link | `every campaign email ends with its own unsubscribe link...`, `a text campaign gets no email unsubscribe link`. App |
+| 15 | Opening the link only asks. Nothing changes until the button is pressed | `opening the link only asks...`. App |
+| 16 | The button or a mail app's one-click opts that email out, with one activity row by the customer | `pressing the button, or a mail app one-click...`. App |
+| 17 | Using the link twice opts out once, and the next campaign skips that email. A person cannot undo it, even when they had opted the email out first | `using the link twice opts out once...`, `a person cannot undo an unsubscribe the customer made`, `an unsubscribe takes over an opt-out a person made...` |
+| 18 | A made-up link, or a real one with another location in it, shows not found and changes nothing | `a made-up link, or one with another location in it...` |
 
 ## Outputs
 
@@ -94,7 +103,9 @@ notes).
 
 - Replies in a conversation are not blocked. Whether the team and the assistant may still reply to someone who
   texted STOP is not decided yet.
-- Campaign emails have no unsubscribe link yet. Email opt-outs are made by a person.
+- Text campaigns do not add "Reply STOP to opt out" to messages.
+- The unsubscribe page is in English only and has no way to opt back in. A customer who wants emails again asks
+  the business.
 - Automation text and email steps only log, so they do not check opt-outs yet. They must before they really send.
 - Only the main phone and main email can be opted out by a person.
 - The older `unsubscribed` and `dnd` tags still stop campaigns too. They are not turned into opt-outs.

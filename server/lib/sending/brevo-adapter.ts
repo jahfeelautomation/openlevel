@@ -30,6 +30,7 @@ export function createBrevoAdapter(config: BrevoAdapterConfig): EmailSender {
         to: [msg.toName ? { email: msg.to, name: msg.toName } : { email: msg.to }],
         subject: msg.subject,
         textContent: msg.text,
+        ...(msg.headers ? { headers: msg.headers } : {}),
       }
       const res = await fetchImpl(BREVO_SEND_URL, {
         method: 'POST',

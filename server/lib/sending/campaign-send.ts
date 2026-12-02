@@ -22,7 +22,7 @@ export interface CampaignSendDeps {
 
 /** Sends one campaign message to one address or number. */
 export type CampaignSender = (
-  msg: { to: string; toName?: string; subject: string; body: string },
+  msg: { to: string; toName?: string; subject: string; body: string; headers?: Record<string, string> },
   signal: AbortSignal,
 ) => Promise<unknown>
 
@@ -42,7 +42,8 @@ export async function resolveCampaignSender(
     if (!found.ok) return found
     return {
       ok: true,
-      send: ({ to, toName, subject, body }, signal) => found.sender.sendEmail({ to, toName, subject, text: body, signal }),
+      send: ({ to, toName, subject, body, headers }, signal) =>
+        found.sender.sendEmail({ to, toName, subject, text: body, headers, signal }),
     }
   }
   const found = await (deps.resolveSms ?? resolveSmsSender)(deps.db, locationId)
@@ -92,6 +93,8 @@ export async function sendWaitingRecipients(
   send: CampaignSender,
   campaign: Campaign,
   customValues: Record<string, string> = {},
+  /** Where an email's unsubscribe link points, and the business name it names (workflows/opt-outs). */
+  unsubscribe?: { origin: string; business: string },
 ): Promise<void> {
   const throttleMs = deps.throttleMs ?? DEFAULT_THROTTLE_MS
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
@@ -121,6 +124,9 @@ export async function sendWaitingRecipients(
     if (!(await recipients.move(id, 'waiting', 'sending'))) continue
 
     called = true
+    const link =
+      channel === 'email' && unsubscribe ? `${unsubscribe.origin}/api/public/unsubscribe/${campaign.location_id}/${id}` : null
+    const text = renderTemplate(campaign.body, contact, customValues)
     const result = await callProviderOnce(
       (signal) =>
         send(
@@ -128,7 +134,8 @@ export async function sendWaitingRecipients(
             to: address,
             toName: contact.name ?? undefined,
             subject: renderTemplate(campaign.subject ?? campaign.name, contact, customValues),
-            body: renderTemplate(campaign.body, contact, customValues),
+            body: link ? `${text}\n\nTo stop getting these emails from ${unsubscribe!.business}, open this link: ${link}` : text,
+            headers: link ? { 'List-Unsubscribe': `<${link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined,
           },
           signal,
         ),

@@ -80,8 +80,9 @@ export interface Contact {
 export interface OptOut {
   channel: 'sms' | 'email'
   address: string
-  /** 'keyword' = the customer texted STOP; 'person' = someone on the team marked it. */
-  source: 'keyword' | 'person'
+  /** 'keyword' = the customer texted STOP; 'link' = the customer used an email's unsubscribe link;
+   *  'person' = someone on the team marked it. */
+  source: 'keyword' | 'link' | 'person'
   created_at: string
 }
 

@@ -86,7 +86,11 @@ function rowOf(first: string, ev: TimelineEvent): ActivityRow {
     const title = ev.type === 'opted_out' ? `Opted out of ${what}` : `Opted back in to ${what}`
     const where = typeof o.address === 'string' ? (email ? o.address : formatPhone(o.address)) : ''
     const how =
-      o.source === 'keyword' && !email ? `Texted ${ev.type === 'opted_out' ? 'STOP' : 'START'} from ${where}` : `Marked for ${where}`
+      o.source === 'keyword' && !email
+        ? `Texted ${ev.type === 'opted_out' ? 'STOP' : 'START'} from ${where}`
+        : o.source === 'link'
+          ? `Used the unsubscribe link for ${where}`
+          : `Marked for ${where}`
     return { ...base, kind: 'other', title, detail: where ? how : null }
   }
   if (ev.type === 'contact_edited') {
@@ -189,5 +193,6 @@ export function optOutText(
   const o = optOuts.find((x) => x.channel === channel && x.address === address)
   if (!o) return { text: channel === 'sms' ? 'Can get marketing texts' : 'Can get marketing email', optedOut: false, byCustomer: false }
   if (o.source === 'keyword') return { text: 'Opted out: texted STOP', optedOut: true, byCustomer: true }
+  if (o.source === 'link') return { text: 'Opted out: unsubscribe link', optedOut: true, byCustomer: true }
   return { text: 'Opted out by the team', optedOut: true, byCustomer: false }
 }

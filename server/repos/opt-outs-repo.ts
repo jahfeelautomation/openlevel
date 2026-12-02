@@ -7,13 +7,14 @@ export type OptOutChannel = 'sms' | 'email'
 export interface OptOut {
   channel: OptOutChannel
   address: string
-  /** 'keyword' = the customer texted STOP; 'person' = someone on the team marked it. */
-  source: 'keyword' | 'person'
+  /** 'keyword' = the customer texted STOP; 'link' = the customer used an email's unsubscribe link;
+   *  'person' = someone on the team marked it. */
+  source: 'keyword' | 'link' | 'person'
   created_at: string
 }
 
-/** Who changed it: the customer by text, or a person on the team. */
-export type OptOutBy = { type: 'contact' } | { type: 'person'; operatorId: string }
+/** Who changed it: the customer (by a STOP or START text, or an unsubscribe link), or a person on the team. */
+export type OptOutBy = { type: 'contact'; via: 'keyword' | 'link' } | { type: 'person'; operatorId: string }
 
 const actor = (by: OptOutBy): [string, string | null] =>
   by.type === 'person' ? ['person', by.operatorId] : ['contact', null]
@@ -25,11 +26,11 @@ const actor = (by: OptOutBy): [string, string | null] =>
  */
 export class OptOutsRepo extends LocationScopedRepo {
   /**
-   * Opt an address out. A customer's STOP takes over an opt-out a person made, so only the customer can
-   * undo it. Returns true when something changed.
+   * Opt an address out. A customer's STOP or unsubscribe takes over an opt-out a person made, so only the
+   * customer can undo it. Returns true when something changed.
    */
   async optOut(channel: OptOutChannel, address: string, contactId: string | null, by: OptOutBy): Promise<boolean> {
-    const source = by.type === 'contact' ? 'keyword' : 'person'
+    const source = by.type === 'contact' ? by.via : 'person'
     const [actorType, operatorId] = actor(by)
     const rows = await this.scopedWrite<OptOut>(
       `WITH saved AS (
@@ -37,7 +38,7 @@ export class OptOutsRepo extends LocationScopedRepo {
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (location_id, channel, address) DO UPDATE
            SET source = EXCLUDED.source, operator_id = EXCLUDED.operator_id
-           WHERE EXCLUDED.source = 'keyword' AND opt_outs.source <> 'keyword'
+           WHERE EXCLUDED.source <> 'person' AND opt_outs.source = 'person'
          RETURNING *
        ), logged AS (
          INSERT INTO timeline_events (id, location_id, contact_id, type, payload, actor_type, actor_id)
