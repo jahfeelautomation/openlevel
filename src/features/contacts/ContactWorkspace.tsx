@@ -31,6 +31,7 @@ import { ContactCustomFields } from './ContactCustomFields'
 import { ContactOwner } from './ContactOwner'
 import { ContactState } from './ContactState'
 import { ContactTags } from './ContactTags'
+import { EditContactDetails } from './EditContactDetails'
 import { Notes } from './Notes'
 import { Tasks } from './Tasks'
 import {
@@ -95,6 +96,7 @@ export function ContactWorkspace() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [menu, setMenu] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [editing, setEditing] = useState(false)
 
   useEffect(() => {
     if (!loc || !id) return
@@ -140,6 +142,15 @@ export function ContactWorkspace() {
     const el = document.getElementById('contact-tasks')
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     if (add) el?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+  }
+
+  /** After an edit (or finding someone else changed the contact): show it, then fetch the new activity row. */
+  function contactChanged(next: Contact) {
+    setData((d) => (d ? { ...d, contact: next } : d))
+    api
+      .contact(loc!, id!)
+      .then((r) => setData((d) => (d && d.contact.id === r.contact.id ? { ...d, contact: r.contact, timeline: r.timeline } : d)))
+      .catch(() => undefined)
   }
 
   async function archive() {
@@ -217,16 +228,41 @@ export function ContactWorkspace() {
             aria-labelledby="details-heading"
             data-testid="details"
           >
-            <h2 id="details-heading" className="text-xl font-semibold text-slate-900">
-              Contact details
-            </h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="details-heading" className="text-xl font-semibold text-slate-900">
+                Contact details
+              </h2>
+              {editing ? null : (
+                <button
+                  type="button"
+                  onClick={() => setEditing(true)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Edit
+                </button>
+              )}
+            </div>
+            {editing ? (
+              <EditContactDetails
+                key={contact.id}
+                locationId={loc}
+                contact={contact}
+                onChanged={contactChanged}
+                onClose={() => setEditing(false)}
+              />
+            ) : null}
             <dl className="mt-4 space-y-4 text-sm">
-              <Detail label={contact.emails.length > 1 ? 'Emails' : 'Email'}>
-                {contact.emails.length ? contact.emails.map((e) => <div key={e}>{e}</div>) : 'None saved'}
-              </Detail>
-              <Detail label={contact.phones.length > 1 ? 'Phones' : 'Phone'}>
-                {contact.phones.length ? contact.phones.map((p) => <div key={p}>{formatPhone(p)}</div>) : 'None saved'}
-              </Detail>
+              {editing ? null : (
+                <>
+                  <Detail label="Name">{contact.name?.trim() || 'None saved'}</Detail>
+                  <Detail label={contact.emails.length > 1 ? 'Emails' : 'Email'}>
+                    {contact.emails.length ? contact.emails.map((e) => <div key={e}>{e}</div>) : 'None saved'}
+                  </Detail>
+                  <Detail label={contact.phones.length > 1 ? 'Phones' : 'Phone'}>
+                    {contact.phones.length ? contact.phones.map((p) => <div key={p}>{formatPhone(p)}</div>) : 'None saved'}
+                  </Detail>
+                </>
+              )}
               <Detail label="Lead source">{sourceText(contact.source)}</Detail>
               <Detail label="Linked deal">
                 {deal === undefined ? 'Could not load deals' : deal ? `${deal.deal.name} (${deal.pipeline})` : 'No deal'}

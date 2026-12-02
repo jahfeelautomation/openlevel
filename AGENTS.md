@@ -12,6 +12,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change what starts an automation, or how duplicate runs are prevented (no AI) | [workflows/automation-start/CONTEXT.md](workflows/automation-start/CONTEXT.md) |
 | Change what an automation step does, or how a run does each step once (no AI) | [workflows/automation-steps/CONTEXT.md](workflows/automation-steps/CONTEXT.md) |
 | Change who owns a contact, or the team list it picks from (no AI) | [workflows/contact-owner/CONTEXT.md](workflows/contact-owner/CONTEXT.md) |
+| Change how a person edits a contact's name, phone or email (no AI) | [workflows/contact-edit/CONTEXT.md](workflows/contact-edit/CONTEXT.md) |
 | Change the contact page (no AI) | [workflows/contact-page/CONTEXT.md](workflows/contact-page/CONTEXT.md) |
 | Change how a timeline row records and shows who made it | [workflows/who-made-it/CONTEXT.md](workflows/who-made-it/CONTEXT.md) |
 | Change how appointments are booked, moved or change status | [workflows/appointments/CONTEXT.md](workflows/appointments/CONTEXT.md) |

@@ -98,4 +98,5 @@ project notes).
   and automation steps go through the real code and say who made them; its other rows name nobody.
 - The server cannot tell a person from an AI using that person's login, such as the MCP. Those rows say the person.
 - Only the contact page shows it. Conversations, deals and reports do not.
-- Edits are not recorded. A row says who made it, not who changed it afterwards.
+- Edits to a row are not recorded. A row says who made it, not who changed it afterwards. Edits to a contact's name,
+  phone or email add their own row: see [contact-edit](../contact-edit/CONTEXT.md).

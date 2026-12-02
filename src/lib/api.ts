@@ -5,6 +5,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The error response's JSON, for the few callers that show more than the message. */
+    public data?: unknown,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -19,13 +21,15 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     let message = `request failed (${res.status})`
+    let data: unknown
     try {
-      const data = (await res.json()) as { error?: string }
-      if (data.error) message = data.error
+      data = await res.json()
+      const error = (data as { error?: unknown } | null)?.error
+      if (typeof error === 'string' && error) message = error
     } catch {
       /* non-JSON error body — keep the status message */
     }
-    throw new ApiError(res.status, message)
+    throw new ApiError(res.status, message, data)
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
@@ -1931,6 +1935,18 @@ export const api = {
   team: (loc: string) => req<{ team: TeamMember[] }>(`/loc/${loc}/team`),
   // Set the contact owner, or null for no owner. The server refuses anyone not on
   // this location's team with "Pick someone on this team."
+  /** A person's edit of the name, main phone or main email. `was` is what the form loaded.
+   *  Contract: workflows/contact-edit/CONTEXT.md */
+  editContact: (
+    loc: string,
+    id: string,
+    edit: { name?: string | null; phone?: string | null; email?: string | null },
+    was: { name: string | null; phone: string | null; email: string | null },
+  ) =>
+    req<{ ok: true; contact: Contact; changed: boolean }>(`/loc/${loc}/contacts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ ...edit, was }),
+    }),
   setContactOwner: (loc: string, id: string, ownerId: string | null) =>
     req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/owner`, {
       method: 'PUT',

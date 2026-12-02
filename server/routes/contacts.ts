@@ -8,7 +8,8 @@ import { coerceCustomFieldValue } from '../lib/custom-field-key'
 import { eventKey, tagAddedEvent, taskCompletedEvent } from '../lib/event-key'
 import { ContactNotesRepo } from '../repos/contact-notes-repo'
 import { ContactTasksRepo } from '../repos/contact-tasks-repo'
-import { ContactsRepo } from '../repos/contacts-repo'
+import { normalizeEmail, normalizePhone } from '../lib/contact-match'
+import { ContactsRepo, type DetailsEdit } from '../repos/contacts-repo'
 import { CustomFieldsRepo } from '../repos/custom-fields-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
@@ -89,6 +90,20 @@ const contactStateSchema = z.object({ state: z.string().trim().nullable() })
 // The contact owner: one person on this location's team, or null for no owner.
 // The key must be present. Contract: workflows/contact-owner/CONTEXT.md
 const contactOwnerSchema = z.object({ ownerId: z.string().trim().min(1).nullable() })
+
+// A person's edit of the name, main phone or main email. A missing key is left alone; blank or null clears
+// it. `was` is what the form loaded, so a change someone else saved first is never overwritten.
+// Contract: workflows/contact-edit/CONTEXT.md
+const editContactSchema = z
+  .object({
+    name: z.string().max(200).nullish(),
+    phone: z.string().max(40).nullish(),
+    email: z.string().max(320).nullish(),
+    was: z.object({ name: z.string().nullable(), phone: z.string().nullable(), email: z.string().nullable() }),
+  })
+  .refine((v) => v.name !== undefined || v.phone !== undefined || v.email !== undefined, {
+    message: 'change the name, phone or email',
+  })
 
 /**
  * Contacts for the current location. Mounted behind operatorAuth +
@@ -188,6 +203,45 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
     const contact = await new ContactsRepo(deps.db, loc).setState(c.req.param('id'), state)
     if (!contact) return c.json({ error: 'not found' }, 404)
     return c.json({ ok: true, contact })
+  })
+
+  // A person edits the contact's name, main phone or main email. NOT an AI tool.
+  // Contract: workflows/contact-edit/CONTEXT.md
+  app.patch('/:id', zValidator('json', editContactSchema), async (c) => {
+    const loc = c.get('locationId')
+    const body = c.req.valid('json')
+    const edit: DetailsEdit = {}
+    if (body.name !== undefined) edit.name = body.name?.trim() || null
+    if (body.phone !== undefined) {
+      const raw = body.phone?.trim() || null
+      if (raw && !/^\d{10,15}$/.test(raw.replace(/\D/g, ''))) {
+        return c.json({ error: 'Enter the full phone number, with area code.' }, 400)
+      }
+      edit.phone = raw ? normalizePhone(raw) : null
+    }
+    if (body.email !== undefined) {
+      const raw = body.email?.trim() || null
+      if (raw && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) {
+        return c.json({ error: 'Enter an email like name@example.com.' }, 400)
+      }
+      edit.email = raw ? normalizeEmail(raw) : null
+    }
+    const result = await new ContactsRepo(deps.db, loc).editDetails(c.req.param('id'), edit, body.was, c.get('operatorId'))
+    switch (result.kind) {
+      case 'saved':
+        return c.json({ ok: true, contact: result.contact, changed: result.changed })
+      case 'not_found':
+        return c.json({ error: 'not found' }, 404)
+      case 'empty':
+        return c.json({ error: 'Keep a name, phone or email.' }, 400)
+      case 'stale':
+        return c.json({ error: 'Someone else changed this contact. Here is what it says now.', contact: result.contact }, 409)
+      case 'duplicate': {
+        const who = `${result.other.name ?? 'Another contact'}${result.other.archived ? ' (deleted)' : ''}`
+        const what = result.field === 'phone' ? 'phone number' : 'email'
+        return c.json({ error: `${who} already has this ${what}.`, duplicate: result.other }, 409)
+      }
+    }
   })
 
   // Set (or clear) the contact owner. A person picks the owner; this is NOT an AI

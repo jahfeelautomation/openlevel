@@ -1,6 +1,7 @@
 // Pure helpers for the contact page (workflows/contact-page/CONTEXT.md).
 // They only arrange data the app already saved. Nothing here saves, sends or invents anything.
 import type { Contact, ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
+import { formatPhone } from '../../lib/utils'
 
 const time = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : Number.NaN)
 
@@ -78,6 +79,9 @@ function rowOf(first: string, ev: TimelineEvent): ActivityRow {
     return { ...base, kind: 'outbound', title: `${channelWord(p.channel)} to ${first}` }
   }
   if (ev.type === 'payment_received') return { ...base, kind: 'payment', title: 'Payment received' }
+  if (ev.type === 'contact_edited') {
+    return { ...base, kind: 'other', title: 'Contact details changed', detail: editedText(ev.payload.changes) }
+  }
   if (ev.type === 'agent_draft') return { ...base, kind: 'draft', title: 'Old AI draft, never sent' }
   if (ev.type === 'automation_action') {
     // An automation's "send" step only logs the text today. Say so, so it never reads as delivered.
@@ -118,4 +122,48 @@ export function whenText(iso: string, now: Date = new Date()): string {
     ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
   })
   return `${day}, ${time}`
+}
+
+/** The edit form's three boxes, as a person types them. */
+export interface DetailsForm {
+  name: string
+  phone: string
+  email: string
+}
+
+/** The form starts from the saved name, main phone and main email. Other saved numbers are not shown here. */
+export function detailsFormOf(contact: Pick<Contact, 'name' | 'phones' | 'emails'>): DetailsForm {
+  return { name: contact.name ?? '', phone: formatPhone(contact.phones[0]), email: contact.emails[0] ?? '' }
+}
+
+/** Only the boxes the person changed; blank clears. null when nothing changed, so nothing is sent. */
+export function editOf(
+  start: DetailsForm,
+  now: DetailsForm,
+): Partial<Record<keyof DetailsForm, string | null>> | null {
+  const out: Partial<Record<keyof DetailsForm, string | null>> = {}
+  for (const f of ['name', 'phone', 'email'] as const) {
+    const v = now[f].trim()
+    if (v !== start[f].trim()) out[f] = v || null
+  }
+  return Object.keys(out).length ? out : null
+}
+
+const fieldWord = { name: 'Name', phone: 'Phone', email: 'Email' } as const
+
+/** "Name: Mia to Maria. Email added: x." from the changes saved with an edit row. */
+function editedText(changes: unknown): string | null {
+  if (!Array.isArray(changes)) return null
+  const parts = changes.flatMap((c: { field?: unknown; from?: unknown; to?: unknown }) => {
+    if (c.field !== 'name' && c.field !== 'phone' && c.field !== 'email') return []
+    const show = (v: unknown) => (typeof v !== 'string' || !v ? null : c.field === 'phone' ? formatPhone(v) : v)
+    const from = show(c.from)
+    const to = show(c.to)
+    const word = fieldWord[c.field]
+    if (from && to) return [`${word}: ${from} to ${to}.`]
+    if (to) return [`${word} added: ${to}.`]
+    if (from) return [`${word} removed: ${from}.`]
+    return []
+  })
+  return parts.length ? parts.join(' ') : null
 }

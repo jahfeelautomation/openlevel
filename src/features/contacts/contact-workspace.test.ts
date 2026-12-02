@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
-import { activityOf, firstNameOf, linkedDealOf, nextActionOf, whenText } from './contact-workspace'
+import { activityOf, detailsFormOf, editOf, firstNameOf, linkedDealOf, nextActionOf, whenText } from './contact-workspace'
 
 const task = (id: string, over: Partial<ContactTask> = {}): ContactTask => ({
   id,
@@ -258,5 +258,43 @@ describe('when text', () => {
   })
   test('adds the year when it is not this year', () => {
     expect(whenText(new Date(2025, 11, 30, 9, 5).toISOString(), now)).toBe('Dec 30, 2025, 9:05 AM')
+  })
+})
+
+describe('editing the details', () => {
+  const contact = { name: 'Mia Sample', phones: ['+15550100111', '+15550100222'], emails: [] as string[] }
+
+  test('the form starts from the saved name, main phone and main email', () => {
+    expect(detailsFormOf(contact)).toEqual({ name: 'Mia Sample', phone: '(555) 010-0111', email: '' })
+    expect(detailsFormOf({ name: null, phones: [], emails: ['a@example.test'] })).toEqual({ name: '', phone: '', email: 'a@example.test' })
+  })
+
+  test('sends only what the person changed, and nothing when they changed nothing', () => {
+    const start = detailsFormOf(contact)
+    expect(editOf(start, start)).toBeNull()
+    expect(editOf(start, { ...start, name: '  Mia Sample ' })).toBeNull()
+    expect(editOf(start, { ...start, phone: '555 010 0456' })).toEqual({ phone: '555 010 0456' })
+    expect(editOf(start, { ...start, name: 'Maria Lopez', email: 'maria@example.test' })).toEqual({
+      name: 'Maria Lopez',
+      email: 'maria@example.test',
+    })
+    expect(editOf(start, { ...start, phone: '  ' })).toEqual({ phone: null })
+  })
+
+  test('an edit shows in the activity as what changed, from what to what, and who changed it', () => {
+    const changes = [
+      { field: 'name', from: 'Mia Sample', to: 'Maria Lopez' },
+      { field: 'phone', from: '+15550100111', to: '+15550100456' },
+      { field: 'email', from: null, to: 'maria@example.test' },
+      { field: 'phone', from: '+15550100456', to: null },
+    ]
+    const [row] = activityOf('Maria', [ev('e1', 'contact_edited', { changes }, '2026-12-02T10:00:00Z', { actor_type: 'person', actor_name: 'Zoe Park' })], [])
+    expect(row).toMatchObject({
+      kind: 'other',
+      title: 'Contact details changed',
+      detail:
+        'Name: Mia Sample to Maria Lopez. Phone: (555) 010-0111 to (555) 010-0456. Email added: maria@example.test. Phone removed: (555) 010-0456.',
+      by: 'By Zoe Park',
+    })
   })
 })
