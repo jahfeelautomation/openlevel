@@ -3,10 +3,13 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { isUniqueViolation } from '../lib/db-errors'
+import { eventKey } from '../lib/event-key'
 import { AppointmentsRepo } from '../repos/appointments-repo'
 import type { Appointment } from '../repos/appointments-repo'
 import { CalendarsRepo } from '../repos/calendars-repo'
+import { ContactsRepo } from '../repos/contacts-repo'
 import type { Database } from '../db/database'
 
 const APPOINTMENT_STATUS = ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'] as const
@@ -125,7 +128,7 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
  * GET /appointments?from&to (defaults: now .. +30d); POST /appointments books;
  * PATCH /appointments/:id reschedules ({startsAt,endsAt}) or sets {status}.
  */
-export function calendarsRoute(deps: { db: Database }): Hono<AppEnv> {
+export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   app.get('/', async (c) => {
@@ -180,6 +183,11 @@ export function calendarsRoute(deps: { db: Database }): Hono<AppEnv> {
       // an appointment attached to another tenant's calendar.
       const calendar = await new CalendarsRepo(deps.db, loc).get(input.calendarId)
       if (!calendar) return c.json({ error: 'That calendar was not found. Nothing was booked.' }, 400)
+      // The contact must be this location's too, or the booking (and the booking
+      // automations it starts) would point at another location's customer.
+      if (input.contactId && !(await new ContactsRepo(deps.db, loc).get(input.contactId))) {
+        return c.json({ error: "That contact isn't in this location. Nothing was booked." }, 400)
+      }
       const repo = new AppointmentsRepo(deps.db, loc)
       let appointment: Appointment | undefined
       try {
@@ -189,6 +197,13 @@ export function calendarsRoute(deps: { db: Database }): Hono<AppEnv> {
         if (!isUniqueViolation(err)) throw err
       }
       if (!appointment) return overlapRefusal(c, await repo.findOverlap(input.calendarId, input.startsAt, input.endsAt))
+      // Booked, so the live booking automations start, once for this appointment.
+      await deps.dispatch?.({
+        locationId: loc,
+        triggerType: 'appointment_booked',
+        contactId: appointment.contact_id ?? null,
+        eventKey: eventKey('appointment_booked', 'appointment', appointment.id),
+      })
       return c.json({ ok: true, appointment }, 201)
     },
   )

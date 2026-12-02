@@ -21,13 +21,16 @@ To change this workflow, start with these files:
 - Queue and worker: [boss.ts](../../server/jobs/boss.ts)
 - Saving a run once: [workflow-runs-repo.ts](../../server/repos/workflow-runs-repo.ts) and the `runs_by_event` index
   in [schema.sql](../../db/schema.sql)
+- Staff actions that start automations, for rules 9 to 12: [contacts.ts](../../server/routes/contacts.ts),
+  [calendars.ts](../../server/routes/calendars.ts) and `perform` in
+  [operator-tools.ts](../../server/lib/operator-tools.ts)
 
 ## Steps
 
 | Step | Code | AI | Person |
 |---|---|---|---|
 | 1. Set up | Saves the automation, its trigger and its steps | None | Builds it and turns it on or off |
-| 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking | None. A visitor, customer or team member may have done it |
+| 2. Something happens | Saves the record, then builds the event and its key from it | None. If the AI agent books an appointment, code saves the booking and builds the event the same way as a public booking. The staff assistant only proposes a booking: nothing is saved and no event is sent until a person confirms it | A visitor, customer or team member may have done it. Staff add contacts, book appointments, and confirm or skip what the assistant proposes |
 | 3. Queue | Puts the event and its key in one job. In the local demo, handles it right away | None | None |
 | 4. Start runs | Finds the live automations for the trigger and saves at most one run of each for this key. If one can't start, tries the others and then retries | None | None |
 | 5. Review | Shows each automation's saved runs | None | Checks the runs |
@@ -39,6 +42,9 @@ A key is `<trigger>:<record>:<record ID>`. The record is saved before the event 
 | What happened | Trigger | Record |
 |---|---|---|
 | Public booking, or a booking by the AI agent | `appointment_booked` | `appointment` |
+| Booking made by staff on the calendar | `appointment_booked` | `appointment` |
+| Booking the staff assistant proposed, once a person confirms it in the web app or through the hub | `appointment_booked` | `appointment` |
+| Contact added by hand, when no contact here has that phone or email | `contact_created` | `contact` |
 | Form sent | `contact_created` | `form_submission` |
 | Funnel page sent | `contact_created` | `funnel_submission`, using the ID of its timeline entry because no other record is saved |
 | Survey sent | `survey_submitted`, then `contact_created` | `survey_submission` |
@@ -49,8 +55,10 @@ A key is `<trigger>:<record>:<record ID>`. The record is saved before the event 
 
 ## Rules
 
-Code enforces these. Each proof names a test or a check. Rule 1 has one test for each source. None of
-these rules has been tested in the app or live.
+Code enforces these. Each proof names a test or a check. Rule 1 has one test for each source. Rules 1 to 8
+have not been tested in the app. Rules 9 to 11 were also checked in the web app with sample data ("App"). The
+screen's run list does not show event keys, so the keys are proven by the tests only. A test that builds the whole
+app checks that each of these routes is given the automation starter. None has been tested live.
 
 | # | Rule | Proof |
 |---|---|---|
@@ -62,6 +70,13 @@ these rules has been tested in the app or live.
 | 6 | A job queued before events had keys uses its job ID | `the queue worker runs a redelivered job once, and a new job again` |
 | 7 | A new record is a new event, even for the same contact | `each form submission is its own event, even from the same contact`, `each funnel submission is keyed by its own timeline entry`, `each click by a known contact is its own event` and `the same event queued twice starts the automation once` |
 | 8 | If one automation can't start, the others still do. The retry starts only the ones with no run | `a redelivered event starts only the automations that never got a run` |
+| 9 | A contact added by hand starts the new-contact automations once, keyed by the contact. If the phone or email matches a contact already here, nothing starts | `trigger-gaps.test.ts`, "rule 9". App |
+| 10 | A booking made by staff on the calendar starts the booking automations once, keyed by the appointment. A refused booking starts nothing, and moving, cancelling or changing a booking's status starts nothing new | `trigger-gaps.test.ts`, "rule 10". App |
+| 11 | A booking the staff assistant proposed starts the booking automations only once a person confirms it, once, keyed by the appointment. Confirming it again is refused and starts nothing. Other confirmed changes start no booking automation | `trigger-gaps.test.ts`, "rule 11". App, with a stand-in proposal because the local demo's assistant does not propose |
+| 12 | A staff booking for a contact in another location is refused with "That contact isn't in this location. Nothing was booked." It saves no appointment and starts nothing | `trigger-gaps.test.ts`, "rule 10", `a booking for another location's contact is refused and starts nothing`. Tests only: the calendar screen lists only this location's contacts |
+
+Broken on purpose, one change at a time, for rules 9 to 12: the route tests caught 13 of 13 breaks, and the app
+proof caught 4 of 4 (each route left without the automation starter, and all three at once).
 
 ## Outputs
 
@@ -78,7 +93,9 @@ these rules has been tested in the app or live.
 ## Check
 
 - Automated: `npm run typecheck`, `npm test` and `npm run build`
-- In the app: no screen changes. Send a sample form to a live automation, and its run list should show one new run
+- In the app: no screen changes. Send a sample form to a live automation, and its run list should show one new run.
+  Then add a contact by hand, book an appointment on the calendar and confirm a booking in the assistant: each live
+  automation for that trigger should show one new run, and adding the same contact again should show none
 - A person checks: whether the automation should start for that event at all
 
 ## Known limits
@@ -88,7 +105,14 @@ these rules has been tested in the app or live.
 - Sending a form, funnel page or survey again saves a new record, so it is a new event. Sending a trigger link again
   does too, and email scanners that open links can count as clicks.
 - New-contact automations also start when an existing contact sends a form, funnel page or survey.
-- Contacts added by hand, staff bookings, and AI agent bookings that staff confirm do not send an event yet.
+- A contact added by hand whose phone or email matches an archived contact gets the archived contact back, and starts
+  nothing.
+- A contact created by a customer's first message sends no new-contact event. The message sends `inbound_message`.
+- A booking made by staff with no contact still starts the booking automations. Their steps have no one to send to or
+  tag, so each one is skipped.
+- If a staff booking or a contact added by hand is saved but its event can't be queued, the screen reports a failure
+  even though the record is saved. Adding the same contact again matches it and starts nothing. Booking the same time again
+  is refused as taken.
 - A proposal starts each automation at most once. The app shows Send only for drafts, but the API can send a signed
   proposal again. Signing it again does not start an automation that already has a run for it.
 - If an event is handled again later, an automation that has since been turned on can start from it. Automations that

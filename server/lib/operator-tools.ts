@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 import type { Database } from '../db/database'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { AppointmentsRepo } from '../repos/appointments-repo'
 import { CalendarsRepo } from '../repos/calendars-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -9,6 +10,7 @@ import { PipelinesRepo } from '../repos/pipelines-repo'
 import type { AnthropicTool } from './anthropic'
 import type { ToolCall, ToolResult } from './agent-runner'
 import { isUniqueViolation } from './db-errors'
+import { eventKey } from './event-key'
 import { normalizePhone } from './contact-match'
 
 /**
@@ -328,6 +330,8 @@ interface WriteOpsDeps {
   locationId: string
   now: () => Date
   sendText?: SendTextFn
+  /** Starts the live automations for a confirmed booking. Absent = none start. */
+  workflowDispatch?: WorkflowDispatch
 }
 
 /**
@@ -339,7 +343,7 @@ interface WriteOpsDeps {
  * what the proposal claimed, so a target deleted between propose and confirm is
  * caught rather than blindly written.
  */
-function makeWriteOps({ db, locationId, sendText }: WriteOpsDeps) {
+function makeWriteOps({ db, locationId, sendText, workflowDispatch }: WriteOpsDeps) {
   const contacts = new ContactsRepo(db, locationId)
   const tasks = new ContactTasksRepo(db, locationId)
   const opps = new OpportunitiesRepo(db, locationId)
@@ -544,6 +548,12 @@ function makeWriteOps({ db, locationId, sendText }: WriteOpsDeps) {
             notes: notes || null,
           })
           if (!appt) return taken
+          await workflowDispatch?.({
+            locationId,
+            triggerType: 'appointment_booked',
+            contactId: prep.contactId,
+            eventKey: eventKey('appointment_booked', 'appointment', appt.id),
+          })
           return `Booked "${appt.title}" for ${prep.when}.`
         } catch (err) {
           // A double-book is a benign conflict, not a fault: report it plainly and
@@ -797,6 +807,8 @@ export interface ConfirmDeps {
   locationId: string
   now?: () => Date
   sendText?: SendTextFn
+  /** Starts the live automations for a confirmed booking. Absent = none start. */
+  workflowDispatch?: WorkflowDispatch
 }
 
 /** The action to perform, exactly as the proposal recorded it. The proposal's id
@@ -826,7 +838,13 @@ export async function confirmOperatorWrite(deps: ConfirmDeps, action: ConfirmInp
   if (!(WRITE_TOOLS as readonly string[]).includes(action.verb)) {
     return { ok: false, status: 400, message: `Unknown action "${action.verb}". Nothing was changed.` }
   }
-  const ops = makeWriteOps({ db: deps.db, locationId: deps.locationId, now, sendText: deps.sendText })
+  const ops = makeWriteOps({
+    db: deps.db,
+    locationId: deps.locationId,
+    now,
+    sendText: deps.sendText,
+    workflowDispatch: deps.workflowDispatch,
+  })
   const r = await ops.resolve(action.verb, action.params ?? {}, 'confirm')
   if (!r.ok) return { ok: false, status: 400, message: r.error }
   return { ok: true, status: 200, message: await ops.perform(action.verb, r.params) }
