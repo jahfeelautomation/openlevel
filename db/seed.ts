@@ -332,6 +332,7 @@ export async function seedDatabase(db: Database): Promise<void> {
       valueCents: o.valueCents,
       source: 'seed',
     })
+    if (!opp) throw new Error(`Seed deal "${o.name}" points at a contact that is not in this location`)
     if (o.status !== 'open') await opportunities.setStatus(opp.id, o.status)
   }
 

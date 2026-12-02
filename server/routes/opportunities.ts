@@ -7,6 +7,9 @@ import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { OpportunitiesRepo } from '../repos/opportunities-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
 
+/** A deal may only point at a contact in its own location. */
+const CONTACT_NOT_HERE = "That contact isn't in this location. Nothing was changed."
+
 const createSchema = z.object({
   pipelineId: z.string().min(1),
   stageId: z.string().min(1),
@@ -68,6 +71,7 @@ export function opportunitiesRoute(deps: {
       return c.json({ error: 'unknown pipeline or stage' }, 400)
     }
     const opportunity = await new OpportunitiesRepo(deps.db, loc).create(input)
+    if (!opportunity) return c.json({ error: CONTACT_NOT_HERE }, 400)
     await deps.dispatch?.({
       locationId: loc,
       triggerType: 'opportunity_created',
@@ -90,6 +94,7 @@ export function opportunitiesRoute(deps: {
       status !== undefined,
       Object.values(details).some((value) => value !== undefined),
     ].filter(Boolean).length
+    if (kinds === 0) return c.json({ error: 'There was nothing to change.' }, 400)
     if (kinds > 1) {
       return c.json(
         {
@@ -123,6 +128,10 @@ export function opportunitiesRoute(deps: {
         source: body.source,
         assignee: body.assignee,
       })
+      // Nothing saved: either the deal isn't here, or the new contact isn't.
+      if (!opportunity && typeof body.contactId === 'string' && (await repo.get(id))) {
+        return c.json({ error: CONTACT_NOT_HERE }, 400)
+      }
     }
     if (!opportunity) return c.json({ error: 'not found' }, 404)
     return c.json({ ok: true, opportunity })

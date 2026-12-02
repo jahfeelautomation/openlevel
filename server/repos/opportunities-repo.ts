@@ -48,12 +48,18 @@ export class OpportunitiesRepo extends LocationScopedRepo {
     return rows[0]
   }
 
-  async create(input: OpportunityInput): Promise<Opportunity> {
+  /**
+   * Undefined when the contact isn't in this location. The contact check and
+   * the insert are one statement, so a contact removed in between still counts.
+   */
+  async create(input: OpportunityInput): Promise<Opportunity | undefined> {
     const id = nanoid()
     const rows = await this.scopedWrite<Opportunity>(
       `INSERT INTO opportunities
         (id, location_id, pipeline_id, stage_id, contact_id, name, value_cents, source, assignee)
-       VALUES ($2,$1,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+       SELECT $2,$1,$3,$4,$5::text,$6,$7::bigint,$8,$9
+       WHERE $5::text IS NULL OR EXISTS (SELECT 1 FROM contacts WHERE location_id=$1 AND id=$5::text)
+       RETURNING *`,
       [
         id,
         input.pipelineId,
@@ -65,7 +71,7 @@ export class OpportunitiesRepo extends LocationScopedRepo {
         input.assignee ?? null,
       ],
     )
-    return rows[0]!
+    return rows[0]
   }
 
   /** Move a card to another stage (the kanban drag-drop). */
@@ -92,10 +98,11 @@ export class OpportunitiesRepo extends LocationScopedRepo {
    * contactId / source / assignee = null genuinely CLEARS them (detach the
    * contact, drop the source, unassign). The old COALESCE form could never clear
    * a column — null meant "keep the current value" — so a deliberate detach was
-   * silently ignored. An absent key (undefined) is left untouched. updated_at
-   * always bumps, so an empty patch is a no-op touch that still returns the row
-   * (or undefined when the id is not in this location). Columns are numbered from
-   * $2 because $1 is the location; id is pinned last.
+   * silently ignored. An absent key (undefined) is left untouched. An empty patch
+   * writes nothing and returns the row as it is. A new contact must be in this
+   * location, checked in the same statement; otherwise nothing is saved and the
+   * result is undefined, as it is when the id is not in this location. Columns
+   * are numbered from $2 because $1 is the location; id is pinned last.
    */
   async update(id: string, patch: OpportunityPatch): Promise<Opportunity | undefined> {
     const sets: string[] = []
@@ -109,12 +116,18 @@ export class OpportunitiesRepo extends LocationScopedRepo {
     if (patch.contactId !== undefined) push('contact_id', patch.contactId)
     if (patch.source !== undefined) push('source', patch.source)
     if (patch.assignee !== undefined) push('assignee', patch.assignee)
+    if (sets.length === 0) return this.get(id)
+    // The contact's parameter number, when a new contact is being set.
+    const contactParam = typeof patch.contactId === 'string' ? sets.findIndex((s) => s.startsWith('contact_id=')) : -1
     sets.push('updated_at=now()')
 
     extra.push(id)
     const idParam = extra.length + 1
+    const contactHere = contactParam >= 0
+      ? ` AND EXISTS (SELECT 1 FROM contacts WHERE location_id=$1 AND id=$${contactParam + 2})`
+      : ''
     const rows = await this.scopedWrite<Opportunity>(
-      `UPDATE opportunities SET ${sets.join(', ')} WHERE location_id=$1 AND id=$${idParam} RETURNING *`,
+      `UPDATE opportunities SET ${sets.join(', ')} WHERE location_id=$1 AND id=$${idParam}${contactHere} RETURNING *`,
       extra,
     )
     return rows[0]

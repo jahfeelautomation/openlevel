@@ -11,8 +11,10 @@ Do not load: another location's deals or stages, contacts, conversations or auto
 
 To change this workflow, start with these files:
 
-- [server/routes/opportunities.ts](../../server/routes/opportunities.ts): only `patchSchema` and the `PATCH /:id` route
-- [server/repos/opportunities-repo.ts](../../server/repos/opportunities-repo.ts): only `move`, `setStatus` and `update`
+- [server/routes/opportunities.ts](../../server/routes/opportunities.ts): only `patchSchema`, the `PATCH /:id` route,
+  and the contact refusal in `POST /`
+- [server/repos/opportunities-repo.ts](../../server/repos/opportunities-repo.ts): only `move`, `setStatus` and `update`,
+  and the contact check in `create`
 - [server/lib/operator-tools.ts](../../server/lib/operator-tools.ts): only the `move_opportunity` and
   `set_opportunity_status` cases, and `confirmOperatorWrite`
 - [mcp/server.mjs](../../mcp/server.mjs): only `update_opportunity`
@@ -36,13 +38,15 @@ There are three ways to ask for a change. Only the in-app assistant needs a seco
 | 1a. Ask in the web app | Sends only the stage or only the status | None | Drags the deal or sets its status |
 | 1b. Ask the in-app assistant | Checks the suggested change. Saves nothing yet. It can suggest a stage or status change, not a details change | Suggests one change | Reads the suggestion and confirms it, or leaves it |
 | 1c. Use the MCP | Refuses a mixed change before calling the API. **Has no confirmation step of its own** | An AI connected to the MCP can make the change | Chooses which AI can use the MCP, and its operator login |
-| 2. Check the change | The API refuses mixed changes. For a move, it checks that the stage is in the deal's pipeline and location. The assistant makes one kind of change and repeats its checks after the person confirms | None | None |
-| 3. Save it | Saves the change with one database update, limited to this location | None | None |
+| 2. Check the change | The API refuses mixed changes and empty ones. For a move, it checks that the stage is in the deal's pipeline and location. The assistant makes one kind of change and repeats its checks after the person confirms | None | None |
+| 3. Save it | Saves the change with one database update, limited to this location. A new contact is checked in that same update | None | None |
 
 ## Rules
 
-Code enforces these. The API and assistant tests use a stand-in database, and the MCP test uses a stand-in API.
-Nothing here was checked in the app, because the web app never sends a mixed change.
+Code enforces these. Rules 1 to 7 are tested with a stand-in database, and the MCP test uses a stand-in API. Rules 8
+and 9 are tested against the real routes and SQL in a test database (PGlite). Nothing here was checked in the app,
+because the web app never sends a mixed change, an empty change or a contact from elsewhere. Each part of rules 8 and 9
+was also broken on purpose in the code, one at a time, and every break was caught (10 of 10).
 
 | # | Rule | Proof |
 |---|---|---|
@@ -53,6 +57,8 @@ Nothing here was checked in the app, because the web app never sends a mixed cha
 | 5 | The API refuses to move a deal to a stage in another pipeline | `PATCH /:id rejects moving a card into another pipeline stage (400)`. It checks the answer, not that nothing was saved |
 | 6 | The MCP refuses a mixed change before it calls the API | `a mixed deal update is refused before any call, so no half-change is reported as done` |
 | 7 | The assistant refuses to suggest moving a deal to another pipeline's stage | `move_opportunity rejects a stage from a different pipeline before proposing`. No test covers the same check when a person confirms |
+| 8 | A deal only ever points at a contact in its own location. Creating or changing a deal with a contact from another location, or one that does not exist, is refused and nothing is saved. The check is part of the save, so a contact removed in between still counts | `deal-contact.test.ts`, "rule 8": both refusals for create and change, the saves that should work, the contact removed between check and save, another location's deal still not found, and the data layer refusing without the route |
+| 9 | An empty change is refused and the deal is not touched, not even `updated_at`. Fields the API does not know count as empty | `deal-contact.test.ts`, "rule 9", and `update with an empty patch writes nothing and returns the row as it is` |
 
 ## Outputs
 
@@ -63,14 +69,16 @@ Nothing here was checked in the app, because the web app never sends a mixed cha
 | What happened | What is saved | What a person does |
 |---|---|---|
 | A request mixes kinds of change | Nothing | Sends each kind of change separately |
+| The request has nothing to change | Nothing | Sends the change that was meant |
+| The contact is in another location, or was removed | Nothing | Picks a contact in this location, or clears it |
 | The stage is unknown or in another pipeline | Nothing | Picks a stage in the deal's own pipeline |
 | The deal is missing, or in another location | Nothing | Refreshes the board |
 | A separate request fails after an earlier one worked | Only the earlier change | Checks the deal, then sends only the missing change |
 
 ## Check
 
-- Automated: `npx vitest run server/routes/opportunities.test.ts server/repos/opportunities-repo.test.ts
-  server/lib/operator-tools.test.ts`
+- Automated: `npx vitest run server/routes/opportunities.test.ts server/routes/deal-contact.test.ts
+  server/repos/opportunities-repo.test.ts server/lib/operator-tools.test.ts`
 - MCP: run `npm test` in `mcp/`, after installing that folder's packages
 - In the app: move a deal, then mark it won. Refresh. Both changes should still be there
 - A person checks: whether the stage, status and details are right for the customer
@@ -78,11 +86,11 @@ Nothing here was checked in the app, because the web app never sends a mixed cha
 ## Known limits
 
 - Separate requests are separate saves. To save a stage and status together, the API would need a new design.
-- An empty request changes nothing but `updated_at`, and the API still answers ok.
-- The API does not check that `contactId` is a contact in this location when a deal is created or changed.
 - If two people change the same thing, the later save wins. There is no warning.
 - The stage is checked just before the move is saved, not in the same database update.
 - The server cannot tell an AI using an operator login from a person. Connecting an AI to the MCP lets it change deals
   without a confirmation step in Open Level.
 - The mobile app only shows deals.
-- This contract does not cover creating deals or changing pipelines.
+- The test database runs one query at a time, so rule 8's "removed in between" test proves the condition in the SQL,
+  not how two real Postgres connections behave at the same moment.
+- This contract does not cover creating deals or changing pipelines, except the contact check in rule 8.
