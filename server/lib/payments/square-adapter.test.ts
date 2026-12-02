@@ -101,7 +101,14 @@ describe('square adapter: parseEvent', () => {
         type: 'payment.updated',
         data: {
           object: {
-            payment: { id: 'pay_1', status: 'COMPLETED', order_id: 'order_xyz', amount_money: { amount: 1250 } },
+            payment: {
+              id: 'pay_1',
+              status: 'COMPLETED',
+              order_id: 'order_xyz',
+              amount_money: { amount: 1250, currency: 'USD' },
+              tip_money: { amount: 300, currency: 'USD' },
+              total_money: { amount: 1550, currency: 'USD' },
+            },
           },
         },
       }),
@@ -109,7 +116,9 @@ describe('square adapter: parseEvent', () => {
     expect(event).toEqual({
       type: 'payment_completed',
       externalId: 'order_xyz',
+      paymentId: 'pay_1',
       amountCents: 1250,
+      currency: 'USD',
       method: 'square',
     })
   })
@@ -118,7 +127,12 @@ describe('square adapter: parseEvent', () => {
     const a = adapter()
     expect(
       a.parseEvent(
-        JSON.stringify({ type: 'payment.updated', data: { object: { payment: { status: 'PENDING', order_id: 'o' } } } }),
+        JSON.stringify({ type: 'payment.updated', data: { object: { payment: { id: 'p1', status: 'PENDING', order_id: 'o' } } } }),
+      ),
+    ).toEqual({ type: 'ignored' })
+    expect(
+      a.parseEvent(
+        JSON.stringify({ type: 'payment.updated', data: { object: { payment: { status: 'COMPLETED', order_id: 'o' } } } }),
       ),
     ).toEqual({ type: 'ignored' })
     expect(a.parseEvent(JSON.stringify({ type: 'order.created' }))).toEqual({ type: 'ignored' })
