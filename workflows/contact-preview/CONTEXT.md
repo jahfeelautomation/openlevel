@@ -45,7 +45,7 @@ with sample data, in a browser (`ui-proof/contact-preview` in the private projec
 |---|---|---|
 | 1 | The next action is the open task due soonest. Open tasks with no due date come after, oldest first. A finished task never is. With none, the card says "No next action yet" | The four `next action` tests. App |
 | 2 | The linked deal is the contact's most recently updated open deal, or with none open, its most recently updated closed one, with that status in words. Another contact's deal never shows | The four `linked deal` tests. App |
-| 3 | Activity merges the timeline and the notes, newest first. Every row has a label in words ("Text from Riley", "Note", "Payment received"), never only a colour or an icon | The `activity` tests. App, including a greyscale capture |
+| 3 | Activity merges the timeline and the notes, newest first. Every row has a label in words ("Text from Riley", "Note", "Payment received"), never only a colour or an icon. An automation's send step only logs its text, so it reads "Automation text, logged only, not sent", never as a delivered message | The `activity` tests. App, including a greyscale capture |
 | 4 | Nobody is named as having made a change unless that was saved with it: a note shows its saved author, a timeline row names nobody | `names who wrote a note only from the author saved with it...`. App |
 | 5 | The example card says it is an example, proposed and not saved. Its buttons make no request and say nothing was saved | App: no request leaves the page when each is pressed |
 | 6 | Opening the preview only reads | App: every request the page makes on load is a read |

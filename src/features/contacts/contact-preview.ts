@@ -59,6 +59,11 @@ function rowOf(first: string, ev: TimelineEvent): ActivityRow {
   }
   if (ev.type === 'payment_received') return { ...base, kind: 'payment', title: 'Payment received' }
   if (ev.type === 'agent_draft') return { ...base, kind: 'draft', title: 'Old AI draft, never sent' }
+  if (ev.type === 'automation_action') {
+    // An automation's "send" step only logs the text today. Say so, so it never reads as delivered.
+    const what = p.channel === 'sms' ? 'text' : p.channel === 'email' ? 'email' : null
+    return { ...base, kind: 'other', title: what ? `Automation ${what}, logged only, not sent` : 'Automation step' }
+  }
   return { ...base, kind: 'other', title: humanize(ev.type) }
 }
 

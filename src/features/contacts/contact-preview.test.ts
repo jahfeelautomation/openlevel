@@ -173,6 +173,24 @@ describe('activity', () => {
     expect(rows.find((r) => r.id === 'e1')?.by).toBeNull()
   })
 
+  test('says an automation text or email was only logged, never sent', () => {
+    const rows = activityOf(
+      'Riley',
+      [
+        ev('a', 'automation_action', { action: 'send_sms', channel: 'sms', body: 'Hi', status: 'logged' }, '2026-12-02T10:00:02Z'),
+        ev('b', 'automation_action', { action: 'send_email', channel: 'email', body: 'Hi', status: 'logged' }, '2026-12-02T10:00:01Z'),
+        ev('c', 'automation_action', { action: 'something_else' }, '2026-12-02T10:00:00Z'),
+      ],
+      [],
+    )
+    expect(rows.map((r) => r.title)).toEqual([
+      'Automation text, logged only, not sent',
+      'Automation email, logged only, not sent',
+      'Automation step',
+    ])
+    expect(rows.map((r) => r.kind)).toEqual(['other', 'other', 'other'])
+  })
+
   test('shows the message or note text as the detail', () => {
     const rows = activityOf(
       'Riley',
