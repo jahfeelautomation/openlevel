@@ -25,6 +25,30 @@ export interface ConversationInput {
 
 export class ConversationsRepo extends LocationScopedRepo {
   /**
+   * Open conversations where the customer wrote last: no reply has been sent
+   * since their newest message. A reply that failed, was not sent or is not
+   * confirmed yet does not count. Longest waiting first. workflows/design/CONTEXT.md
+   */
+  listUnanswered(): Promise<
+    { id: string; contact_id: string | null; contact_name: string | null; last_message: string | null; last_message_at: string }[]
+  > {
+    return this.db.query(
+      `SELECT c.id, c.contact_id, ct.name AS contact_name, m.body AS last_message, m.created_at AS last_message_at
+         FROM conversations c
+         JOIN messages m ON m.location_id = c.location_id AND m.id = c.latest_inbound_id
+         LEFT JOIN contacts ct ON ct.location_id = c.location_id AND ct.id = c.contact_id
+        WHERE c.location_id = $1 AND c.status = 'open'
+          AND NOT EXISTS (
+            SELECT 1 FROM messages o
+             WHERE o.location_id = c.location_id AND o.conversation_id = c.id
+               AND o.direction = 'outbound' AND o.status = 'sent' AND o.created_at >= m.created_at)
+        ORDER BY m.created_at ASC, c.id ASC
+        LIMIT 50`,
+      [this.locationId],
+    )
+  }
+
+  /**
    * Find a conversation by (location, provider, external_id) or create it, in one
    * atomic statement. A plain SELECT-then-INSERT races: two webhook deliveries for
    * the same Chatwoot conversation both miss the SELECT and both INSERT. The

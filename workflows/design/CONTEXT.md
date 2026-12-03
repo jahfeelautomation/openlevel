@@ -51,7 +51,7 @@ Set once in `src/index.css` under `@theme`. Screens use the token names, never r
 | Step | Code | AI | Person |
 |---|---|---|---|
 | 1. Side menu | Shows the six main jobs first: Today, Contacts, Deals, Conversations, Calendar, Needs review. Every other screen is under More, which opens by itself on those screens. Settings sits at the bottom | None | Picks a screen |
-| 2. Today (the home screen) | Picks the next step: open tasks the person owns or nobody owns, late first, then due today, then upcoming, then undated. Lists what is late or due today, and links to Needs review when AI replies wait | None | Opens the contact and does the task |
+| 2. Today (the home screen) | Picks the next step: open tasks the person owns or nobody owns, late first, then due today, then upcoming, then undated. Lists conversations where the customer wrote last and no reply was sent (longest waiting first), bookings in the next 7 days, and what is late or due today, and links to Needs review when AI replies wait. Each item says why it is there and links to its conversation or contact | None | Opens it and replies, or does the task |
 | 3. Needs review | Lists every AI reply still waiting, newest first, with who it is for and what they wrote. Replies a newer customer message made out of date are left off here; they show in their conversation | Wrote the reply earlier (reply-approval) | Approves, edits or rejects each one, with the same rules as in the conversation |
 
 ## Rules
@@ -62,12 +62,14 @@ Set once in `src/index.css` under `@theme`. Screens use the token names, never r
 | 2 | Needs review shows waiting replies only, newest first, with the contact and their message; approved, rejected and out-of-date replies never show | `server/routes/needs-review.test.ts`. App |
 | 3 | Needs review never shows another location's replies | `server/routes/needs-review.test.ts` |
 | 4 | Approving from Needs review follows reply-approval: one send, nothing sent without a click | The same `ReviewPanel` and server route; app |
+| 5 | Waiting for a reply lists open conversations where the customer wrote last; only a sent reply takes one off (not sent, failed, unconfirmed or sending do not); closed ones and other locations never show | `server/routes/today-unanswered.test.ts`. App |
+| 6 | Coming up lists bookings in the next 7 days, soonest first, never cancelled, no-show or past ones | `src/features/today/next-step.test.ts`. App |
 
 "App" means checked in the web app with sample data (`ui-proof/design` in the private project notes).
 
 ## Check
 
-- Automated: `npx vitest run src/features/today server/routes/needs-review.test.ts`
+- Automated: `npx vitest run src/features/today server/routes/needs-review.test.ts server/routes/today-unanswered.test.ts`
 - Each restyled screen is checked in the web app on desktop (1440 wide) and phone (375 wide), and the screen's older
   proofs still pass.
 - A person checks: on each screen, is the most useful thing the first thing you see?
@@ -77,4 +79,6 @@ Set once in `src/index.css` under `@theme`. Screens use the token names, never r
 - The design's font is not bundled; the app keeps its current font until one is approved and added.
 - Most screens only took the new colors; only Today, Needs review, the contact page and the side menu use the three
   kinds above so far.
-- Needs review shows at most 50 replies.
+- Needs review and Waiting for a reply show at most 50 each.
+- Waiting for a reply counts any sent reply, even one that does not answer the question.
+- Coming up shows every booking at this location, not only the person's own.

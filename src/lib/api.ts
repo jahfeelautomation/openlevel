@@ -361,6 +361,15 @@ export interface ReplyDraft {
   created_at: string
 }
 
+/** A conversation waiting on a reply (Today). */
+export interface Unanswered {
+  id: string
+  contact_id: string | null
+  contact_name: string | null
+  last_message: string | null
+  last_message_at: string
+}
+
 /** A waiting AI reply with who it is for and the message it answers (Needs review). */
 export interface WaitingDraft extends ReplyDraft {
   conversation_id: string
@@ -2227,7 +2236,9 @@ export const api = {
     ),
   draft: (loc: string, id: string) =>
     req<{ text: string; draft: ReplyDraft }>(`/loc/${loc}/conversations/${id}/draft`, { method: 'POST' }),
-  /** Every AI reply still waiting for a person, newest first. Contract: design/CONTEXT.md */
+  /** Open conversations where the customer wrote last and no reply was sent. Contract: workflows/design/CONTEXT.md */
+  unanswered: (loc: string) => req<{ conversations: Unanswered[] }>(`/loc/${loc}/conversations/unanswered`),
+  /** Every AI reply still waiting for a person, newest first. Contract: workflows/design/CONTEXT.md */
   waitingDrafts: (loc: string) => req<{ drafts: WaitingDraft[] }>(`/loc/${loc}/conversations/reply-drafts/waiting`),
   replyDrafts: (loc: string, id: string) =>
     req<{ drafts: ReplyDraft[] }>(`/loc/${loc}/conversations/${id}/reply-drafts`),
