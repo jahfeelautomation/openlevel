@@ -1,6 +1,6 @@
 // Pure helpers for task owner and priority (workflows/task-owner/CONTEXT.md). They only show what is saved.
 import type { BadgeProps } from '../../components/ui/badge'
-import type { ContactTask, TaskPriority, TeamMember } from '../../lib/api'
+import type { ContactTask, TaskPriority, TaskRepeat, TeamMember } from '../../lib/api'
 import { assigneeText } from '../conversations/inbox-view'
 
 export type TaskOwnerFilter = 'all' | 'mine'
@@ -15,6 +15,14 @@ export function filterByOwner<T extends Pick<ContactTask, 'assignee'>>(tasks: T[
 export function priorityBadge(priority: TaskPriority | undefined): { label: string; variant: BadgeProps['variant'] } | null {
   if (priority === 'high') return { label: 'High priority', variant: 'rose' }
   if (priority === 'low') return { label: 'Low priority', variant: 'slate' }
+  return null
+}
+
+/** "Repeats weekly" and so on, or null for a task that does not repeat. Contract: workflows/task-repeat/CONTEXT.md */
+export function repeatText(repeat: TaskRepeat | undefined): string | null {
+  if (repeat === 'daily') return 'Repeats daily'
+  if (repeat === 'weekly') return 'Repeats weekly'
+  if (repeat === 'monthly') return 'Repeats monthly'
   return null
 }
 

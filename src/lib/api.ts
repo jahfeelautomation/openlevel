@@ -422,11 +422,14 @@ export interface ContactTask {
   /** The team member who owns it, or null. Contract: workflows/task-owner/CONTEXT.md */
   assignee?: string | null
   priority?: TaskPriority
+  /** How often it comes back once done. Contract: workflows/task-repeat/CONTEXT.md */
+  repeat?: TaskRepeat
   created_at: string
   updated_at: string
 }
 
 export type TaskPriority = 'low' | 'normal' | 'high'
+export type TaskRepeat = 'none' | 'daily' | 'weekly' | 'monthly'
 
 /** A task in the global worklist, carrying the name of the contact it hangs off. */
 export interface ContactTaskWithContact extends ContactTask {
@@ -2009,7 +2012,14 @@ export const api = {
   createContactTask: (
     loc: string,
     contactId: string,
-    input: { title: string; body?: string | null; dueAt?: string | null; assigneeId?: string | null; priority?: TaskPriority },
+    input: {
+      title: string
+      body?: string | null
+      dueAt?: string | null
+      assigneeId?: string | null
+      priority?: TaskPriority
+      repeat?: TaskRepeat
+    },
   ) =>
     req<{ ok: true; task: ContactTask }>(`/loc/${loc}/contacts/${contactId}/tasks`, {
       method: 'POST',
@@ -2026,6 +2036,7 @@ export const api = {
       completed?: boolean
       assigneeId?: string | null
       priority?: TaskPriority
+      repeat?: TaskRepeat
     },
   ) =>
     req<{ ok: true; task: ContactTask }>(`/loc/${loc}/contacts/${contactId}/tasks/${taskId}`, {

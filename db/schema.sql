@@ -1282,3 +1282,11 @@ ALTER TABLE opportunity_status_changes ADD COLUMN IF NOT EXISTS reason text;
 ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS assignee text;
 ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS priority text NOT NULL DEFAULT 'normal'
   CHECK (priority IN ('low', 'normal', 'high'));
+
+-- Repeating tasks (workflows/task-repeat/CONTEXT.md). A person picks how often. Marking a repeating task done makes
+-- the next one once: repeated_from points at the task it came from, and the unique index stops a second copy.
+ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS repeat text NOT NULL DEFAULT 'none'
+  CHECK (repeat IN ('none', 'daily', 'weekly', 'monthly'));
+ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS repeated_from text;
+CREATE UNIQUE INDEX IF NOT EXISTS contact_tasks_repeated_from
+  ON contact_tasks(repeated_from) WHERE repeated_from IS NOT NULL;

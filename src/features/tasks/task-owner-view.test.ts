@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { TeamMember } from '../../lib/api'
-import { filterByOwner, ownerLine, priorityBadge } from './task-owner'
+import { filterByOwner, ownerLine, priorityBadge, repeatText } from './task-owner'
 
 // Contract: workflows/task-owner/CONTEXT.md, rules 7 and 8.
 const team = [{ id: 'op_al', name: 'Al Diaz' }, { id: 'op_me', name: 'Mia Sample' }] as TeamMember[]
@@ -20,4 +20,13 @@ test('the task says who owns it and how urgent it is, in words', () => {
   expect(priorityBadge('high')?.label).toBe('High priority')
   expect(priorityBadge('low')?.label).toBe('Low priority')
   expect(priorityBadge('normal')).toBeNull()
+})
+
+// Contract: workflows/task-repeat/CONTEXT.md, rule 8.
+test('a repeating task says how often it comes back', () => {
+  expect(repeatText('daily')).toBe('Repeats daily')
+  expect(repeatText('weekly')).toBe('Repeats weekly')
+  expect(repeatText('monthly')).toBe('Repeats monthly')
+  expect(repeatText('none')).toBeNull()
+  expect(repeatText(undefined)).toBeNull()
 })

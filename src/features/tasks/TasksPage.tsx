@@ -8,7 +8,7 @@ import { type ContactTaskWithContact, type TeamMember, api } from '../../lib/api
 import { cn } from '../../lib/utils'
 import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
-import { type TaskOwnerFilter, filterByOwner, ownerLine, priorityBadge } from './task-owner'
+import { type TaskOwnerFilter, filterByOwner, ownerLine, priorityBadge, repeatText } from './task-owner'
 import { taskDueBadge, taskDueStatus } from './tasks-meta'
 
 /**
@@ -319,10 +319,11 @@ function TaskRow({
           ) : null}
         </div>
         {task.body ? <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">{task.body}</p> : null}
-        {owner || priority ? (
+        {owner || priority || repeatText(task.repeat) ? (
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500" data-testid="task-owner">
             {owner ? <span>{owner}</span> : null}
             {priority ? <Badge variant={priority.variant}>{priority.label}</Badge> : null}
+            {repeatText(task.repeat) ? <Badge variant="slate">{repeatText(task.repeat)}</Badge> : null}
           </div>
         ) : null}
         <Link

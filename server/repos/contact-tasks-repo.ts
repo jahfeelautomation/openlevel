@@ -13,6 +13,10 @@ export interface ContactTask {
   /** The person on this location's team who owns it, or null for nobody. */
   assignee: string | null
   priority: TaskPriority
+  /** How often it comes back once done (workflows/task-repeat/CONTEXT.md). */
+  repeat: TaskRepeat
+  /** The task this one was made from when that one was marked done, or null. */
+  repeated_from: string | null
   created_at: string
   updated_at: string
 }
@@ -23,6 +27,7 @@ export interface ContactTaskWithContact extends ContactTask {
 }
 
 export type TaskPriority = 'low' | 'normal' | 'high'
+export type TaskRepeat = 'none' | 'daily' | 'weekly' | 'monthly'
 
 export interface ContactTaskInput {
   contactId: string
@@ -45,6 +50,7 @@ export interface ContactTaskPatch {
   /** Someone on this location's team, or null for nobody. Anyone else saves nothing. */
   assigneeId?: string | null
   priority?: TaskPriority
+  repeat?: TaskRepeat
 }
 
 /**
@@ -94,16 +100,39 @@ export class ContactTasksRepo extends LocationScopedRepo {
    * undefined = nothing saved.
    */
   async createByPerson(
-    input: ContactTaskInput & { assigneeId?: string | null; priority?: TaskPriority },
+    input: ContactTaskInput & { assigneeId?: string | null; priority?: TaskPriority; repeat?: TaskRepeat },
   ): Promise<ContactTask | undefined> {
     const rows = await this.scopedWrite<ContactTask>(
-      `INSERT INTO contact_tasks (id, location_id, contact_id, title, body, due_at, assignee, priority)
-       SELECT $2, $1, $3, $4, $5, $6, $7::text, $8
+      `INSERT INTO contact_tasks (id, location_id, contact_id, title, body, due_at, assignee, priority, repeat)
+       SELECT $2, $1, $3, $4, $5, $6, $7::text, $8, $9
         WHERE EXISTS (SELECT 1 FROM contacts WHERE location_id = $1 AND id = $3)
           AND ($7::text IS NULL OR EXISTS (
                 SELECT 1 FROM operator_locations ol WHERE ol.operator_id = $7::text AND ol.location_id = $1))
        RETURNING *`,
-      [nanoid(), input.contactId, input.title, input.body ?? null, input.dueAt ?? null, input.assigneeId ?? null, input.priority ?? 'normal'],
+      [nanoid(), input.contactId, input.title, input.body ?? null, input.dueAt ?? null, input.assigneeId ?? null, input.priority ?? 'normal', input.repeat ?? 'none'],
+    )
+    return rows[0]
+  }
+
+  /**
+   * After a repeating task is marked done, make the next one: the same title, details, owner, priority and repeat,
+   * due one repeat after the old due date (or after it was done, with no due date). Made once per task: the unique
+   * index on repeated_from turns a second try into nothing. undefined = nothing made.
+   * Contract: workflows/task-repeat/CONTEXT.md
+   */
+  async repeatNext(contactId: string, id: string): Promise<ContactTask | undefined> {
+    const rows = await this.scopedWrite<ContactTask>(
+      `INSERT INTO contact_tasks (id, location_id, contact_id, title, body, due_at, assignee, priority, repeat, repeated_from)
+       SELECT $2, location_id, contact_id, title, body,
+              COALESCE(due_at, completed_at) + CASE repeat WHEN 'daily' THEN interval '1 day'
+                                                           WHEN 'weekly' THEN interval '7 days'
+                                                           ELSE interval '1 month' END,
+              assignee, priority, repeat, id
+         FROM contact_tasks
+        WHERE location_id = $1 AND contact_id = $3 AND id = $4 AND repeat <> 'none' AND completed_at IS NOT NULL
+       ON CONFLICT (repeated_from) WHERE repeated_from IS NOT NULL DO NOTHING
+       RETURNING *`,
+      [nanoid(), contactId, id],
     )
     return rows[0]
   }
@@ -132,6 +161,7 @@ export class ContactTasksRepo extends LocationScopedRepo {
     if (patch.body !== undefined) push('body', patch.body)
     if (patch.dueAt !== undefined) push('due_at', patch.dueAt)
     if (patch.priority !== undefined) push('priority', patch.priority)
+    if (patch.repeat !== undefined) push('repeat', patch.repeat)
     // The owner must be on this location's team, checked in the same statement (workflows/task-owner).
     let ownerCheck = ''
     if (patch.assigneeId !== undefined) {

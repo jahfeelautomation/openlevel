@@ -54,6 +54,8 @@ const createTaskSchema = z.object({
   // Owner (someone on this team, or null) and priority. Contract: workflows/task-owner/CONTEXT.md
   assigneeId: z.string().trim().min(1).nullish(),
   priority: z.enum(['low', 'normal', 'high']).optional(),
+  // How often it comes back once done. Contract: workflows/task-repeat/CONTEXT.md
+  repeat: z.enum(['none', 'daily', 'weekly', 'monthly']).optional(),
 })
 
 // Any one editable field is enough. `completed` is a toggle: true marks done,
@@ -66,6 +68,7 @@ const patchTaskSchema = z
     completed: z.boolean().optional(),
     assigneeId: z.string().trim().min(1).nullable().optional(),
     priority: z.enum(['low', 'normal', 'high']).optional(),
+    repeat: z.enum(['none', 'daily', 'weekly', 'monthly']).optional(),
   })
   .refine(
     (v) =>
@@ -74,7 +77,8 @@ const patchTaskSchema = z
       v.dueAt !== undefined ||
       v.completed !== undefined ||
       v.assigneeId !== undefined ||
-      v.priority !== undefined,
+      v.priority !== undefined ||
+      v.repeat !== undefined,
     { message: 'provide at least one field' },
   )
 
@@ -352,7 +356,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
 
   app.post('/:id/tasks', zValidator('json', createTaskSchema), async (c) => {
     const loc = c.get('locationId')
-    const { title, body, dueAt, assigneeId, priority } = c.req.valid('json')
+    const { title, body, dueAt, assigneeId, priority, repeat } = c.req.valid('json')
     const task = await new ContactTasksRepo(deps.db, loc).createByPerson({
       contactId: c.req.param('id'),
       title,
@@ -360,6 +364,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
       dueAt: dueAt ?? null,
       assigneeId: assigneeId ?? null,
       priority,
+      repeat,
     })
     if (task) return c.json({ ok: true, task }, 201)
     if (assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(assigneeId, loc))) {
@@ -381,6 +386,10 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
         return c.json({ error: 'Pick someone on this team.' }, 400)
       }
       return c.json({ error: 'not found' }, 404)
+    }
+    // Marking a repeating task done makes the next one, once (workflows/task-repeat/CONTEXT.md).
+    if (c.req.valid('json').completed === true && task.completed_at && task.repeat !== 'none') {
+      await new ContactTasksRepo(deps.db, loc).repeatNext(task.contact_id, task.id)
     }
     // Marking it done starts the "Task completed" automations. The key is the task and
     // the time it was first marked done, so marking it done again starts nothing new,
