@@ -167,7 +167,7 @@ test('PATCH /:id with status sets won/lost', async () => {
 
   expect(res.status).toBe(200)
   expect(await res.json()).toMatchObject({ ok: true, opportunity: { status: 'won' } })
-  expect(db.calls[0]?.params).toEqual(['locA', 'won', 'o1', expect.any(String), 'manual'])
+  expect(db.calls[0]?.params).toEqual(['locA', 'won', 'o1', expect.any(String), 'manual', null])
 })
 
 test('PATCH /:id is 404 when the opportunity is not in this location', async () => {

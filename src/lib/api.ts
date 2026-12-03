@@ -464,6 +464,8 @@ export interface Opportunity {
   status: OpportunityStatus
   source: string | null
   assignee: string | null
+  /** Why it was lost, when a person gave a reason. Only set while the status is lost. */
+  lost_reason?: string | null
   created_at: string
   updated_at: string
 }
@@ -2277,11 +2279,13 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ stageId }),
     }),
-  setOpportunityStatus: (loc: string, id: string, status: OpportunityStatus) =>
+  setOpportunityStatus: (loc: string, id: string, status: OpportunityStatus, lostReason?: string | null) =>
     req<{ ok: true; opportunity: Opportunity }>(`/loc/${loc}/opportunities/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(lostReason === undefined ? { status } : { status, lostReason }),
     }),
+  /** This location's lost deals counted by reason. Contract: workflows/deal-lost-reason/CONTEXT.md */
+  lostReasons: (loc: string) => req<{ reasons: { reason: string; count: number }[] }>(`/loc/${loc}/opportunities/lost-reasons`),
 
   calendars: (loc: string) => req<{ calendars: Calendar[] }>(`/loc/${loc}/calendars`),
   createCalendar: (loc: string, input: NewCalendar) =>

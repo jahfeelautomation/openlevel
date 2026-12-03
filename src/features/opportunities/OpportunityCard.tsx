@@ -1,6 +1,7 @@
 import { Badge } from '../../components/ui/badge'
 import type { Opportunity } from '../../lib/api'
 import { cn, formatMoney } from '../../lib/utils'
+import { lostText } from './lost-reason'
 
 /** One draggable deal card on the kanban board. */
 export function OpportunityCard({
@@ -36,6 +37,11 @@ export function OpportunityCard({
         {opp.status === 'lost' && <Badge variant="slate">Lost</Badge>}
       </div>
       {contactName && <p className="mt-1 truncate text-xs text-slate-500">{contactName}</p>}
+      {opp.lost_reason && (
+        <p className="mt-1 break-words text-xs text-slate-600" data-testid="lost-reason">
+          {lostText(opp)}
+        </p>
+      )}
       <div className="mt-2.5 flex items-center justify-between">
         <span className="text-sm font-semibold text-slate-700">{formatMoney(opp.value_cents)}</span>
         {!closed && (

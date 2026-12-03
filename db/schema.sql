@@ -1270,3 +1270,9 @@ CREATE TABLE IF NOT EXISTS opt_outs (
   created_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (location_id, channel, address)
 );
+
+-- Why a deal was lost (workflows/deal-lost-reason/CONTEXT.md). Optional, written by a person when they mark
+-- it lost. The deal keeps only its current reason (cleared when it leaves Lost); each status change keeps the
+-- reason it was saved with.
+ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS lost_reason text;
+ALTER TABLE opportunity_status_changes ADD COLUMN IF NOT EXISTS reason text;

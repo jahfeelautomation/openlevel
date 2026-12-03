@@ -26,6 +26,8 @@ const createSchema = z.object({
 const patchSchema = z.object({
   stageId: z.string().min(1).optional(),
   status: z.enum(['open', 'won', 'lost', 'abandoned']).optional(),
+  // Why it was lost, only with status 'lost'. Blank saves no reason. Contract: workflows/deal-lost-reason/CONTEXT.md
+  lostReason: z.string().max(300).nullable().optional(),
   name: z.string().min(1).optional(),
   valueCents: z.number().int().nonnegative().optional(),
   contactId: z.string().nullable().optional(),
@@ -92,7 +94,10 @@ export function opportunitiesRoute(deps: {
     // Each kind of change is saved separately, so a mixed request is refused
     // before anything is read or saved. Compare with undefined: null clears a
     // field, so it counts as a change.
-    const { stageId, status, ...details } = body
+    const { stageId, status, lostReason, ...details } = body
+    if (lostReason !== undefined && status !== 'lost') {
+      return c.json({ error: 'A reason can only be given when a deal is marked lost. Nothing was changed.' }, 400)
+    }
     const kinds = [
       stageId !== undefined,
       status !== undefined,
@@ -128,7 +133,7 @@ export function opportunitiesRoute(deps: {
         await deps.dispatch?.(dealStageEvent(loc, moved.opportunity, moved.moveId))
       }
     } else if (body.status !== undefined) {
-      const changed = await repo.setStatusReporting(id, body.status, 'manual')
+      const changed = await repo.setStatusReporting(id, body.status, 'manual', lostReason?.trim() || null)
       opportunity = changed.opportunity
       // Only a change to a different status starts the "Deal status changed" automations.
       if (changed.opportunity && changed.changeId) {
@@ -149,6 +154,13 @@ export function opportunitiesRoute(deps: {
     }
     if (!opportunity) return c.json({ error: 'not found' }, 404)
     return c.json({ ok: true, opportunity })
+  })
+
+  // This location's lost deals counted by reason, most common first. Reasons that differ only in letter case or
+  // spaces count together. Contract: workflows/deal-lost-reason/CONTEXT.md
+  app.get('/lost-reasons', async (c) => {
+    const reasons = await new OpportunitiesRepo(deps.db, c.get('locationId')).lostReasons()
+    return c.json({ reasons })
   })
 
   app.get('/:id', async (c) => {
