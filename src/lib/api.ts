@@ -419,9 +419,14 @@ export interface ContactTask {
   body: string | null
   due_at: string | null
   completed_at: string | null
+  /** The team member who owns it, or null. Contract: workflows/task-owner/CONTEXT.md */
+  assignee?: string | null
+  priority?: TaskPriority
   created_at: string
   updated_at: string
 }
+
+export type TaskPriority = 'low' | 'normal' | 'high'
 
 /** A task in the global worklist, carrying the name of the contact it hangs off. */
 export interface ContactTaskWithContact extends ContactTask {
@@ -2004,7 +2009,7 @@ export const api = {
   createContactTask: (
     loc: string,
     contactId: string,
-    input: { title: string; body?: string | null; dueAt?: string | null },
+    input: { title: string; body?: string | null; dueAt?: string | null; assigneeId?: string | null; priority?: TaskPriority },
   ) =>
     req<{ ok: true; task: ContactTask }>(`/loc/${loc}/contacts/${contactId}/tasks`, {
       method: 'POST',
@@ -2014,7 +2019,14 @@ export const api = {
     loc: string,
     contactId: string,
     taskId: string,
-    patch: { title?: string; body?: string | null; dueAt?: string | null; completed?: boolean },
+    patch: {
+      title?: string
+      body?: string | null
+      dueAt?: string | null
+      completed?: boolean
+      assigneeId?: string | null
+      priority?: TaskPriority
+    },
   ) =>
     req<{ ok: true; task: ContactTask }>(`/loc/${loc}/contacts/${contactId}/tasks/${taskId}`, {
       method: 'PATCH',

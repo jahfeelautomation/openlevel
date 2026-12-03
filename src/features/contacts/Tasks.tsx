@@ -4,8 +4,11 @@ import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Textarea } from '../../components/ui/textarea'
-import { type ContactTask, api } from '../../lib/api'
+import { type ContactTask, type TaskPriority, type TeamMember, api } from '../../lib/api'
 import { cn } from '../../lib/utils'
+import { useAuth } from '../../state/auth'
+import { TaskOwnerFields } from '../tasks/TaskOwnerFields'
+import { ownerLine, priorityBadge } from '../tasks/task-owner'
 import { dateInputToISO, isoToDateInput, taskDueBadge } from '../tasks/tasks-meta'
 
 /**
@@ -28,6 +31,13 @@ export function Tasks({
   const [tasks, setTasks] = useState<ContactTask[] | null>(null)
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
+  // Owner and priority, picked by a person (workflows/task-owner/CONTEXT.md).
+  const [owner, setOwner] = useState('')
+  const [priority, setPriority] = useState<TaskPriority>('normal')
+  const [editOwner, setEditOwner] = useState('')
+  const [editPriority, setEditPriority] = useState<TaskPriority>('normal')
+  const [team, setTeam] = useState<TeamMember[] | null>(null)
+  const me = useAuth().operator?.id ?? null
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -55,18 +65,36 @@ export function Tasks({
     }
   }, [locationId, contactId])
 
+  useEffect(() => {
+    let active = true
+    api
+      .team(locationId)
+      .then((r) => active && setTeam(r.team))
+      .catch(() => active && setTeam(null))
+    return () => {
+      active = false
+    }
+  }, [locationId])
+
   async function add() {
     const t = title.trim()
     if (!t || saving) return
     setSaving(true)
     setError(null)
     try {
-      await api.createContactTask(locationId, contactId, { title: t, dueAt: dateInputToISO(due) })
+      await api.createContactTask(locationId, contactId, {
+        title: t,
+        dueAt: dateInputToISO(due),
+        assigneeId: owner || null,
+        priority,
+      })
       setTitle('')
       setDue('')
+      setOwner('')
+      setPriority('normal')
       await load()
-    } catch {
-      setError('Could not save the task.')
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Could not save the task.')
     } finally {
       setSaving(false)
     }
@@ -92,6 +120,8 @@ export function Tasks({
     setEditTitle(task.title)
     setEditDue(isoToDateInput(task.due_at))
     setEditBody(task.body ?? '')
+    setEditOwner(task.assignee ?? '')
+    setEditPriority(task.priority ?? 'normal')
     setConfirmId(null)
   }
 
@@ -105,11 +135,13 @@ export function Tasks({
         title: t,
         dueAt: dateInputToISO(editDue),
         body: editBody.trim() || null,
+        assigneeId: editOwner || null,
+        priority: editPriority,
       })
       setEditingId(null)
       await load()
-    } catch {
-      setError('Could not update the task.')
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Could not update the task.')
     } finally {
       setBusyId(null)
     }
@@ -170,6 +202,9 @@ export function Tasks({
             {saving ? 'Saving…' : 'Add task'}
           </Button>
         </div>
+        <div className="mt-2" data-testid="new-task-owner">
+          <TaskOwnerFields owner={owner} priority={priority} team={team} me={me} onOwner={setOwner} onPriority={setPriority} />
+        </div>
       </div>
 
       {error ? <p className="mt-2 text-xs font-medium text-rose-600">{error}</p> : null}
@@ -224,6 +259,16 @@ export function Tasks({
                           value={editBody}
                           onChange={(e) => setEditBody(e.target.value)}
                         />
+                        <div className="mt-2">
+                          <TaskOwnerFields
+                            owner={editOwner}
+                            priority={editPriority}
+                            team={team}
+                            me={me}
+                            onOwner={setEditOwner}
+                            onPriority={setEditPriority}
+                          />
+                        </div>
                         <div className="mt-2 flex items-center justify-between gap-2">
                           <label className="flex items-center gap-1.5 text-xs text-slate-400">
                             Due
@@ -265,11 +310,17 @@ export function Tasks({
                                 {task.body}
                               </p>
                             ) : null}
-                            {dueBadge ? (
-                              <Badge variant={dueBadge.variant} className="mt-1.5">
-                                {dueBadge.label}
-                              </Badge>
+                            {ownerLine(task.assignee, team, me) ? (
+                              <p className="mt-0.5 text-xs text-slate-500" data-testid="task-owner">
+                                {ownerLine(task.assignee, team, me)}
+                              </p>
                             ) : null}
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {dueBadge ? <Badge variant={dueBadge.variant}>{dueBadge.label}</Badge> : null}
+                              {!done && priorityBadge(task.priority) ? (
+                                <Badge variant={priorityBadge(task.priority)!.variant}>{priorityBadge(task.priority)!.label}</Badge>
+                              ) : null}
+                            </div>
                           </div>
                           <div className="flex items-center gap-0.5">
                             <IconBtn

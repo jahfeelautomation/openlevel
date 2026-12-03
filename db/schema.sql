@@ -1276,3 +1276,9 @@ CREATE TABLE IF NOT EXISTS opt_outs (
 -- reason it was saved with.
 ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS lost_reason text;
 ALTER TABLE opportunity_status_changes ADD COLUMN IF NOT EXISTS reason text;
+
+-- Task owner and priority (workflows/task-owner/CONTEXT.md). A person picks both. The owner is someone on the
+-- location's team, or nobody; the priority is low, normal or high.
+ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS assignee text;
+ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS priority text NOT NULL DEFAULT 'normal'
+  CHECK (priority IN ('low', 'normal', 'high'));

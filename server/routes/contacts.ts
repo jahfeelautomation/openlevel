@@ -51,6 +51,9 @@ const createTaskSchema = z.object({
   // A due date is optional; a non-empty string (date or datetime). Omitted/cleared
   // tasks simply have no due status in the worklist math.
   dueAt: z.string().min(1).nullish(),
+  // Owner (someone on this team, or null) and priority. Contract: workflows/task-owner/CONTEXT.md
+  assigneeId: z.string().trim().min(1).nullish(),
+  priority: z.enum(['low', 'normal', 'high']).optional(),
 })
 
 // Any one editable field is enough. `completed` is a toggle: true marks done,
@@ -61,13 +64,17 @@ const patchTaskSchema = z
     body: z.string().nullish(),
     dueAt: z.string().min(1).nullish(),
     completed: z.boolean().optional(),
+    assigneeId: z.string().trim().min(1).nullable().optional(),
+    priority: z.enum(['low', 'normal', 'high']).optional(),
   })
   .refine(
     (v) =>
       v.title !== undefined ||
       v.body !== undefined ||
       v.dueAt !== undefined ||
-      v.completed !== undefined,
+      v.completed !== undefined ||
+      v.assigneeId !== undefined ||
+      v.priority !== undefined,
     { message: 'provide at least one field' },
   )
 
@@ -345,14 +352,20 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
 
   app.post('/:id/tasks', zValidator('json', createTaskSchema), async (c) => {
     const loc = c.get('locationId')
-    const { title, body, dueAt } = c.req.valid('json')
-    const task = await new ContactTasksRepo(deps.db, loc).create({
+    const { title, body, dueAt, assigneeId, priority } = c.req.valid('json')
+    const task = await new ContactTasksRepo(deps.db, loc).createByPerson({
       contactId: c.req.param('id'),
       title,
       body: body ?? null,
       dueAt: dueAt ?? null,
+      assigneeId: assigneeId ?? null,
+      priority,
     })
-    return c.json({ ok: true, task }, 201)
+    if (task) return c.json({ ok: true, task }, 201)
+    if (assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(assigneeId, loc))) {
+      return c.json({ error: 'Pick someone on this team.' }, 400)
+    }
+    return c.json({ error: 'not found' }, 404)
   })
 
   app.patch('/:id/tasks/:taskId', zValidator('json', patchTaskSchema), async (c) => {
@@ -362,7 +375,13 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
       c.req.param('taskId'),
       c.req.valid('json'),
     )
-    if (!task) return c.json({ error: 'not found' }, 404)
+    if (!task) {
+      const { assigneeId } = c.req.valid('json')
+      if (assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(assigneeId, loc))) {
+        return c.json({ error: 'Pick someone on this team.' }, 400)
+      }
+      return c.json({ error: 'not found' }, 404)
+    }
     // Marking it done starts the "Task completed" automations. The key is the task and
     // the time it was first marked done, so marking it done again starts nothing new,
     // and if the first start failed, marking it done again starts it.
