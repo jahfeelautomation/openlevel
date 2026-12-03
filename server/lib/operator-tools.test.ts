@@ -566,6 +566,19 @@ test('send_text refuses to propose a text to a contact with no phone on file', a
   expect(tools.proposals).toHaveLength(0)
 })
 
+// Contract: workflows/opt-outs/CONTEXT.md, rule 22.
+test('send_text refuses to propose a text to someone who texted STOP, and proposes nothing', async () => {
+  const { db, tools } = makeTools({ allowWrites: true })
+  db.enqueue([TEXT_CONTACT]) // prepareText: contacts.get
+  db.enqueue([{ one: 1 }]) // STOP check: this number is opted out of texts
+  const r = await tools.dispatch({ id: 'wt9', name: 'send_text', input: { contactId: 'c1', body: 'Hi' } })
+  expect(r.isError).toBe(true)
+  expect(r.content).toContain('texted STOP')
+  expect(tools.proposals).toHaveLength(0)
+  expect(db.calls[1]?.sql).toContain('opt_outs')
+  expect(db.calls[1]?.params).toEqual(['locA', 'c1'])
+})
+
 test('send_text refuses an empty body without ever reading the DB', async () => {
   const { db, tools } = makeTools({ allowWrites: true })
   const r = await tools.dispatch({ id: 'wt3', name: 'send_text', input: { contactId: 'c1', body: '   ' } })
@@ -612,7 +625,9 @@ function fakeSendText(result: SendTextResult = { ok: true, messageId: 'm1' }) {
 test('confirmOperatorWrite sends the text to the DERIVED phone with the echoed nonce, ignoring a forged e164', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT]) // resolve: prepareText contacts.get
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([TEXT_CONTACT]) // perform: prepareText contacts.get (re-derives the e164)
+  db.enqueue([]) // not opted out of texts (STOP check)
   const { fn, calls } = fakeSendText({ ok: true, messageId: 'm-123' })
   const res = await confirmOperatorWrite(
     { db, locationId: 'locA', now: NOW, sendText: fn },
@@ -638,7 +653,9 @@ test('confirmOperatorWrite carries the contact\'s state through to the rail, so 
   const db = new FakeDatabase()
   const NC = { ...TEXT_CONTACT, state: 'NC' }
   db.enqueue([NC]) // resolve read
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([NC]) // perform read
+  db.enqueue([]) // not opted out of texts (STOP check)
   const { fn, calls } = fakeSendText({ ok: true, messageId: 'm-nc' })
   const res = await confirmOperatorWrite(
     { db, locationId: 'locA', now: NOW, sendText: fn },
@@ -652,7 +669,9 @@ test('confirmOperatorWrite carries the contact\'s state through to the rail, so 
 test('confirmOperatorWrite passes an empty state when the contact has none, so the gateway blocks it as unknown', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT]) // resolve read — TEXT_CONTACT has no state field
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([TEXT_CONTACT]) // perform read
+  db.enqueue([]) // not opted out of texts (STOP check)
   const { fn, calls } = fakeSendText({ ok: true, messageId: 'm-x' })
   await confirmOperatorWrite(
     { db, locationId: 'locA', now: NOW, sendText: fn },
@@ -665,7 +684,9 @@ test('confirmOperatorWrite passes an empty state when the contact has none, so t
 test('confirmOperatorWrite tells the operator to set the state when the gateway refuses as unknown_state', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT]) // resolve read
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([TEXT_CONTACT]) // perform read
+  db.enqueue([]) // not opted out of texts (STOP check)
   const fn = async (): Promise<SendTextResult> => ({ ok: false, reason: 'unknown_state' })
   const res = await confirmOperatorWrite(
     { db, locationId: 'locA', now: NOW, sendText: fn },
@@ -682,7 +703,9 @@ test('confirmOperatorWrite tells the operator to set the state when the gateway 
 test('confirmOperatorWrite reports a deduped send honestly — it never claims a second text went out', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT])
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([TEXT_CONTACT])
+  db.enqueue([]) // not opted out of texts (STOP check)
   const { fn } = fakeSendText({ ok: true, messageId: 'm-1', deduped: true })
   const res = await confirmOperatorWrite(
     { db, locationId: 'locA', now: NOW, sendText: fn },
@@ -709,7 +732,9 @@ test('confirmOperatorWrite maps each send failure reason to an honest, no-false-
   for (const { reason, re } of table) {
     const db = new FakeDatabase()
     db.enqueue([TEXT_CONTACT]) // resolve read
+    db.enqueue([]) // not opted out of texts (STOP check)
     db.enqueue([TEXT_CONTACT]) // perform read
+    db.enqueue([]) // not opted out of texts (STOP check)
     const fn = async (): Promise<SendTextResult> => ({ ok: false, reason })
     const res = await confirmOperatorWrite(
       { db, locationId: 'locA', now: NOW, sendText: fn },
@@ -729,7 +754,9 @@ test('confirmOperatorWrite maps each send failure reason to an honest, no-false-
 test('confirmOperatorWrite never silently succeeds when texting is not wired up on the server', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT]) // resolve read
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([TEXT_CONTACT]) // perform read
+  db.enqueue([]) // not opted out of texts (STOP check)
   // no sendText injected at all
   const res = await confirmOperatorWrite(
     { db, locationId: 'locA', now: NOW },
@@ -743,6 +770,7 @@ test('confirmOperatorWrite never silently succeeds when texting is not wired up 
 test('confirmOperatorWrite refuses a send_text confirm that lost its nonce, and sends nothing', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT]) // resolve: prepareText reads the contact before the nonce check
+  db.enqueue([]) // not opted out of texts (STOP check)
   const { fn, calls } = fakeSendText()
   const res = await confirmOperatorWrite(
     { db, locationId: 'locA', now: NOW, sendText: fn },

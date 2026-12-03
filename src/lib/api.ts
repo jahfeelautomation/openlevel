@@ -2193,7 +2193,8 @@ export const api = {
 
   conversations: (loc: string) => req<{ conversations: Conversation[] }>(`/loc/${loc}/conversations`),
   thread: (loc: string, id: string) =>
-    req<{ conversation: Conversation; messages: Message[] }>(`/loc/${loc}/conversations/${id}`),
+    // textOptedOut: the customer texted STOP, so nothing can be texted to them (workflows/opt-outs/CONTEXT.md).
+    req<{ conversation: Conversation; messages: Message[]; textOptedOut?: boolean }>(`/loc/${loc}/conversations/${id}`),
   /** Repeating a sendKey returns the first result instead of sending again. */
   sendMessage: (loc: string, id: string, body: string, sendKey: string) =>
     req<{ ok: true; message: Message }>(`/loc/${loc}/conversations/${id}/messages`, {

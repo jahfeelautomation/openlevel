@@ -18,6 +18,8 @@ interface LoadedThread {
   key: string
   messages: Message[]
   drafts: ReplyDraft[]
+  /** The customer texted STOP: no reply box, a notice instead. */
+  textOptedOut: boolean
 }
 
 export function InboxPage() {
@@ -55,7 +57,7 @@ export function InboxPage() {
     try {
       const [t, d] = await Promise.all([api.thread(locId, convId), api.replyDrafts(locId, convId)])
       if (request !== lastRequest.current) return
-      setLoaded({ key: requestKey, messages: t.messages, drafts: d.drafts })
+      setLoaded({ key: requestKey, messages: t.messages, drafts: d.drafts, textOptedOut: t.textOptedOut === true })
       setThreadError(false)
     } catch {
       if (request === lastRequest.current) setThreadError(true)
@@ -278,12 +280,18 @@ export function InboxPage() {
                 <PageSpinner />
               )}
 
-              <Composer
-                key={`composer ${key}`}
-                locationId={loc}
-                conversationId={selected.id}
-                onChanged={reload}
-              />
+              {thread?.textOptedOut ? (
+                <div role="status" data-testid="texts-blocked" className="border-t border-slate-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  This person texted STOP, so nothing can be texted to them. Only they can opt back in, by texting START.
+                </div>
+              ) : (
+                <Composer
+                  key={`composer ${key}`}
+                  locationId={loc}
+                  conversationId={selected.id}
+                  onChanged={reload}
+                />
+              )}
             </>
           )}
         </div>

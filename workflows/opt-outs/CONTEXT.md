@@ -24,13 +24,16 @@ To change this workflow, start with these files:
   `DELETE /:id/opt-outs/:channel`
 - [server/lib/sending/campaign-send.ts](../../server/lib/sending/campaign-send.ts) and
   [server/routes/campaigns.ts](../../server/routes/campaigns.ts): only the opt-out checks
+- [server/lib/text-opt-out.ts](../../server/lib/text-opt-out.ts): `textsBlocked`, the one check every text path uses,
+  called from [server/lib/outbound.ts](../../server/lib/outbound.ts), [server/jobs/agent-reply.ts](../../server/jobs/agent-reply.ts)
+  and `prepareText` in [server/lib/operator-tools.ts](../../server/lib/operator-tools.ts)
 - [src/features/contacts/ContactOptOuts.tsx](../../src/features/contacts/ContactOptOuts.tsx) and `optOutText` and the
   opt-out rows in [contact-workspace.ts](../../src/features/contacts/contact-workspace.ts)
 
 ## Steps
 
-No AI takes part. The assistant and the MCP have no tool that opts anyone in or out, and the assistant never answers
-a STOP or START text.
+No AI takes part in opting in or out. The assistant and the MCP have no tool that opts anyone in or out, and the
+assistant never answers a STOP or START text. After a STOP, the assistant writes no reply and cannot propose a text.
 
 | Step | Code | AI | Person |
 |---|---|---|---|
@@ -40,6 +43,7 @@ a STOP or START text.
 | 3. A campaign starts | Skips every recipient whose number or email is opted out, saved as "opted out" | None | Starts the campaign |
 | 4. A campaign reaches each recipient | Checks again just before the message, so an opt-out that arrived after the start still counts. Each email ends with its own unsubscribe link and carries one-click unsubscribe headers | None | None |
 | 5. The contact page | Shows whether texts and email can get marketing messages, and why not | None | Reads it |
+| 6. Anyone tries to text someone who texted STOP | Refuses every text: a team reply, approving a draft, the assistant's text and an autonomous reply. Nothing is saved or sent and a waiting draft is not used up. The assistant writes no draft for their new messages. The conversation shows "This person texted STOP..." instead of the reply box. Texting START undoes it | Writes nothing | Reads the notice |
 
 STOP words: STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, REVOKE, OPTOUT, OPT OUT. START words: START, UNSTOP. Any
 letter case, with spaces and trailing punctuation ignored. A longer message that contains one of them is a normal
@@ -47,7 +51,7 @@ message.
 
 ## Rules
 
-Rules 1 to 11 are tested against the real SQL, routes and provider adapters in a test database (PGlite), in
+Rules 19 to 25 are tested in `server/routes/stop-blocks-replies.test.ts`. Rules 1 to 11 are tested against the real SQL, routes and provider adapters in a test database (PGlite), in
 `server/routes/opt-outs.test.ts`, and rules 14 to 18 in `server/routes/unsubscribe.test.ts`. The start-time skip in
 rule 6 is also tested on its own in `server/lib/sending/campaign-send.test.ts`. Rules 12 and 13 are tested in `src/features/contacts/contact-workspace.test.ts`.
 "App" means it was checked in the web app with sample data, in a browser (`ui-proof/opt-outs` in the private project
@@ -73,6 +77,13 @@ notes).
 | 16 | The button or a mail app's one-click opts that email out, with one activity row by the customer | `pressing the button, or a mail app one-click...`. App |
 | 17 | Using the link twice opts out once, and the next campaign skips that email. A person cannot undo it, even when they had opted the email out first | `using the link twice opts out once...`, `a person cannot undo an unsubscribe the customer made`, `an unsubscribe takes over an opt-out a person made...` |
 | 18 | A made-up link, or a real one with another location in it, shows not found and changes nothing | `a made-up link, or one with another location in it...` |
+| 19 | After STOP, a team reply is refused with the plain reason, saved nowhere and never sent | `after STOP, a team reply is refused...`. App |
+| 20 | After STOP, approving a draft written before it is refused, and the draft is not used up | `after STOP, approving a draft...` |
+| 21 | After STOP, the assistant writes no draft for a new message, in approve-first or autonomous mode, and nothing is sent | `after STOP, the assistant drafts nothing...`. App |
+| 22 | The assistant cannot propose or send a text to someone who texted STOP | `send_text refuses to propose a text to someone who texted STOP...` (operator-tools.test.ts) |
+| 23 | An opt-out a person made blocks texts too | `an opt-out a person made also blocks replies` |
+| 24 | After START, texts can be sent again. Another contact's STOP, or a STOP saved in another location, blocks nothing here | `after START, replies can be sent again`, `another contact's STOP...`, `a STOP saved in another location...` |
+| 25 | The conversation says texts are blocked, so the page shows the notice instead of the reply box | `the conversation says whether texts are blocked...`. App |
 
 ## Outputs
 
@@ -93,7 +104,7 @@ notes).
 
 ## Check
 
-- Automated: `npx vitest run server/routes/opt-outs.test.ts src/features/contacts/contact-workspace.test.ts`
+- Automated: `npx vitest run server/routes/opt-outs.test.ts src/features/contacts/contact-workspace.test.ts server/routes/stop-blocks-replies.test.ts server/lib/operator-tools.test.ts`
 - In the app: with sample data, text STOP through the webhook stand-in. The contact shows "Opted out: texted STOP",
   the activity says so, no draft appears, and an SMS campaign skips them. Opt a contact out of email by hand, then
   undo it
@@ -101,8 +112,8 @@ notes).
 
 ## Known limits
 
-- Replies in a conversation are not blocked. Whether the team and the assistant may still reply to someone who
-  texted STOP is not decided yet.
+- Every Chatwoot conversation counts as texting, so a STOP also blocks replies in an email conversation with the same
+  person. That is the safe side.
 - Text campaigns do not add "Reply STOP to opt out" to messages.
 - The unsubscribe page is in English only and has no way to opt back in. A customer who wants emails again asks
   the business.

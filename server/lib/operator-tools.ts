@@ -12,6 +12,7 @@ import type { ToolCall, ToolResult } from './agent-runner'
 import { isUniqueViolation } from './db-errors'
 import { dealStageEvent, dealStatusEvent, eventKey, tagAddedEvent } from './event-key'
 import { normalizePhone } from './contact-match'
+import { TEXTS_BLOCKED, textsBlocked } from './text-opt-out'
 
 /**
  * The operator assistant's tool surface for ONE location — the only door between
@@ -439,6 +440,8 @@ function makeWriteOps({ db, locationId, sendText, workflowDispatch }: WriteOpsDe
     // then blocks the send as unknown_state instead of guessing a timezone. We do
     // NOT normalize here; the gateway is the legal authority and normalizes on read.
     const state = str(c.state)
+    // Never propose or send a text to someone who texted STOP (workflows/opt-outs/CONTEXT.md).
+    if (await textsBlocked(db, locationId, contactId)) return { ok: false, error: TEXTS_BLOCKED }
     return { ok: true, contactId, who, e164, body, state }
   }
 

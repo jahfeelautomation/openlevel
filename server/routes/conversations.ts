@@ -7,6 +7,7 @@ import type { ClaudeClient } from '../jobs/agent-reply'
 import { sendChatwootMessage } from '../lib/chatwoot-client'
 import { draftConversationReply } from '../lib/draft'
 import { approveReplyDraft, sendOutboundMessage } from '../lib/outbound'
+import { textsBlocked } from '../lib/text-opt-out'
 import { resolveSecret } from '../lib/vault'
 import { ConversationsRepo } from '../repos/conversations-repo'
 import { MessagesRepo } from '../repos/messages-repo'
@@ -53,7 +54,9 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
     const conversation = await new ConversationsRepo(deps.db, loc).get(id)
     if (!conversation) return c.json({ error: 'not found' }, 404)
     const messages = await new MessagesRepo(deps.db, loc).listByConversation(id)
-    return c.json({ conversation, messages })
+    // Says whether texts are blocked because the customer texted STOP, so the page can say why.
+    const textOptedOut = await textsBlocked(deps.db, loc, conversation.contact_id)
+    return c.json({ conversation, messages, textOptedOut })
   })
 
   // A person assigns the conversation or clears it, and closes or reopens it. NOT AI tools.
