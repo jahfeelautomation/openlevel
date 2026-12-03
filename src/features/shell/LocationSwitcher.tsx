@@ -24,18 +24,18 @@ export function LocationSwitcher() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-2.5 rounded-lg bg-slate-800/80 px-3 py-2.5 text-left transition-colors hover:bg-slate-700/80"
+        className="flex w-full items-center gap-2.5 rounded-lg bg-ink-soft px-3 py-2.5 text-left transition-colors hover:bg-white/10"
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-600 text-white">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-white/10 text-lime">
           <Building2 className="h-4 w-4" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-white">
             {current?.name ?? 'No location'}
           </span>
-          <span className="block truncate text-xs text-slate-400">Sub-account</span>
+          <span className="block truncate text-xs text-white/55">Sub-account</span>
         </span>
-        <ChevronsUpDown className="h-4 w-4 shrink-0 text-slate-400" />
+        <ChevronsUpDown className="h-4 w-4 shrink-0 text-white/55" />
       </button>
 
       {open ? (

@@ -196,9 +196,9 @@ export function OpportunitiesPage() {
       {/* flex-wrap: on narrow screens the action cluster wraps below the title */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3.5 lg:px-6">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold text-slate-900">Opportunities</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-ink">Deals</h1>
           <p className="min-w-0 truncate text-xs text-slate-500">
-            {opps.length} {opps.length === 1 ? 'opportunity' : 'opportunities'} ·{' '}
+            {opps.length} {opps.length === 1 ? 'deal' : 'deals'} ·{' '}
             {formatMoney(openValue)} open
           </p>
         </div>
@@ -218,7 +218,7 @@ export function OpportunitiesPage() {
           )}
           <Button size="sm" onClick={() => setDialogStageId(stages[0]?.id ?? '')}>
             <Plus className="h-4 w-4" />
-            Add opportunity
+            Add deal
           </Button>
         </div>
       </header>

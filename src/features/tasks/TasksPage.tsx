@@ -101,7 +101,7 @@ export function TasksPage() {
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
         <div>
-          <h1 className="text-base font-semibold text-slate-900">Tasks</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-ink">Tasks</h1>
           <p className="text-xs text-slate-500">Every to-do across your contacts, in one worklist.</p>
         </div>
         <div role="tablist" aria-label="Whose tasks" className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-xs font-medium">

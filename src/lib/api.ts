@@ -361,6 +361,14 @@ export interface ReplyDraft {
   created_at: string
 }
 
+/** A waiting AI reply with who it is for and the message it answers (Needs review). */
+export interface WaitingDraft extends ReplyDraft {
+  conversation_id: string
+  contact_id: string | null
+  contact_name: string | null
+  customer_message: string | null
+}
+
 /** One turn of the operator↔assistant chat (OpenLevel's "AI front door").
  *  'operator' is the human staff member; 'assistant' is the AI. The page sends the
  *  running history plus the new message and gets back the assistant's reply. */
@@ -2219,6 +2227,8 @@ export const api = {
     ),
   draft: (loc: string, id: string) =>
     req<{ text: string; draft: ReplyDraft }>(`/loc/${loc}/conversations/${id}/draft`, { method: 'POST' }),
+  /** Every AI reply still waiting for a person, newest first. Contract: design/CONTEXT.md */
+  waitingDrafts: (loc: string) => req<{ drafts: WaitingDraft[] }>(`/loc/${loc}/conversations/reply-drafts/waiting`),
   replyDrafts: (loc: string, id: string) =>
     req<{ drafts: ReplyDraft[] }>(`/loc/${loc}/conversations/${id}/reply-drafts`),
   approveDraft: (loc: string, id: string, draftId: string, text: string) =>
