@@ -169,6 +169,8 @@ Broken on purpose, one change at a time, for rules 29 to 32: the route tests cau
 
 ## Known limits
 
+- An automation limited to a saved list starts only for a contact in the list when its event is handled. An event
+  skipped for that saves no run, so it uses nothing up (workflows/contact-lists).
 - This prevents duplicate runs, not lost events. If the event can't be queued after its record is saved, nothing
   tries again. Trying a booking again gets "slot taken".
 - Sending a form, funnel page or survey again saves a new record, so it is a new event. Sending a trigger link again

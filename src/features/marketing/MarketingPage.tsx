@@ -10,6 +10,7 @@ import {
   type CampaignRecipient,
   type CampaignSummary,
   type Contact,
+  type ContactList,
   type NewCampaign,
   api,
 } from '../../lib/api'
@@ -49,6 +50,7 @@ export function MarketingPage() {
 
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
+  const [lists, setLists] = useState<ContactList[]>([])
   const [status, setStatus] = useState<'loading' | 'ready'>('loading')
   const [showDialog, setShowDialog] = useState(false)
   const [sendingId, setSendingId] = useState<string | null>(null)
@@ -72,6 +74,11 @@ export function MarketingPage() {
         setStatus('ready')
       })
       .catch(() => active && setStatus('ready'))
+    // Saved lists are optional here: without them the dialog still offers everyone and tags.
+    api
+      .contactLists(loc)
+      .then((r) => active && setLists(r.lists))
+      .catch(() => {})
     return () => {
       active = false
     }
@@ -195,6 +202,7 @@ export function MarketingPage() {
                       loc={loc}
                       campaign={c}
                       contacts={contacts}
+                      lists={lists}
                       sending={sendingId === c.id}
                       disabled={sendingId !== null}
                       onSend={() => send(c.id, 'sendCampaign')}
@@ -211,6 +219,7 @@ export function MarketingPage() {
       {showDialog && (
         <NewCampaignDialog
           contacts={contacts}
+          lists={lists}
           onCancel={() => setShowDialog(false)}
           onCreate={createCampaign}
         />
@@ -223,6 +232,7 @@ function CampaignRow({
   loc,
   campaign,
   contacts,
+  lists,
   sending,
   disabled,
   onSend,
@@ -231,6 +241,7 @@ function CampaignRow({
   loc: string
   campaign: CampaignSummary
   contacts: Contact[]
+  lists: ContactList[]
   sending: boolean
   disabled: boolean
   onSend: () => void
@@ -242,7 +253,12 @@ function CampaignRow({
   const meta = channelMeta(campaign.channel)
   const Icon = meta.icon
   const isDraft = campaign.status === 'draft'
-  const audience = campaign.audience_tag ? `Segment: ${campaign.audience_tag}` : 'All contacts'
+  const listName = campaign.audience_list_id ? lists.find((l) => l.id === campaign.audience_list_id)?.name : undefined
+  const audience = campaign.audience_list_id
+    ? `List: ${listName ?? 'a list that no longer exists'}`
+    : campaign.audience_tag
+      ? `Segment: ${campaign.audience_tag}`
+      : 'All contacts'
   const subline =
     campaign.channel === 'email' && campaign.subject
       ? `${audience} · ${campaign.subject}`

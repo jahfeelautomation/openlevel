@@ -617,6 +617,8 @@ export interface Campaign {
   subject: string | null
   body: string
   audience_tag: string | null
+  /** A saved contact list as the audience, instead of a tag. */
+  audience_list_id?: string | null
   status: string
   recipient_count: number
   sent_count: number
@@ -653,6 +655,7 @@ export interface NewCampaign {
   subject?: string | null
   body: string
   audienceTag?: string | null
+  audienceListId?: string | null
 }
 
 export type TemplateChannel = 'email' | 'sms'
@@ -1957,6 +1960,28 @@ export interface NewReferral {
 
 // ---- Endpoints ----
 
+/** A saved contact list's filter. Every condition must hold. See workflows/contact-lists/CONTEXT.md. */
+export interface ContactListFilter {
+  tags?: { all?: string[]; any?: string[]; none?: string[] }
+  /** A team member's id, or null for contacts nobody owns. */
+  ownerId?: string | null
+  /** Has an open deal in this stage. */
+  stageId?: string
+  activeWithinDays?: number
+  inactiveForDays?: number
+}
+
+export interface ContactList {
+  id: string
+  name: string
+  filter: ContactListFilter
+  createdAt: string
+  updatedAt: string
+  /** How many contacts it matches now. null when the list can't be read. Only on the list read. */
+  count?: number | null
+  readable?: boolean
+}
+
 export const api = {
   login: (email: string, password: string) =>
     req<{ ok: true; operator: Operator }>('/auth/login', {
@@ -2404,6 +2429,24 @@ export const api = {
     }),
 
   campaigns: (loc: string) => req<{ campaigns: CampaignSummary[] }>(`/loc/${loc}/campaigns`),
+  /** Saved contact lists, each with how many contacts it matches now. */
+  contactLists: (loc: string) => req<{ lists: ContactList[] }>(`/loc/${loc}/contact-lists`),
+  /** How many contacts a filter would match, before saving it. */
+  previewContactList: (loc: string, filter: ContactListFilter) =>
+    req<{ count: number; sample: { id: string; name: string | null }[] }>(`/loc/${loc}/contact-lists/preview`, {
+      method: 'POST',
+      body: JSON.stringify({ filter }),
+    }),
+  createContactList: (loc: string, name: string, filter: ContactListFilter) =>
+    req<{ list: ContactList }>(`/loc/${loc}/contact-lists`, { method: 'POST', body: JSON.stringify({ name, filter }) }),
+  updateContactList: (loc: string, id: string, patch: { name?: string; filter?: ContactListFilter }) =>
+    req<{ list: ContactList }>(`/loc/${loc}/contact-lists/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  /** Refused (409) while a draft campaign or an automation uses the list; the error names them. */
+  deleteContactList: (loc: string, id: string) =>
+    req<{ ok: true }>(`/loc/${loc}/contact-lists/${id}`, { method: 'DELETE' }),
+  /** Who is in a list right now, worked out on the server. */
+  contactListMembers: (loc: string, id: string) =>
+    req<{ list: ContactList; count: number; contactIds: string[] }>(`/loc/${loc}/contact-lists/${id}/contacts`),
   campaign: (loc: string, id: string) =>
     req<{ campaign: Campaign; recipients: CampaignRecipient[] }>(`/loc/${loc}/campaigns/${id}`),
   createCampaign: (loc: string, input: NewCampaign) =>
@@ -2436,7 +2479,7 @@ export const api = {
     }),
   /** Dry run: what each saved step would do. Changes nothing. */
   previewWorkflow: (loc: string, id: string, contactId: string | null) =>
-    req<{ steps: WorkflowPreviewStep[] }>(`/loc/${loc}/workflows/${id}/preview`, {
+    req<{ steps: WorkflowPreviewStep[]; listNotice: string | null }>(`/loc/${loc}/workflows/${id}/preview`, {
       method: 'POST',
       body: JSON.stringify({ contactId }),
     }),

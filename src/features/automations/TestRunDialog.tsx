@@ -15,7 +15,7 @@ const contactLabel = (c: Contact): string =>
 type Plan =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'ready'; steps: WorkflowPreviewStep[] }
+  | { status: 'ready'; steps: WorkflowPreviewStep[]; listNotice: string | null }
 
 /**
  * Pick a contact to see what the saved steps would do for them. Picking one only
@@ -32,7 +32,8 @@ export function TestRunDialog({
   contacts: Contact[]
   workflowName: string
   onClose: () => void
-  onPreview: (contactId: string) => Promise<WorkflowPreviewStep[]>
+  /** The steps, and whether the automation's saved list would let it start for them. */
+  onPreview: (contactId: string) => Promise<{ steps: WorkflowPreviewStep[]; listNotice: string | null }>
   /** Rejects if the run can't be confirmed. It may still have happened. */
   onRun: (contactId: string) => Promise<void>
 }) {
@@ -58,8 +59,8 @@ export function TestRunDialog({
     setPicked(contact)
     setPlan({ status: 'loading' })
     try {
-      const steps = await onPreview(contact.id)
-      if (mine === request.current) setPlan({ status: 'ready', steps })
+      const { steps, listNotice } = await onPreview(contact.id)
+      if (mine === request.current) setPlan({ status: 'ready', steps, listNotice })
     } catch {
       if (mine === request.current) setPlan({ status: 'failed' })
     }
@@ -131,6 +132,11 @@ export function TestRunDialog({
                   Try again
                 </Button>
               </div>
+            )}
+            {plan.status === 'ready' && plan.listNotice && (
+              <p data-testid="list-notice" className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                {plan.listNotice}
+              </p>
             )}
             {plan.status === 'ready' && <PlanSteps steps={plan.steps} />}
           </div>
