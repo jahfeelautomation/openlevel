@@ -27,11 +27,13 @@ test('get returns the contact with its timeline, both location-scoped', async ()
   const db = new FakeDatabase()
   db.enqueue([{ id: 'c1', name: 'Bob' }]) // get
   db.enqueue([{ id: 't1', type: 'message' }]) // listByContact
+  db.enqueue([]) // opt-outs for its numbers and emails
   const res = await harness(db).request('/c1')
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({
     contact: { id: 'c1', name: 'Bob' },
     timeline: [{ id: 't1', type: 'message' }],
+    opt_outs: [],
   })
   expect(db.calls.every((call) => call.params.includes('locA'))).toBe(true)
 })

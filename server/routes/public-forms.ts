@@ -100,6 +100,7 @@ export function publicFormsRoute(deps: {
 
     await formsRepo.incrementSubmissions(form.id)
     await new TimelineRepo(deps.db, loc).add({
+      actor: { type: 'public' },
       contactId: contact.id,
       type: 'form_submission',
       refTable: 'forms',

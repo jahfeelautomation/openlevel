@@ -114,6 +114,7 @@ export function publicCoursesRoute(deps: { db: Database }): Hono<AppEnv> {
       await enrollmentsRepo.markCompleted(enrollment.id)
       if (enrollment.contact_id) {
         await new TimelineRepo(deps.db, loc).add({
+          actor: { type: 'public' },
           contactId: enrollment.contact_id,
           type: 'course_completed',
           refTable: 'enrollments',

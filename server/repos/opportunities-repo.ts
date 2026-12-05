@@ -124,24 +124,40 @@ export class OpportunitiesRepo extends LocationScopedRepo {
    * save one: the second finds the deal already there. `opportunity` is undefined when
    * the deal is not here.
    */
+  /** This location's lost deals counted by reason, most common first (workflows/deal-lost-reason/CONTEXT.md). */
+  async lostReasons(): Promise<{ reason: string; count: number }[]> {
+    return this.scopedSelect<{ reason: string; count: number }>(
+      `SELECT mode() WITHIN GROUP (ORDER BY btrim(lost_reason)) AS reason, COUNT(*)::int AS count
+         FROM opportunities
+        WHERE status = 'lost' AND lost_reason IS NOT NULL AND btrim(lost_reason) <> ''
+        GROUP BY lower(btrim(lost_reason))
+        ORDER BY count DESC, reason ASC
+        LIMIT 50`,
+      [],
+    )
+  }
+
   async setStatusReporting(
     id: string,
     status: string,
     source: string,
+    /** Why it was lost, only with 'lost' (workflows/deal-lost-reason/CONTEXT.md). Any other status clears it. */
+    lostReason: string | null = null,
   ): Promise<{ opportunity: Opportunity | undefined; changeId: string | null }> {
     const changeId = nanoid()
     const rows = await this.scopedWrite<Opportunity>(
       `WITH changed AS (
-         UPDATE opportunities o SET status=$2, updated_at=now()
+         UPDATE opportunities o
+            SET status=$2, updated_at=now(), lost_reason = CASE WHEN $2 = 'lost' THEN $6::text ELSE NULL END
           WHERE o.location_id=$1 AND o.id=$3 AND o.status IS DISTINCT FROM $2
             AND $2 IN ('open', 'won', 'lost', 'abandoned')
           RETURNING o.*
        ), logged AS (
-         INSERT INTO opportunity_status_changes (id, location_id, opportunity_id, status, source)
-         SELECT $4::text, $1::text, id, $2::text, $5::text FROM changed
+         INSERT INTO opportunity_status_changes (id, location_id, opportunity_id, status, source, reason)
+         SELECT $4::text, $1::text, id, $2::text, $5::text, CASE WHEN $2 = 'lost' THEN $6::text ELSE NULL END FROM changed
        )
        SELECT * FROM changed`,
-      [status, id, changeId, source],
+      [status, id, changeId, source, lostReason],
     )
     if (rows[0]) return { opportunity: rows[0], changeId }
     return { opportunity: await this.get(id), changeId: null }

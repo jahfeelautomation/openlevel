@@ -224,6 +224,7 @@ export function buildAgentTools(deps: AgentToolsDeps): AgentToolset {
     }
 
     await new TimelineRepo(db, locationId).add({
+      actor: { type: 'assistant', approvedBy: null },
       contactId,
       type: 'appointment_booked',
       refTable: 'appointments',

@@ -21,12 +21,14 @@ To change this workflow, start with these files:
   `Notes.tsx`, `ConfirmDeleteContactDialog.tsx`
 - [src/App.tsx](../../src/App.tsx): the `contacts/:id` route. The old `contacts/:id/preview` address goes to the same page
 
-The contact owner has its own contract: [workflows/contact-owner/CONTEXT.md](../contact-owner/CONTEXT.md).
+The contact owner has its own contract: [workflows/contact-owner/CONTEXT.md](../contact-owner/CONTEXT.md). So does
+editing the name, phone and email: [workflows/contact-edit/CONTEXT.md](../contact-edit/CONTEXT.md).
 
 ## Steps
 
-No AI runs on this page. Timeline entries do not record who made them, so the page names nobody on them. A note shows
-the author name saved with it.
+No AI runs on this page. Each activity row says who made it only from what was saved with it. How that is saved
+and worded has its own contract: [workflows/who-made-it/CONTEXT.md](../who-made-it/CONTEXT.md). A note shows the
+author name saved with it.
 
 | Step | Code | AI | Person |
 |---|---|---|---|
@@ -34,7 +36,7 @@ the author name saved with it.
 | 2. Next action | Shows the open task due soonest, its due date in words ("Due", "Overdue since", "No due date"), and the task's own text as the reason. The button goes to the tasks; with no task it puts the cursor in "Add a task" | None | Decides what to do |
 | 3. Activity | Shows the timeline and notes as one list, newest first, each labelled in words, with a time and, for older days, the date | None | Reads it |
 | 4. Tasks and notes | Saves each add, edit, finish, pin and delete, then reloads that list. The next action and the activity follow without a page reload | None | Adds, edits, finishes, pins or deletes |
-| 5. Side rail | Shows every email and phone, the lead source, the linked deal and its stage. Saves status, owner, tags and custom fields, each in its own section | None | Changes them |
+| 5. Side rail | Shows the name, every email and phone, the lead source, the linked deal and its stage. Edit opens a form for the name, main phone and main email. Marketing messages shows and changes opt-outs (see [opt-outs](../opt-outs/CONTEXT.md)). Saves status, owner, tags and custom fields, each in its own section | None | Changes them |
 | 6. Delete | Kept in the More actions menu. Asks first. Confirming archives the contact and returns to the list, where Archived can restore it | None | Confirms or cancels |
 
 ## Rules
@@ -47,7 +49,7 @@ with sample data, in a browser (`ui-proof/contact-page` in the private project n
 | 1 | The next action is the open task due soonest. Open tasks with no due date come after, oldest first. A finished task never is. With none, the card says "No next action yet" | The four `next action` tests. App, including finishing a task on the page |
 | 2 | The linked deal is the contact's most recently updated open deal, or with none open, its most recently updated closed one, with that status in words. Another contact's deal never shows | The four `linked deal` tests. App |
 | 3 | Activity merges the timeline and the notes, newest first. Every row has a label in words ("Message from Riley", "Note", "Payment received"), never only a colour or an icon. An automation's send step only logs its text, so it reads "Automation text, logged only, not sent", never as a delivered message. A row from an earlier day shows its date | The `activity` and `when text` tests. App, including a greyscale capture |
-| 4 | Nobody is named as having made a change unless that was saved with it: a note shows its saved author, a timeline row names nobody | `names who wrote a note only from the author saved with it...`. App |
+| 4 | Nobody is named as having made a change unless that was saved with it: a note shows its saved author, a timeline row shows its saved maker, and an older row with none names nobody | `names who wrote a note only from the author saved with it...`. App |
 | 5 | Everything the old contact page could do still works here: every phone and email and the source show; status, owner, tags and custom fields each save and are still there after a reload; tasks add, edit, finish and delete; notes add, edit, pin and delete | App, each checked after a reload |
 | 6 | Opening the page only reads | App: every request the page makes on load is a read |
 | 7 | Delete is only in the More actions menu. Cancelling changes nothing. Confirming archives the contact and returns to the list | App |
@@ -82,7 +84,8 @@ with sample data, in a browser (`ui-proof/contact-page` in the private project n
 - Suggestion review is not on the page. OpenLevel has nowhere to keep suggestions and no way to approve one yet. A
   review card (the exact change, its source, Approve, Edit, Dismiss) comes back when real suggestions exist.
 - A note shows twice: once in the activity, once in the Notes section where it is edited.
-- Timeline entries do not record who made them ("Who made each change" is missing), so no row says "Saved by".
+- Older timeline rows and some new ones (recorded payments) name nobody. See
+  [who-made-it](../who-made-it/CONTEXT.md).
 - Email and calls are not captured. The activity shows only what the app already stores: texts, notes, payments,
   automation steps and old AI drafts.
 - One deal is shown. A contact with several open deals shows the most recently updated one. The deal is changed on the

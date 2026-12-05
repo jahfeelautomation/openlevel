@@ -135,6 +135,7 @@ export function invoicesRoute(deps: {
     if (!invoice) return refuse(c, await repo.get(id))
     if (invoice.contact_id) {
       await new TimelineRepo(deps.db, loc).add({
+        actor: { type: 'person', operatorId: c.get('operatorId') },
         contactId: invoice.contact_id,
         type: 'invoice_sent',
         refTable: 'invoices',

@@ -211,6 +211,13 @@ CREATE TABLE IF NOT EXISTS timeline_events (
 );
 CREATE INDEX IF NOT EXISTS timeline_by_contact
   ON timeline_events(location_id, contact_id, occurred_at DESC);
+-- Who made each timeline entry (workflows/who-made-it/CONTEXT.md). Older rows stay NULL and
+-- name nobody. actor_id is a person's operator id or an automation's workflow id;
+-- approved_by is the person who approved something the assistant drafted.
+ALTER TABLE timeline_events ADD COLUMN IF NOT EXISTS actor_type text
+  CHECK (actor_type IN ('person','assistant','automation','contact','public'));
+ALTER TABLE timeline_events ADD COLUMN IF NOT EXISTS actor_id text;
+ALTER TABLE timeline_events ADD COLUMN IF NOT EXISTS approved_by text;
 
 -- Contact notes (slice 21): free-text notes an operator pins to a contact
 -- record. Pinned notes float to the top; within a pin group, newest first.
@@ -1248,3 +1255,30 @@ CREATE TABLE IF NOT EXISTS opportunity_status_changes (
 );
 CREATE INDEX IF NOT EXISTS opportunity_status_changes_by_deal
   ON opportunity_status_changes(location_id, opportunity_id, created_at DESC);
+
+-- Text and email opt-outs (workflows/opt-outs/CONTEXT.md). One row per phone number or email
+-- address that must not get marketing messages from this location. It follows the address,
+-- not the contact. Opting back in deletes the row; the contact's activity keeps the history.
+-- source: 'keyword' = the customer texted STOP; 'link' = the customer used an email's
+-- unsubscribe link; 'person' = someone on the team marked it.
+CREATE TABLE IF NOT EXISTS opt_outs (
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  channel     text NOT NULL CHECK (channel IN ('sms','email')),
+  address     text NOT NULL,
+  source      text NOT NULL CHECK (source IN ('keyword','link','person')),
+  operator_id text REFERENCES operators(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (location_id, channel, address)
+);
+
+-- Why a deal was lost (workflows/deal-lost-reason/CONTEXT.md). Optional, written by a person when they mark
+-- it lost. The deal keeps only its current reason (cleared when it leaves Lost); each status change keeps the
+-- reason it was saved with.
+ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS lost_reason text;
+ALTER TABLE opportunity_status_changes ADD COLUMN IF NOT EXISTS reason text;
+
+-- Task owner and priority (workflows/task-owner/CONTEXT.md). A person picks both. The owner is someone on the
+-- location's team, or nobody; the priority is low, normal or high.
+ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS assignee text;
+ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS priority text NOT NULL DEFAULT 'normal'
+  CHECK (priority IN ('low', 'normal', 'high'));

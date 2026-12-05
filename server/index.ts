@@ -62,6 +62,7 @@ import { publicFormsRoute } from './routes/public-forms'
 import { publicFunnelsRoute } from './routes/public-funnels'
 import { publicProposalsRoute } from './routes/public-proposals'
 import { publicReviewsRoute } from './routes/public-reviews'
+import { publicUnsubscribeRoute } from './routes/public-unsubscribe'
 import { publicSurveysRoute } from './routes/public-surveys'
 import { publicTriggerLinksRoute } from './routes/public-trigger-links'
 import { reportingRoute } from './routes/reporting'
@@ -124,6 +125,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/public/f', publicFunnelsRoute({ db: deps.db, dispatch: deps.dispatch }))
   app.route('/api/public/forms', publicFormsRoute({ db: deps.db, dispatch: deps.dispatch }))
   app.route('/api/public/reviews', publicReviewsRoute({ db: deps.db }))
+  // Campaign email unsubscribe links (workflows/opt-outs/CONTEXT.md). Asks on GET, opts out on POST.
+  app.route('/api/public/unsubscribe', publicUnsubscribeRoute({ db: deps.db }))
   app.route('/api/public/courses', publicCoursesRoute({ db: deps.db }))
   app.route('/api/public/blog', publicBlogRoute({ db: deps.db }))
   // Public hosted community space — read-only feed of published communities.

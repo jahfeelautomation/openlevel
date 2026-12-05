@@ -5,6 +5,7 @@ import { PageSpinner } from '../../components/ui/spinner'
 import { ApiError, type Contact, type NewOpportunity, type Opportunity, type Pipeline, api } from '../../lib/api'
 import { cn, formatMoney } from '../../lib/utils'
 import { useTenant } from '../../state/location'
+import { LostDealDialog } from './LostDealDialog'
 import { NewOpportunityDialog } from './NewOpportunityDialog'
 import { OpportunityCard } from './OpportunityCard'
 
@@ -32,6 +33,9 @@ export function OpportunitiesPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [dragOverStage, setDragOverStage] = useState<string | null>(null)
   const [dialogStageId, setDialogStageId] = useState<string | null>(null)
+  // The deal being marked lost, while the "why was it lost" question is open (workflows/deal-lost-reason).
+  const [losing, setLosing] = useState<Opportunity | null>(null)
+  const [lostReasons, setLostReasons] = useState<{ reason: string; count: number }[]>([])
 
   // Load pipelines + contacts when the sub-account changes, or on Try again.
   // A failed load shows the failure screen, never "No pipelines yet".
@@ -67,6 +71,16 @@ export function OpportunitiesPage() {
       active = false
     }
   }, [loc, pipelineId, attempt])
+
+  // This location's lost deals counted by reason. Only used to suggest and to show; a failure just shows none.
+  const loadLostReasons = () => {
+    if (!loc) return
+    api
+      .lostReasons(loc)
+      .then((r) => setLostReasons(r.reasons))
+      .catch(() => setLostReasons([]))
+  }
+  useEffect(loadLostReasons, [loc, attempt])
 
   const pipeline = pipelines.find((p) => p.id === pipelineId)
   const stages = pipeline?.stages ?? []
@@ -120,11 +134,26 @@ export function OpportunitiesPage() {
     api.moveOpportunity(loc, id, stageId).catch(afterFailure)
   }
 
-  function setStatusOf(id: string, next: 'won' | 'lost') {
+  function setWon(id: string) {
     if (!loc) return
     setNotice(null)
-    setOpps((prev) => prev.map((o) => (o.id === id ? { ...o, status: next } : o)))
-    api.setOpportunityStatus(loc, id, next).catch(afterFailure)
+    setOpps((prev) => prev.map((o) => (o.id === id ? { ...o, status: 'won' } : o)))
+    api.setOpportunityStatus(loc, id, 'won').catch(afterFailure)
+  }
+
+  /** Marks the deal lost with the reason the person gave (or none). Closes the question either way. */
+  async function markLost(id: string, reason: string | null) {
+    if (!loc) return
+    setNotice(null)
+    try {
+      const r = await api.setOpportunityStatus(loc, id, 'lost', reason)
+      setOpps((prev) => prev.map((o) => (o.id === id ? r.opportunity : o)))
+    } catch (e) {
+      afterFailure(e)
+    } finally {
+      setLosing(null)
+      loadLostReasons()
+    }
   }
 
   /**
@@ -210,6 +239,20 @@ export function OpportunitiesPage() {
         </div>
       )}
 
+      {lostReasons.length > 0 && (
+        <details className="border-b border-slate-200 bg-white px-4 py-2 text-sm lg:px-6" data-testid="lost-reasons">
+          <summary className="cursor-pointer font-medium text-slate-600">Why deals were lost</summary>
+          <ul className="mt-2 space-y-1 pb-1">
+            {lostReasons.map((r) => (
+              <li key={r.reason} className="flex justify-between gap-4 text-slate-600">
+                <span className="break-words">{r.reason}</span>
+                <span className="shrink-0 tabular-nums text-slate-400">{r.count}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {/* overflow-x-auto + shrink-0 lanes = kanban scrolls horizontally on all viewports */}
       <div className="ol-scroll min-h-0 flex-1 overflow-x-auto bg-slate-50 p-4">
         <div className="flex h-full min-h-[400px] gap-4">
@@ -249,8 +292,8 @@ export function OpportunitiesPage() {
                       opp={opp}
                       contactName={nameFor(opp)}
                       onDragStart={() => setDragOverStage(null)}
-                      onWon={(id) => setStatusOf(id, 'won')}
-                      onLost={(id) => setStatusOf(id, 'lost')}
+                      onWon={setWon}
+                      onLost={() => setLosing(opp)}
                     />
                   ))}
                   <button
@@ -267,6 +310,15 @@ export function OpportunitiesPage() {
           })}
         </div>
       </div>
+
+      {losing && (
+        <LostDealDialog
+          dealName={losing.name}
+          pastReasons={lostReasons.map((r) => r.reason)}
+          onCancel={() => setLosing(null)}
+          onConfirm={(reason) => markLost(losing.id, reason)}
+        />
+      )}
 
       {dialogStageId !== null && (
         <NewOpportunityDialog

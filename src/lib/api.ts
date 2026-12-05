@@ -5,6 +5,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The error response's JSON, for the few callers that show more than the message. */
+    public data?: unknown,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -19,13 +21,15 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     let message = `request failed (${res.status})`
+    let data: unknown
     try {
-      const data = (await res.json()) as { error?: string }
-      if (data.error) message = data.error
+      data = await res.json()
+      const error = (data as { error?: unknown } | null)?.error
+      if (typeof error === 'string' && error) message = error
     } catch {
       /* non-JSON error body — keep the status message */
     }
-    throw new ApiError(res.status, message)
+    throw new ApiError(res.status, message, data)
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
@@ -70,6 +74,16 @@ export interface Contact {
   /** The person on this location's team who looks after the contact; null = no
    *  owner. Set via setContactOwner. */
   owner_id?: string | null
+}
+
+/** A phone number or email that must not get marketing messages (workflows/opt-outs/CONTEXT.md). */
+export interface OptOut {
+  channel: 'sms' | 'email'
+  address: string
+  /** 'keyword' = the customer texted STOP; 'link' = the customer used an email's unsubscribe link;
+   *  'person' = someone on the team marked it. */
+  source: 'keyword' | 'link' | 'person'
+  created_at: string
 }
 
 /** Someone with access to a location, as the owner picker sees them. */
@@ -374,6 +388,14 @@ export interface TimelineEvent {
   ref_id: string | null
   payload: Record<string, unknown>
   occurred_at: string
+  /** Who made it (workflows/who-made-it/CONTEXT.md). null: nobody was saved with it. */
+  actor_type: 'person' | 'assistant' | 'automation' | 'contact' | 'public' | null
+  /** A team member's name, only someone with access to this location, or the automation's name. */
+  actor_name: string | null
+  /** Whether a person approved what the assistant drafted. */
+  approved: boolean
+  /** That person's name, under the same rule as actor_name. */
+  approved_by_name: string | null
 }
 
 /** A free-text note on a contact record (the GHL "Notes" panel). Pinned notes
@@ -397,9 +419,14 @@ export interface ContactTask {
   body: string | null
   due_at: string | null
   completed_at: string | null
+  /** The team member who owns it, or null. Contract: workflows/task-owner/CONTEXT.md */
+  assignee?: string | null
+  priority?: TaskPriority
   created_at: string
   updated_at: string
 }
+
+export type TaskPriority = 'low' | 'normal' | 'high'
 
 /** A task in the global worklist, carrying the name of the contact it hangs off. */
 export interface ContactTaskWithContact extends ContactTask {
@@ -442,6 +469,8 @@ export interface Opportunity {
   status: OpportunityStatus
   source: string | null
   assignee: string | null
+  /** Why it was lost, when a person gave a reason. Only set while the status is lost. */
+  lost_reason?: string | null
   created_at: string
   updated_at: string
 }
@@ -1900,7 +1929,7 @@ export const api = {
       body: JSON.stringify(input),
     }),
   contact: (loc: string, id: string) =>
-    req<{ contact: Contact; timeline: TimelineEvent[] }>(`/loc/${loc}/contacts/${id}`),
+    req<{ contact: Contact; timeline: TimelineEvent[]; opt_outs?: OptOut[] }>(`/loc/${loc}/contacts/${id}`),
   // Archived (soft-deleted) contacts — the "Archived" view, newest-archived first.
   archivedContacts: (loc: string) =>
     req<{ contacts: Contact[] }>(`/loc/${loc}/contacts/archived`),
@@ -1921,8 +1950,35 @@ export const api = {
     }),
   // The people with access to this location (id and name only), for the owner picker.
   team: (loc: string) => req<{ team: TeamMember[] }>(`/loc/${loc}/team`),
+  /** A person assigns a conversation, or clears it with null. Contract: workflows/conversation-assign/CONTEXT.md */
+  assignConversation: (loc: string, id: string, operatorId: string | null) =>
+    req<{ ok: true; conversation: Conversation }>(`/loc/${loc}/conversations/${id}/assignee`, {
+      method: 'PUT',
+      body: JSON.stringify({ operatorId }),
+    }),
+  closeConversation: (loc: string, id: string) =>
+    req<{ ok: true; conversation: Conversation }>(`/loc/${loc}/conversations/${id}/close`, { method: 'POST' }),
+  reopenConversation: (loc: string, id: string) =>
+    req<{ ok: true; conversation: Conversation }>(`/loc/${loc}/conversations/${id}/reopen`, { method: 'POST' }),
   // Set the contact owner, or null for no owner. The server refuses anyone not on
   // this location's team with "Pick someone on this team."
+  /** A person opts the main phone or email out of marketing messages, or undoes one a person made. */
+  optOutContact: (loc: string, id: string, channel: 'sms' | 'email') =>
+    req<{ ok: true }>(`/loc/${loc}/contacts/${id}/opt-outs`, { method: 'POST', body: JSON.stringify({ channel }) }),
+  undoContactOptOut: (loc: string, id: string, channel: 'sms' | 'email') =>
+    req<{ ok: true }>(`/loc/${loc}/contacts/${id}/opt-outs/${channel}`, { method: 'DELETE' }),
+  /** A person's edit of the name, main phone or main email. `was` is what the form loaded.
+   *  Contract: workflows/contact-edit/CONTEXT.md */
+  editContact: (
+    loc: string,
+    id: string,
+    edit: { name?: string | null; phone?: string | null; email?: string | null },
+    was: { name: string | null; phone: string | null; email: string | null },
+  ) =>
+    req<{ ok: true; contact: Contact; changed: boolean }>(`/loc/${loc}/contacts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ ...edit, was }),
+    }),
   setContactOwner: (loc: string, id: string, ownerId: string | null) =>
     req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/owner`, {
       method: 'PUT',
@@ -1953,7 +2009,7 @@ export const api = {
   createContactTask: (
     loc: string,
     contactId: string,
-    input: { title: string; body?: string | null; dueAt?: string | null },
+    input: { title: string; body?: string | null; dueAt?: string | null; assigneeId?: string | null; priority?: TaskPriority },
   ) =>
     req<{ ok: true; task: ContactTask }>(`/loc/${loc}/contacts/${contactId}/tasks`, {
       method: 'POST',
@@ -1963,7 +2019,14 @@ export const api = {
     loc: string,
     contactId: string,
     taskId: string,
-    patch: { title?: string; body?: string | null; dueAt?: string | null; completed?: boolean },
+    patch: {
+      title?: string
+      body?: string | null
+      dueAt?: string | null
+      completed?: boolean
+      assigneeId?: string | null
+      priority?: TaskPriority
+    },
   ) =>
     req<{ ok: true; task: ContactTask }>(`/loc/${loc}/contacts/${contactId}/tasks/${taskId}`, {
       method: 'PATCH',
@@ -2130,7 +2193,8 @@ export const api = {
 
   conversations: (loc: string) => req<{ conversations: Conversation[] }>(`/loc/${loc}/conversations`),
   thread: (loc: string, id: string) =>
-    req<{ conversation: Conversation; messages: Message[] }>(`/loc/${loc}/conversations/${id}`),
+    // textOptedOut: the customer texted STOP, so nothing can be texted to them (workflows/opt-outs/CONTEXT.md).
+    req<{ conversation: Conversation; messages: Message[]; textOptedOut?: boolean }>(`/loc/${loc}/conversations/${id}`),
   /** Repeating a sendKey returns the first result instead of sending again. */
   sendMessage: (loc: string, id: string, body: string, sendKey: string) =>
     req<{ ok: true; message: Message }>(`/loc/${loc}/conversations/${id}/messages`, {
@@ -2228,11 +2292,13 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ stageId }),
     }),
-  setOpportunityStatus: (loc: string, id: string, status: OpportunityStatus) =>
+  setOpportunityStatus: (loc: string, id: string, status: OpportunityStatus, lostReason?: string | null) =>
     req<{ ok: true; opportunity: Opportunity }>(`/loc/${loc}/opportunities/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(lostReason === undefined ? { status } : { status, lostReason }),
     }),
+  /** This location's lost deals counted by reason. Contract: workflows/deal-lost-reason/CONTEXT.md */
+  lostReasons: (loc: string) => req<{ reasons: { reason: string; count: number }[] }>(`/loc/${loc}/opportunities/lost-reasons`),
 
   calendars: (loc: string) => req<{ calendars: Calendar[] }>(`/loc/${loc}/calendars`),
   createCalendar: (loc: string, input: NewCalendar) =>

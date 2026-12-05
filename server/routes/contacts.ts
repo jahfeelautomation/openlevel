@@ -8,9 +8,11 @@ import { coerceCustomFieldValue } from '../lib/custom-field-key'
 import { eventKey, tagAddedEvent, taskCompletedEvent } from '../lib/event-key'
 import { ContactNotesRepo } from '../repos/contact-notes-repo'
 import { ContactTasksRepo } from '../repos/contact-tasks-repo'
-import { ContactsRepo } from '../repos/contacts-repo'
+import { normalizeEmail, normalizePhone } from '../lib/contact-match'
+import { ContactsRepo, type DetailsEdit } from '../repos/contacts-repo'
 import { CustomFieldsRepo } from '../repos/custom-fields-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
+import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
 
 // Operator-typed new contact. All three fields are optional and trimmed; the
@@ -49,6 +51,9 @@ const createTaskSchema = z.object({
   // A due date is optional; a non-empty string (date or datetime). Omitted/cleared
   // tasks simply have no due status in the worklist math.
   dueAt: z.string().min(1).nullish(),
+  // Owner (someone on this team, or null) and priority. Contract: workflows/task-owner/CONTEXT.md
+  assigneeId: z.string().trim().min(1).nullish(),
+  priority: z.enum(['low', 'normal', 'high']).optional(),
 })
 
 // Any one editable field is enough. `completed` is a toggle: true marks done,
@@ -59,13 +64,17 @@ const patchTaskSchema = z
     body: z.string().nullish(),
     dueAt: z.string().min(1).nullish(),
     completed: z.boolean().optional(),
+    assigneeId: z.string().trim().min(1).nullable().optional(),
+    priority: z.enum(['low', 'normal', 'high']).optional(),
   })
   .refine(
     (v) =>
       v.title !== undefined ||
       v.body !== undefined ||
       v.dueAt !== undefined ||
-      v.completed !== undefined,
+      v.completed !== undefined ||
+      v.assigneeId !== undefined ||
+      v.priority !== undefined,
     { message: 'provide at least one field' },
   )
 
@@ -89,6 +98,23 @@ const contactStateSchema = z.object({ state: z.string().trim().nullable() })
 // The contact owner: one person on this location's team, or null for no owner.
 // The key must be present. Contract: workflows/contact-owner/CONTEXT.md
 const contactOwnerSchema = z.object({ ownerId: z.string().trim().min(1).nullable() })
+
+// A person opts the contact's main phone or main email out. Contract: workflows/opt-outs/CONTEXT.md
+const optOutSchema = z.object({ channel: z.enum(['sms', 'email']) })
+
+// A person's edit of the name, main phone or main email. A missing key is left alone; blank or null clears
+// it. `was` is what the form loaded, so a change someone else saved first is never overwritten.
+// Contract: workflows/contact-edit/CONTEXT.md
+const editContactSchema = z
+  .object({
+    name: z.string().max(200).nullish(),
+    phone: z.string().max(40).nullish(),
+    email: z.string().max(320).nullish(),
+    was: z.object({ name: z.string().nullable(), phone: z.string().nullable(), email: z.string().nullable() }),
+  })
+  .refine((v) => v.name !== undefined || v.phone !== undefined || v.email !== undefined, {
+    message: 'change the name, phone or email',
+  })
 
 /**
  * Contacts for the current location. Mounted behind operatorAuth +
@@ -153,7 +179,43 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
     const contact = await new ContactsRepo(deps.db, loc).get(id)
     if (!contact) return c.json({ error: 'not found' }, 404)
     const timeline = await new TimelineRepo(deps.db, loc).listByContact(id)
-    return c.json({ contact, timeline })
+    const opt_outs = await new OptOutsRepo(deps.db, loc).listFor(contact.phones ?? [], contact.emails ?? [])
+    return c.json({ contact, timeline, opt_outs })
+  })
+
+  // A person opts the contact's main phone or main email out of marketing messages, or undoes an opt-out a
+  // person made. Only the customer can undo their own STOP. NOT an AI tool.
+  // Contract: workflows/opt-outs/CONTEXT.md
+  app.post('/:id/opt-outs', zValidator('json', optOutSchema), async (c) => {
+    const loc = c.get('locationId')
+    const contact = await new ContactsRepo(deps.db, loc).get(c.req.param('id'))
+    if (!contact) return c.json({ error: 'not found' }, 404)
+    const { channel } = c.req.valid('json')
+    const address = channel === 'sms' ? contact.phones?.[0] : contact.emails?.[0]
+    if (!address) return c.json({ error: `This contact has no ${channel === 'sms' ? 'phone number' : 'email'} to opt out.` }, 400)
+    await new OptOutsRepo(deps.db, loc).optOut(channel, address, contact.id, { type: 'person', operatorId: c.get('operatorId') })
+    return c.json({ ok: true })
+  })
+
+  app.delete('/:id/opt-outs/:channel', async (c) => {
+    const loc = c.get('locationId')
+    const channel = c.req.param('channel')
+    if (channel !== 'sms' && channel !== 'email') return c.json({ error: 'not found' }, 404)
+    const contact = await new ContactsRepo(deps.db, loc).get(c.req.param('id'))
+    if (!contact) return c.json({ error: 'not found' }, 404)
+    const address = channel === 'sms' ? contact.phones?.[0] : contact.emails?.[0]
+    if (!address) return c.json({ ok: true })
+    const result = await new OptOutsRepo(deps.db, loc).optIn(channel, address, contact.id, {
+      type: 'person',
+      operatorId: c.get('operatorId'),
+    })
+    if (result === 'customer') {
+      return c.json(
+        { error: channel === 'sms' ? 'Only the customer can opt back in, by texting START.' : 'Only the customer can opt back in.' },
+        409,
+      )
+    }
+    return c.json({ ok: true })
   })
 
   // Operator "Delete" — a SOFT delete (archive). The contact drops out of the
@@ -188,6 +250,45 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
     const contact = await new ContactsRepo(deps.db, loc).setState(c.req.param('id'), state)
     if (!contact) return c.json({ error: 'not found' }, 404)
     return c.json({ ok: true, contact })
+  })
+
+  // A person edits the contact's name, main phone or main email. NOT an AI tool.
+  // Contract: workflows/contact-edit/CONTEXT.md
+  app.patch('/:id', zValidator('json', editContactSchema), async (c) => {
+    const loc = c.get('locationId')
+    const body = c.req.valid('json')
+    const edit: DetailsEdit = {}
+    if (body.name !== undefined) edit.name = body.name?.trim() || null
+    if (body.phone !== undefined) {
+      const raw = body.phone?.trim() || null
+      if (raw && !/^\d{10,15}$/.test(raw.replace(/\D/g, ''))) {
+        return c.json({ error: 'Enter the full phone number, with area code.' }, 400)
+      }
+      edit.phone = raw ? normalizePhone(raw) : null
+    }
+    if (body.email !== undefined) {
+      const raw = body.email?.trim() || null
+      if (raw && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) {
+        return c.json({ error: 'Enter an email like name@example.com.' }, 400)
+      }
+      edit.email = raw ? normalizeEmail(raw) : null
+    }
+    const result = await new ContactsRepo(deps.db, loc).editDetails(c.req.param('id'), edit, body.was, c.get('operatorId'))
+    switch (result.kind) {
+      case 'saved':
+        return c.json({ ok: true, contact: result.contact, changed: result.changed })
+      case 'not_found':
+        return c.json({ error: 'not found' }, 404)
+      case 'empty':
+        return c.json({ error: 'Keep a name, phone or email.' }, 400)
+      case 'stale':
+        return c.json({ error: 'Someone else changed this contact. Here is what it says now.', contact: result.contact }, 409)
+      case 'duplicate': {
+        const who = `${result.other.name ?? 'Another contact'}${result.other.archived ? ' (deleted)' : ''}`
+        const what = result.field === 'phone' ? 'phone number' : 'email'
+        return c.json({ error: `${who} already has this ${what}.`, duplicate: result.other }, 409)
+      }
+    }
   })
 
   // Set (or clear) the contact owner. A person picks the owner; this is NOT an AI
@@ -251,14 +352,20 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
 
   app.post('/:id/tasks', zValidator('json', createTaskSchema), async (c) => {
     const loc = c.get('locationId')
-    const { title, body, dueAt } = c.req.valid('json')
-    const task = await new ContactTasksRepo(deps.db, loc).create({
+    const { title, body, dueAt, assigneeId, priority } = c.req.valid('json')
+    const task = await new ContactTasksRepo(deps.db, loc).createByPerson({
       contactId: c.req.param('id'),
       title,
       body: body ?? null,
       dueAt: dueAt ?? null,
+      assigneeId: assigneeId ?? null,
+      priority,
     })
-    return c.json({ ok: true, task }, 201)
+    if (task) return c.json({ ok: true, task }, 201)
+    if (assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(assigneeId, loc))) {
+      return c.json({ error: 'Pick someone on this team.' }, 400)
+    }
+    return c.json({ error: 'not found' }, 404)
   })
 
   app.patch('/:id/tasks/:taskId', zValidator('json', patchTaskSchema), async (c) => {
@@ -268,7 +375,13 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
       c.req.param('taskId'),
       c.req.valid('json'),
     )
-    if (!task) return c.json({ error: 'not found' }, 404)
+    if (!task) {
+      const { assigneeId } = c.req.valid('json')
+      if (assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(assigneeId, loc))) {
+        return c.json({ error: 'Pick someone on this team.' }, 400)
+      }
+      return c.json({ error: 'not found' }, 404)
+    }
     // Marking it done starts the "Task completed" automations. The key is the task and
     // the time it was first marked done, so marking it done again starts nothing new,
     // and if the first start failed, marking it done again starts it.

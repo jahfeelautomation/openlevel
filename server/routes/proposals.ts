@@ -125,6 +125,7 @@ export function proposalsRoute(deps: { db: Database }): Hono<AppEnv> {
     if (!proposal) return c.json({ error: 'not found' }, 404)
     if (proposal.contact_id) {
       await new TimelineRepo(deps.db, loc).add({
+        actor: { type: 'person', operatorId: c.get('operatorId') },
         contactId: proposal.contact_id,
         type: 'proposal_sent',
         refTable: 'proposals',

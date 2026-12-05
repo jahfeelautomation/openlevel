@@ -61,6 +61,44 @@ export class ConversationsRepo extends LocationScopedRepo {
     )
   }
 
+  /**
+   * Assign the conversation to someone on this location's team, or clear it with null
+   * (workflows/conversation-assign/CONTEXT.md). The team check and the write are one statement.
+   * undefined = not in this location, or that person has no access here; nothing changes either way.
+   */
+  async assign(id: string, operatorId: string | null): Promise<Conversation | undefined> {
+    const rows = await this.scopedWrite<Conversation>(
+      `UPDATE conversations SET assignee = $2::text
+        WHERE location_id = $1 AND id = $3
+          AND ($2::text IS NULL OR EXISTS (
+                SELECT 1 FROM operator_locations ol WHERE ol.operator_id = $2::text AND ol.location_id = $1))
+        RETURNING *`,
+      [operatorId, id],
+    )
+    return rows[0]
+  }
+
+  /**
+   * Close or reopen. Only a real change is saved, with one activity row on the contact by that person, in the
+   * same statement, so a double-click or a repeat changes nothing more. undefined = not in this location.
+   */
+  async setStatus(id: string, status: 'open' | 'closed', operatorId: string): Promise<Conversation | undefined> {
+    const rows = await this.scopedWrite<Conversation>(
+      `WITH changed AS (
+         UPDATE conversations SET status = $2
+          WHERE location_id = $1 AND id = $3 AND status IS DISTINCT FROM $2
+          RETURNING *
+       ), logged AS (
+         INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload, actor_type, actor_id)
+         SELECT $4, $1, contact_id, $5, 'conversations', id, '{}'::jsonb, 'person', $6
+           FROM changed WHERE contact_id IS NOT NULL
+       )
+       SELECT * FROM changed`,
+      [status, id, nanoid(), status === 'closed' ? 'conversation_closed' : 'conversation_reopened', operatorId],
+    )
+    return rows[0] ?? (await this.get(id))
+  }
+
   async get(id: string): Promise<Conversation | undefined> {
     const rows = await this.scopedSelect<Conversation>('SELECT * FROM conversations WHERE id=$2', [id])
     return rows[0]

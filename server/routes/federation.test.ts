@@ -267,7 +267,9 @@ test('GATE: POST /confirm refuses a verb that is not a known write tool, touchin
 test('GATE: POST /confirm send_text reaches the rail with the DERIVED e164 (forged e164 ignored)', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT]) // resolve(confirm) -> prepareText -> contacts.get
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([TEXT_CONTACT]) // perform -> prepareText -> contacts.get
+  db.enqueue([]) // not opted out of texts (STOP check)
   const { fn, calls } = fakeSendText({ ok: true, messageId: 'gw1' })
   const res = await postJson(harness(db, { sendText: fn }), '/federation/confirm',
     { verb: 'send_text', params: { contactId: 'c1', body: 'Hi Jane', nonce: 'n1', e164: '+19998887777' } },
@@ -280,7 +282,9 @@ test('GATE: POST /confirm send_text reaches the rail with the DERIVED e164 (forg
 test('GATE: POST /confirm send_text with no rail reports it is not set up, never a false send', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT])
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([TEXT_CONTACT])
+  db.enqueue([]) // not opted out of texts (STOP check)
   const res = await postJson(harness(db, {}), '/federation/confirm',
     { verb: 'send_text', params: { contactId: 'c1', body: 'Hi', nonce: 'n1' } }, { ...auth, ...tenant })
   expect(res.status).toBe(200)

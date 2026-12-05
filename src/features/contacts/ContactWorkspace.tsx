@@ -19,6 +19,7 @@ import {
   type Contact,
   type ContactNote,
   type ContactTask,
+  type OptOut,
   type Opportunity,
   type Pipeline,
   type TimelineEvent,
@@ -28,9 +29,11 @@ import { formatPhone, relativeTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { ConfirmDeleteContactDialog } from './ConfirmDeleteContactDialog'
 import { ContactCustomFields } from './ContactCustomFields'
+import { ContactOptOuts } from './ContactOptOuts'
 import { ContactOwner } from './ContactOwner'
 import { ContactState } from './ContactState'
 import { ContactTags } from './ContactTags'
+import { EditContactDetails } from './EditContactDetails'
 import { Notes } from './Notes'
 import { Tasks } from './Tasks'
 import {
@@ -46,6 +49,7 @@ import {
 interface Loaded {
   contact: Contact
   timeline: TimelineEvent[]
+  optOuts: OptOut[]
   tasks: ContactTask[] | null
   notes: ContactNote[] | null
   deal: LinkedDeal | null | undefined
@@ -61,7 +65,7 @@ async function loadDeal(loc: string, contactId: string): Promise<LinkedDeal | nu
 }
 
 async function load(loc: string, id: string): Promise<Loaded> {
-  const { contact, timeline } = await api.contact(loc, id)
+  const { contact, timeline, opt_outs } = await api.contact(loc, id)
   const [tasks, notes, deal] = await Promise.allSettled([
     api.contactTasks(loc, id),
     api.contactNotes(loc, id),
@@ -70,6 +74,7 @@ async function load(loc: string, id: string): Promise<Loaded> {
   return {
     contact,
     timeline,
+    optOuts: opt_outs ?? [],
     tasks: ok(tasks)?.tasks ?? null,
     notes: ok(notes)?.notes ?? null,
     deal: deal.status === 'fulfilled' ? deal.value : undefined,
@@ -95,6 +100,7 @@ export function ContactWorkspace() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [menu, setMenu] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [editing, setEditing] = useState(false)
 
   useEffect(() => {
     if (!loc || !id) return
@@ -140,6 +146,19 @@ export function ContactWorkspace() {
     const el = document.getElementById('contact-tasks')
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     if (add) el?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+  }
+
+  /** After an edit (or finding someone else changed the contact): show it, then fetch the new activity row. */
+  function contactChanged(next: Contact) {
+    setData((d) => (d ? { ...d, contact: next } : d))
+    api
+      .contact(loc!, id!)
+      .then((r) =>
+        setData((d) =>
+          d && d.contact.id === r.contact.id ? { ...d, contact: r.contact, timeline: r.timeline, optOuts: r.opt_outs ?? [] } : d,
+        ),
+      )
+      .catch(() => undefined)
   }
 
   async function archive() {
@@ -217,16 +236,41 @@ export function ContactWorkspace() {
             aria-labelledby="details-heading"
             data-testid="details"
           >
-            <h2 id="details-heading" className="text-xl font-semibold text-slate-900">
-              Contact details
-            </h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="details-heading" className="text-xl font-semibold text-slate-900">
+                Contact details
+              </h2>
+              {editing ? null : (
+                <button
+                  type="button"
+                  onClick={() => setEditing(true)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Edit
+                </button>
+              )}
+            </div>
+            {editing ? (
+              <EditContactDetails
+                key={contact.id}
+                locationId={loc}
+                contact={contact}
+                onChanged={contactChanged}
+                onClose={() => setEditing(false)}
+              />
+            ) : null}
             <dl className="mt-4 space-y-4 text-sm">
-              <Detail label={contact.emails.length > 1 ? 'Emails' : 'Email'}>
-                {contact.emails.length ? contact.emails.map((e) => <div key={e}>{e}</div>) : 'None saved'}
-              </Detail>
-              <Detail label={contact.phones.length > 1 ? 'Phones' : 'Phone'}>
-                {contact.phones.length ? contact.phones.map((p) => <div key={p}>{formatPhone(p)}</div>) : 'None saved'}
-              </Detail>
+              {editing ? null : (
+                <>
+                  <Detail label="Name">{contact.name?.trim() || 'None saved'}</Detail>
+                  <Detail label={contact.emails.length > 1 ? 'Emails' : 'Email'}>
+                    {contact.emails.length ? contact.emails.map((e) => <div key={e}>{e}</div>) : 'None saved'}
+                  </Detail>
+                  <Detail label={contact.phones.length > 1 ? 'Phones' : 'Phone'}>
+                    {contact.phones.length ? contact.phones.map((p) => <div key={p}>{formatPhone(p)}</div>) : 'None saved'}
+                  </Detail>
+                </>
+              )}
               <Detail label="Lead source">{sourceText(contact.source)}</Detail>
               <Detail label="Linked deal">
                 {deal === undefined ? 'Could not load deals' : deal ? `${deal.deal.name} (${deal.pipeline})` : 'No deal'}
@@ -234,6 +278,7 @@ export function ContactWorkspace() {
               {stage ? <Detail label="Deal stage">{stage}</Detail> : null}
             </dl>
             <div className="mt-5 space-y-3">
+              <ContactOptOuts locationId={loc} contact={contact} optOuts={data.optOuts} onChanged={() => contactChanged(contact)} />
               <ContactState locationId={loc} contactId={contact.id} initialState={contact.state} />
               <ContactOwner locationId={loc} contactId={contact.id} initialOwnerId={contact.owner_id} />
               <ContactTags locationId={loc} contactId={contact.id} initialTags={contact.tags} />
@@ -358,7 +403,7 @@ function ActivityItem({ row }: { row: ActivityRow }) {
         {row.detail ? (
           <p className="mt-0.5 break-words text-sm text-slate-700">{quoted ? `“${row.detail}”` : row.detail}</p>
         ) : null}
-        {row.by ? <p className="mt-0.5 text-xs text-slate-500">Note by {row.by}</p> : null}
+        {row.by ? <p className="mt-0.5 text-xs text-slate-500">{row.by}</p> : null}
       </div>
     </li>
   )

@@ -1,6 +1,7 @@
 // Pure helpers for the contact page (workflows/contact-page/CONTEXT.md).
 // They only arrange data the app already saved. Nothing here saves, sends or invents anything.
-import type { Contact, ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
+import type { Contact, ContactNote, ContactTask, OptOut, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
+import { formatPhone } from '../../lib/utils'
 
 const time = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : Number.NaN)
 
@@ -36,7 +37,7 @@ export interface ActivityRow {
   kind: 'inbound' | 'outbound' | 'note' | 'payment' | 'draft' | 'other'
   title: string
   detail: string | null
-  /** Who wrote it, only when that was saved with it (a note's author). Timeline rows store nobody. */
+  /** Who made it, in words, only from what was saved with it: a note's author, a timeline row's maker. */
   by: string | null
   at: string
 }
@@ -47,10 +48,30 @@ const humanize = (type: string) => {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Activity'
 }
 
+/** Who made a timeline row, from its saved maker only. Never from the text inside the row. */
+export function madeByText(first: string, ev: TimelineEvent): string | null {
+  switch (ev.actor_type) {
+    case 'person':
+      return `By ${ev.actor_name ?? 'a team member'}`
+    case 'assistant':
+      return ev.approved
+        ? `Drafted by the assistant, approved by ${ev.approved_by_name ?? 'a team member'}`
+        : 'By the assistant, with no approval'
+    case 'automation':
+      return ev.actor_name ? `By the automation "${ev.actor_name}"` : 'By an automation'
+    case 'contact':
+      return `By ${first}`
+    case 'public':
+      return 'From a public page'
+    default:
+      return null
+  }
+}
+
 function rowOf(first: string, ev: TimelineEvent): ActivityRow {
   const p = ev.payload as { direction?: string; channel?: unknown; body?: unknown }
   const detail = typeof p.body === 'string' && p.body.trim() ? p.body : null
-  const base = { id: ev.id, detail, by: null, at: ev.occurred_at }
+  const base = { id: ev.id, detail, by: madeByText(first, ev), at: ev.occurred_at }
   if (ev.type === 'message' && p.direction === 'inbound') {
     return { ...base, kind: 'inbound', title: `${channelWord(p.channel)} from ${first}` }
   }
@@ -58,6 +79,23 @@ function rowOf(first: string, ev: TimelineEvent): ActivityRow {
     return { ...base, kind: 'outbound', title: `${channelWord(p.channel)} to ${first}` }
   }
   if (ev.type === 'payment_received') return { ...base, kind: 'payment', title: 'Payment received' }
+  if (ev.type === 'opted_out' || ev.type === 'opted_in') {
+    const o = ev.payload as { channel?: unknown; address?: unknown; source?: unknown }
+    const email = o.channel === 'email'
+    const what = email ? 'marketing email' : 'marketing texts'
+    const title = ev.type === 'opted_out' ? `Opted out of ${what}` : `Opted back in to ${what}`
+    const where = typeof o.address === 'string' ? (email ? o.address : formatPhone(o.address)) : ''
+    const how =
+      o.source === 'keyword' && !email
+        ? `Texted ${ev.type === 'opted_out' ? 'STOP' : 'START'} from ${where}`
+        : o.source === 'link'
+          ? `Used the unsubscribe link for ${where}`
+          : `Marked for ${where}`
+    return { ...base, kind: 'other', title, detail: where ? how : null }
+  }
+  if (ev.type === 'contact_edited') {
+    return { ...base, kind: 'other', title: 'Contact details changed', detail: editedText(ev.payload.changes) }
+  }
   if (ev.type === 'agent_draft') return { ...base, kind: 'draft', title: 'Old AI draft, never sent' }
   if (ev.type === 'automation_action') {
     // An automation's "send" step only logs the text today. Say so, so it never reads as delivered.
@@ -76,7 +114,7 @@ export function activityOf(first: string, timeline: TimelineEvent[], notes: Cont
       kind: 'note' as const,
       title: 'Note',
       detail: n.body,
-      by: n.author?.trim() || null,
+      by: n.author?.trim() ? `By ${n.author.trim()}` : null,
       at: n.created_at,
     })),
   ]
@@ -98,4 +136,63 @@ export function whenText(iso: string, now: Date = new Date()): string {
     ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
   })
   return `${day}, ${time}`
+}
+
+/** The edit form's three boxes, as a person types them. */
+export interface DetailsForm {
+  name: string
+  phone: string
+  email: string
+}
+
+/** The form starts from the saved name, main phone and main email. Other saved numbers are not shown here. */
+export function detailsFormOf(contact: Pick<Contact, 'name' | 'phones' | 'emails'>): DetailsForm {
+  return { name: contact.name ?? '', phone: formatPhone(contact.phones[0]), email: contact.emails[0] ?? '' }
+}
+
+/** Only the boxes the person changed; blank clears. null when nothing changed, so nothing is sent. */
+export function editOf(
+  start: DetailsForm,
+  now: DetailsForm,
+): Partial<Record<keyof DetailsForm, string | null>> | null {
+  const out: Partial<Record<keyof DetailsForm, string | null>> = {}
+  for (const f of ['name', 'phone', 'email'] as const) {
+    const v = now[f].trim()
+    if (v !== start[f].trim()) out[f] = v || null
+  }
+  return Object.keys(out).length ? out : null
+}
+
+const fieldWord = { name: 'Name', phone: 'Phone', email: 'Email' } as const
+
+/** "Name: Mia to Maria. Email added: x." from the changes saved with an edit row. */
+function editedText(changes: unknown): string | null {
+  if (!Array.isArray(changes)) return null
+  const parts = changes.flatMap((c: { field?: unknown; from?: unknown; to?: unknown }) => {
+    if (c.field !== 'name' && c.field !== 'phone' && c.field !== 'email') return []
+    const show = (v: unknown) => (typeof v !== 'string' || !v ? null : c.field === 'phone' ? formatPhone(v) : v)
+    const from = show(c.from)
+    const to = show(c.to)
+    const word = fieldWord[c.field]
+    if (from && to) return [`${word}: ${from} to ${to}.`]
+    if (to) return [`${word} added: ${to}.`]
+    if (from) return [`${word} removed: ${from}.`]
+    return []
+  })
+  return parts.length ? parts.join(' ') : null
+}
+
+/** Whether the contact's main phone or email can get marketing messages, in words, and who opted it out. */
+export function optOutText(
+  channel: 'sms' | 'email',
+  contact: Pick<Contact, 'phones' | 'emails'>,
+  optOuts: OptOut[],
+): { text: string; optedOut: boolean; byCustomer: boolean } {
+  const address = channel === 'sms' ? contact.phones[0] : contact.emails[0]
+  if (!address) return { text: channel === 'sms' ? 'No phone number' : 'No email', optedOut: false, byCustomer: false }
+  const o = optOuts.find((x) => x.channel === channel && x.address === address)
+  if (!o) return { text: channel === 'sms' ? 'Can get marketing texts' : 'Can get marketing email', optedOut: false, byCustomer: false }
+  if (o.source === 'keyword') return { text: 'Opted out: texted STOP', optedOut: true, byCustomer: true }
+  if (o.source === 'link') return { text: 'Opted out: unsubscribe link', optedOut: true, byCustomer: true }
+  return { text: 'Opted out by the team', optedOut: true, byCustomer: false }
 }

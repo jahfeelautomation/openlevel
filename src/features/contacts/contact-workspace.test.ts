@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
-import { activityOf, firstNameOf, linkedDealOf, nextActionOf, whenText } from './contact-workspace'
+import { activityOf, detailsFormOf, editOf, firstNameOf, linkedDealOf, nextActionOf, optOutText, whenText } from './contact-workspace'
 
 const task = (id: string, over: Partial<ContactTask> = {}): ContactTask => ({
   id,
@@ -102,7 +102,13 @@ describe('linked deal', () => {
   })
 })
 
-const ev = (id: string, type: string, payload: Record<string, unknown>, at: string): TimelineEvent => ({
+const ev = (
+  id: string,
+  type: string,
+  payload: Record<string, unknown>,
+  at: string,
+  over: Partial<TimelineEvent> = {},
+): TimelineEvent => ({
   id,
   contact_id: 'c1',
   type,
@@ -110,6 +116,11 @@ const ev = (id: string, type: string, payload: Record<string, unknown>, at: stri
   ref_id: null,
   payload,
   occurred_at: at,
+  actor_type: null,
+  actor_name: null,
+  approved: false,
+  approved_by_name: null,
+  ...over,
 })
 const note = (id: string, body: string, author: string | null, at: string): ContactNote => ({
   id,
@@ -159,7 +170,7 @@ describe('activity', () => {
     ])
   })
 
-  test('names who wrote a note only from the author saved with it, and nobody on timeline rows', () => {
+  test('names who wrote a note only from the author saved with it, and nobody on a row saved without one', () => {
     const rows = activityOf(
       'Riley',
       [ev('e1', 'message', { direction: 'inbound', channel: 'sms', body: 'Hi' }, '2026-12-02T10:00:00Z')],
@@ -168,9 +179,37 @@ describe('activity', () => {
         note('n2', 'Unsigned', null, '2026-12-02T09:00:00Z'),
       ],
     )
-    expect(rows.find((r) => r.id === 'n1')?.by).toBe('Mia Sample')
+    expect(rows.find((r) => r.id === 'n1')?.by).toBe('By Mia Sample')
     expect(rows.find((r) => r.id === 'n2')?.by).toBeNull()
     expect(rows.find((r) => r.id === 'e1')?.by).toBeNull()
+  })
+
+  test('says who made each timeline row, in words, only from what was saved with it', () => {
+    const at = '2026-12-02T10:00:00Z'
+    const row = (over: Partial<TimelineEvent>) => activityOf('Riley', [ev('x', 'some_kind', {}, at, over)], [])[0]!.by
+    expect(row({ actor_type: 'person', actor_name: 'Zoe Park' })).toBe('By Zoe Park')
+    expect(row({ actor_type: 'person', actor_name: null })).toBe('By a team member')
+    expect(row({ actor_type: 'assistant', approved: true, approved_by_name: 'Zoe Park' })).toBe(
+      'Drafted by the assistant, approved by Zoe Park',
+    )
+    expect(row({ actor_type: 'assistant', approved: true, approved_by_name: null })).toBe(
+      'Drafted by the assistant, approved by a team member',
+    )
+    expect(row({ actor_type: 'assistant', approved: false })).toBe('By the assistant, with no approval')
+    expect(row({ actor_type: 'automation', actor_name: 'Welcome series' })).toBe('By the automation "Welcome series"')
+    expect(row({ actor_type: 'automation', actor_name: null })).toBe('By an automation')
+    expect(row({ actor_type: 'contact' })).toBe('By Riley')
+    expect(row({ actor_type: 'public' })).toBe('From a public page')
+    expect(row({ actor_type: null, actor_name: 'Zoe Park' })).toBeNull()
+  })
+
+  test('never names anyone from the text inside a row', () => {
+    const rows = activityOf(
+      'Riley',
+      [ev('x', 'message', { direction: 'outbound', channel: 'sms', body: 'Hi', author: 'Zoe Park', by: 'Zoe Park' }, '2026-12-02T10:00:00Z')],
+      [],
+    )
+    expect(rows[0]!.by).toBeNull()
   })
 
   test('says an automation text or email was only logged, never sent', () => {
@@ -219,5 +258,104 @@ describe('when text', () => {
   })
   test('adds the year when it is not this year', () => {
     expect(whenText(new Date(2025, 11, 30, 9, 5).toISOString(), now)).toBe('Dec 30, 2025, 9:05 AM')
+  })
+})
+
+describe('editing the details', () => {
+  const contact = { name: 'Mia Sample', phones: ['+15550100111', '+15550100222'], emails: [] as string[] }
+
+  test('the form starts from the saved name, main phone and main email', () => {
+    expect(detailsFormOf(contact)).toEqual({ name: 'Mia Sample', phone: '(555) 010-0111', email: '' })
+    expect(detailsFormOf({ name: null, phones: [], emails: ['a@example.test'] })).toEqual({ name: '', phone: '', email: 'a@example.test' })
+  })
+
+  test('sends only what the person changed, and nothing when they changed nothing', () => {
+    const start = detailsFormOf(contact)
+    expect(editOf(start, start)).toBeNull()
+    expect(editOf(start, { ...start, name: '  Mia Sample ' })).toBeNull()
+    expect(editOf(start, { ...start, phone: '555 010 0456' })).toEqual({ phone: '555 010 0456' })
+    expect(editOf(start, { ...start, name: 'Maria Lopez', email: 'maria@example.test' })).toEqual({
+      name: 'Maria Lopez',
+      email: 'maria@example.test',
+    })
+    expect(editOf(start, { ...start, phone: '  ' })).toEqual({ phone: null })
+  })
+
+  test('an edit shows in the activity as what changed, from what to what, and who changed it', () => {
+    const changes = [
+      { field: 'name', from: 'Mia Sample', to: 'Maria Lopez' },
+      { field: 'phone', from: '+15550100111', to: '+15550100456' },
+      { field: 'email', from: null, to: 'maria@example.test' },
+      { field: 'phone', from: '+15550100456', to: null },
+    ]
+    const [row] = activityOf('Maria', [ev('e1', 'contact_edited', { changes }, '2026-12-02T10:00:00Z', { actor_type: 'person', actor_name: 'Zoe Park' })], [])
+    expect(row).toMatchObject({
+      kind: 'other',
+      title: 'Contact details changed',
+      detail:
+        'Name: Mia Sample to Maria Lopez. Phone: (555) 010-0111 to (555) 010-0456. Email added: maria@example.test. Phone removed: (555) 010-0456.',
+      by: 'By Zoe Park',
+    })
+  })
+})
+
+describe('opt-outs', () => {
+  test('an opt-out or opt-in shows in the activity in words, with who made it', () => {
+    const at = '2026-12-02T10:00:00Z'
+    const rows = activityOf(
+      'Riley',
+      [
+        ev('a', 'opted_out', { channel: 'sms', address: '+15550100111', source: 'keyword' }, at, { actor_type: 'contact' }),
+        ev('b', 'opted_out', { channel: 'email', address: 'r@example.test', source: 'person' }, at, { actor_type: 'person', actor_name: 'Zoe Park' }),
+        ev('c', 'opted_in', { channel: 'sms', address: '+15550100111', source: 'keyword' }, at, { actor_type: 'contact' }),
+        ev('d', 'opted_out', { channel: 'email', address: 'r@example.test', source: 'link' }, at, { actor_type: 'contact' }),
+      ],
+      [],
+    )
+    expect(rows.map((r) => [r.title, r.detail, r.by])).toEqual([
+      ['Opted out of marketing texts', 'Texted STOP from (555) 010-0111', 'By Riley'],
+      ['Opted out of marketing email', 'Marked for r@example.test', 'By Zoe Park'],
+      ['Opted back in to marketing texts', 'Texted START from (555) 010-0111', 'By Riley'],
+      ['Opted out of marketing email', 'Used the unsubscribe link for r@example.test', 'By Riley'],
+    ])
+  })
+
+  test('the contact details say whether each channel can get marketing messages, and why not', () => {
+    const contact = { phones: ['+15550100111'], emails: ['r@example.test'] }
+    expect(optOutText('sms', contact, [])).toEqual({ text: 'Can get marketing texts', optedOut: false, byCustomer: false })
+    expect(optOutText('sms', contact, [{ channel: 'sms', address: '+15550100111', source: 'keyword', created_at: '2026-12-02T10:00:00Z' }])).toEqual({
+      text: 'Opted out: texted STOP',
+      optedOut: true,
+      byCustomer: true,
+    })
+    expect(optOutText('email', contact, [{ channel: 'email', address: 'r@example.test', source: 'person', created_at: '2026-12-02T10:00:00Z' }])).toEqual({
+      text: 'Opted out by the team',
+      optedOut: true,
+      byCustomer: false,
+    })
+    expect(optOutText('sms', { phones: [], emails: [] }, [])).toEqual({ text: 'No phone number', optedOut: false, byCustomer: false })
+    expect(optOutText('email', contact, [{ channel: 'email', address: 'r@example.test', source: 'link', created_at: '2026-12-02T10:00:00Z' }])).toEqual({
+      text: 'Opted out: unsubscribe link',
+      optedOut: true,
+      byCustomer: true,
+    })
+  })
+})
+
+describe('conversation status rows', () => {
+  test('closing and reopening a conversation show in the activity in words, with who did it', () => {
+    const at = '2026-12-02T10:00:00Z'
+    const rows = activityOf(
+      'Riley',
+      [
+        ev('a', 'conversation_closed', {}, at, { actor_type: 'person', actor_name: 'Zoe Park' }),
+        ev('b', 'conversation_reopened', {}, at, { actor_type: 'person', actor_name: 'Al Diaz' }),
+      ],
+      [],
+    )
+    expect(rows.map((r) => [r.title, r.by])).toEqual([
+      ['Conversation closed', 'By Zoe Park'],
+      ['Conversation reopened', 'By Al Diaz'],
+    ])
   })
 })

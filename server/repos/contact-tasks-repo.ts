@@ -10,6 +10,9 @@ export interface ContactTask {
   due_at: string | null
   /** NULL means open; a timestamp means done. */
   completed_at: string | null
+  /** The person on this location's team who owns it, or null for nobody. */
+  assignee: string | null
+  priority: TaskPriority
   created_at: string
   updated_at: string
 }
@@ -18,6 +21,8 @@ export interface ContactTask {
 export interface ContactTaskWithContact extends ContactTask {
   contact_name: string | null
 }
+
+export type TaskPriority = 'low' | 'normal' | 'high'
 
 export interface ContactTaskInput {
   contactId: string
@@ -37,6 +42,9 @@ export interface ContactTaskPatch {
   body?: string | null
   dueAt?: string | null
   completed?: boolean
+  /** Someone on this location's team, or null for nobody. Anyone else saves nothing. */
+  assigneeId?: string | null
+  priority?: TaskPriority
 }
 
 /**
@@ -81,6 +89,26 @@ export class ContactTasksRepo extends LocationScopedRepo {
   }
 
   /**
+   * A task a person makes, with an owner and a priority (workflows/task-owner/CONTEXT.md). Saved only when the
+   * contact is in this location and the owner (if any) is on its team, checked in the same statement.
+   * undefined = nothing saved.
+   */
+  async createByPerson(
+    input: ContactTaskInput & { assigneeId?: string | null; priority?: TaskPriority },
+  ): Promise<ContactTask | undefined> {
+    const rows = await this.scopedWrite<ContactTask>(
+      `INSERT INTO contact_tasks (id, location_id, contact_id, title, body, due_at, assignee, priority)
+       SELECT $2, $1, $3, $4, $5, $6, $7::text, $8
+        WHERE EXISTS (SELECT 1 FROM contacts WHERE location_id = $1 AND id = $3)
+          AND ($7::text IS NULL OR EXISTS (
+                SELECT 1 FROM operator_locations ol WHERE ol.operator_id = $7::text AND ol.location_id = $1))
+       RETURNING *`,
+      [nanoid(), input.contactId, input.title, input.body ?? null, input.dueAt ?? null, input.assigneeId ?? null, input.priority ?? 'normal'],
+    )
+    return rows[0]
+  }
+
+  /**
    * Patch title/body/due_at and/or toggle completion, bumping updated_at. Bound
    * columns are numbered from $2 ($1 is the location); the `completed` toggle is
    * written as a SQL literal (now() / NULL), so it consumes no param. contact_id
@@ -103,6 +131,14 @@ export class ContactTasksRepo extends LocationScopedRepo {
     if (patch.title !== undefined) push('title', patch.title)
     if (patch.body !== undefined) push('body', patch.body)
     if (patch.dueAt !== undefined) push('due_at', patch.dueAt)
+    if (patch.priority !== undefined) push('priority', patch.priority)
+    // The owner must be on this location's team, checked in the same statement (workflows/task-owner).
+    let ownerCheck = ''
+    if (patch.assigneeId !== undefined) {
+      push('assignee', patch.assigneeId)
+      const n = extra.length + 1
+      ownerCheck = ` AND ($${n}::text IS NULL OR EXISTS (SELECT 1 FROM operator_locations ol WHERE ol.operator_id = $${n}::text AND ol.location_id = $1))`
+    }
     if (patch.completed !== undefined) {
       // Marking a done task done again keeps the first time it was done.
       sets.push(patch.completed ? 'completed_at=COALESCE(completed_at, now())' : 'completed_at=NULL')
@@ -115,7 +151,7 @@ export class ContactTasksRepo extends LocationScopedRepo {
     extra.push(id)
     const idParam = extra.length + 1
     const rows = await this.scopedWrite<ContactTask>(
-      `UPDATE contact_tasks SET ${sets.join(', ')} WHERE location_id=$1 AND contact_id=$${contactParam} AND id=$${idParam} RETURNING *`,
+      `UPDATE contact_tasks SET ${sets.join(', ')} WHERE location_id=$1 AND contact_id=$${contactParam} AND id=$${idParam}${ownerCheck} RETURNING *`,
       extra,
     )
     return rows[0]

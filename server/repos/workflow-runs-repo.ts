@@ -211,9 +211,9 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
     } else if (effect?.kind === 'log_activity') {
       params.push(nanoid(), effect.contactId, JSON.stringify(effect.payload))
       effectSql = `, effect AS (
-        INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, payload)
-        SELECT $7::text, $1::text, $8::text, 'automation_action', 'workflows', $9::jsonb
-        WHERE EXISTS (SELECT 1 FROM advanced))`
+        INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, payload, actor_type, actor_id)
+        SELECT $7::text, $1::text, $8::text, 'automation_action', 'workflows', $9::jsonb, 'automation', a.workflow_id
+        FROM advanced a)`
     } else if (effect?.kind === 'create_task') {
       // An open task for the run's contact, only if that contact is in this location.
       // It goes in with the step, so a crash or a lost claim can't make it twice.

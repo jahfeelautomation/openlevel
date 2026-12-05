@@ -11,6 +11,8 @@ export interface EmailMessage {
   toName?: string
   subject: string
   text: string
+  /** Extra email headers, such as List-Unsubscribe. */
+  headers?: Record<string, string>
   /** Cancels the request when the caller stops waiting. */
   signal?: AbortSignal
 }
