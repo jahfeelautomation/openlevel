@@ -265,7 +265,7 @@ test('completes a task (toggle) and returns it', async () => {
   })
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({ ok: true, task: { id: 't1', completed_at: '2026-06-03T18:00:00Z' } })
-  expect(db.calls[0]?.sql).toMatch(/completed_at=now\(\)/i)
+  expect(db.calls[0]?.sql).toMatch(/completed_at=COALESCE\(completed_at, now\(\)\)/i)
 })
 
 test('task patch with no fields is rejected before touching the db', async () => {
@@ -317,7 +317,7 @@ test('adds a tag to a contact and returns the updated contact', async () => {
   })
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({ ok: true, contact: { id: 'c1', tags: ['vip'] } })
-  expect(db.calls[0]?.params).toEqual(['locA', 'vip', 'c1']) // location, tag, contact id
+  expect(db.calls[0]?.params).toEqual(['locA', 'vip', 'c1', expect.any(String), 'manual']) // location, tag, contact id
 })
 
 test('trims a tag before adding (matches the automation runner)', async () => {

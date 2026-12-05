@@ -5,7 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { coerceCustomFieldValue } from '../lib/custom-field-key'
-import { eventKey } from '../lib/event-key'
+import { eventKey, tagAddedEvent, taskCompletedEvent } from '../lib/event-key'
 import { ContactNotesRepo } from '../repos/contact-notes-repo'
 import { ContactTasksRepo } from '../repos/contact-tasks-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -249,6 +249,14 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
       c.req.valid('json'),
     )
     if (!task) return c.json({ error: 'not found' }, 404)
+    // Marking it done starts the "Task completed" automations. The key is the task and
+    // the time it was first marked done, so marking it done again starts nothing new,
+    // and if the first start failed, marking it done again starts it.
+    if (c.req.valid('json').completed === true && task.completed_at) {
+      await deps.dispatch?.(
+        taskCompletedEvent(loc, { id: task.id, contact_id: task.contact_id, completed_at: task.completed_at }),
+      )
+    }
     return c.json({ ok: true, task })
   })
 
@@ -267,11 +275,15 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
   // its chips. 404 if the contact is not in this location.
   app.post('/:id/tags', zValidator('json', contactTagSchema), async (c) => {
     const loc = c.get('locationId')
-    const contact = await new ContactsRepo(deps.db, loc).addTag(
+    const tag = c.req.valid('json').tag
+    const { contact, addId } = await new ContactsRepo(deps.db, loc).addTagReporting(
       c.req.param('id'),
-      c.req.valid('json').tag,
+      tag,
+      'manual',
     )
     if (!contact) return c.json({ error: 'not found' }, 404)
+    // Only a tag the contact didn't have starts the "Tag added" automations.
+    if (addId) await deps.dispatch?.(tagAddedEvent(loc, contact.id, tag, addId))
     return c.json({ ok: true, contact })
   })
 

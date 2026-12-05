@@ -10,7 +10,7 @@ import { PipelinesRepo } from '../repos/pipelines-repo'
 import type { AnthropicTool } from './anthropic'
 import type { ToolCall, ToolResult } from './agent-runner'
 import { isUniqueViolation } from './db-errors'
-import { eventKey } from './event-key'
+import { dealStageEvent, dealStatusEvent, eventKey, tagAddedEvent } from './event-key'
 import { normalizePhone } from './contact-match'
 
 /**
@@ -564,8 +564,11 @@ function makeWriteOps({ db, locationId, sendText, workflowDispatch }: WriteOpsDe
         }
       }
       case 'tag_contact': {
-        const c = await contacts.addTag(str(params.contactId), str(params.tag))
+        const tag = str(params.tag)
+        const { contact: c, addId } = await contacts.addTagReporting(str(params.contactId), tag, 'assistant')
         if (!c) return 'That contact no longer exists — nothing was changed.'
+        // A person confirmed this. Only a tag the contact didn't have starts automations.
+        if (addId) await workflowDispatch?.(tagAddedEvent(locationId, c.id, tag, addId))
         return `Tagged ${c.name ?? 'the contact'} as "${str(params.tag)}".`
       }
       case 'untag_contact': {
@@ -579,13 +582,23 @@ function makeWriteOps({ db, locationId, sendText, workflowDispatch }: WriteOpsDe
         return `Created the task "${t.title}".`
       }
       case 'move_opportunity': {
-        const o = await opps.move(str(params.opportunityId), str(params.stageId))
+        const { opportunity: o, moveId } = await opps.moveReporting(
+          str(params.opportunityId),
+          str(params.stageId),
+          'assistant',
+        )
         if (!o) return 'That deal no longer exists — nothing was changed.'
+        if (moveId) await workflowDispatch?.(dealStageEvent(locationId, o, moveId))
         return `Moved the deal "${o.name}" to its new stage.`
       }
       case 'set_opportunity_status': {
-        const o = await opps.setStatus(str(params.opportunityId), str(params.status))
+        const { opportunity: o, changeId } = await opps.setStatusReporting(
+          str(params.opportunityId),
+          str(params.status),
+          'assistant',
+        )
         if (!o) return 'That deal no longer exists — nothing was changed.'
+        if (changeId) await workflowDispatch?.(dealStatusEvent(locationId, o, changeId))
         return `Marked the deal "${o.name}" as ${str(params.status)}.`
       }
       case 'send_text': {

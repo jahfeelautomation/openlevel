@@ -25,6 +25,7 @@ export function TasksPage() {
 
   const [tasks, setTasks] = useState<ContactTaskWithContact[] | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   // Re-fetch the whole worklist (and its order) without flashing the spinner —
   // used after a toggle so the row jumps to its new section.
@@ -50,11 +51,15 @@ export function TasksPage() {
   async function toggle(task: ContactTaskWithContact) {
     if (!loc) return
     setBusyId(task.id)
+    setError(null)
     try {
       await api.updateContactTask(loc, task.contact_id, task.id, {
         completed: task.completed_at == null,
       })
       await reload()
+    } catch {
+      // Leave the row as it was, so clicking it again tries the same change again.
+      setError('Could not update the task. Try again.')
     } finally {
       setBusyId(null)
     }
@@ -111,6 +116,11 @@ export function TasksPage() {
       </div>
 
       <div className="ol-scroll min-h-0 flex-1 overflow-y-auto bg-slate-50 p-5">
+        {error ? (
+          <p role="alert" className="mx-auto mb-4 max-w-2xl text-xs font-medium text-rose-600">
+            {error}
+          </p>
+        ) : null}
         {tasks.length === 0 ? (
           <div className="flex h-full items-center justify-center text-center">
             <div>

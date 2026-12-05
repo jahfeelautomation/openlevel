@@ -28,7 +28,8 @@ export interface ContactTaskInput {
 
 /**
  * Patch a task's editable fields. Omitted keys are left untouched. `completed`
- * is a toggle, not a stored column: true stamps completed_at=now(), false clears
+ * is a toggle, not a stored column: true stamps completed_at=now() unless the task
+ * is already done (then it keeps the first time it was done), false clears
  * it back to NULL (re-opening the task).
  */
 export interface ContactTaskPatch {
@@ -103,7 +104,8 @@ export class ContactTasksRepo extends LocationScopedRepo {
     if (patch.body !== undefined) push('body', patch.body)
     if (patch.dueAt !== undefined) push('due_at', patch.dueAt)
     if (patch.completed !== undefined) {
-      sets.push(patch.completed ? 'completed_at=now()' : 'completed_at=NULL')
+      // Marking a done task done again keeps the first time it was done.
+      sets.push(patch.completed ? 'completed_at=COALESCE(completed_at, now())' : 'completed_at=NULL')
     }
     if (sets.length === 0) return undefined
     sets.push('updated_at=now()')

@@ -18,7 +18,7 @@ import { AddStepDialog } from './AddStepDialog'
 import { NewWorkflowDialog } from './NewWorkflowDialog'
 import { RunsRail } from './RunsRail'
 import { TestRunDialog } from './TestRunDialog'
-import { actionMeta, actionSummary, triggerMeta } from './automation-meta'
+import { type StageNames, actionMeta, actionSummary, triggerLabel } from './automation-meta'
 
 const toInput = (a: WorkflowAction): WorkflowActionInput => ({
   type: a.type as WorkflowActionInput['type'],
@@ -83,6 +83,25 @@ export function AutomationsPage() {
       active = false
     }
   }, [loc, selectedId])
+
+  // Stage names label the "Deal moved to a stage" automations.
+  const [stageNames, setStageNames] = useState<StageNames>({})
+  useEffect(() => {
+    if (!loc) return
+    let active = true
+    api
+      .pipelines(loc)
+      .then((r) => {
+        if (!active) return
+        const names: StageNames = {}
+        for (const p of r.pipelines) for (const s of p.stages) names[s.id] = `${s.name} (${p.name})`
+        setStageNames(names)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [loc, showNew])
 
   // Contacts power the test-run picker and the run cards' name lookup.
   useEffect(() => {
@@ -220,6 +239,7 @@ export function AutomationsPage() {
             <WorkflowRailRow
               key={w.id}
               workflow={w}
+              stageNames={stageNames}
               active={w.id === selectedId}
               onClick={() => setSelectedId(w.id)}
             />
@@ -249,7 +269,7 @@ export function AutomationsPage() {
                 <h1 className="truncate text-lg font-semibold text-slate-900">{selected.name}</h1>
                 <p className="text-xs text-slate-500">
                   {steps.length} {steps.length === 1 ? 'step' : 'steps'} ·{' '}
-                  {triggerMeta(selected.trigger_type).label}
+                  {triggerLabel(selected, stageNames)}
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -291,7 +311,7 @@ export function AutomationsPage() {
                         Trigger
                       </p>
                       <p className="truncate text-sm font-medium text-slate-900">
-                        {triggerMeta(selected.trigger_type).label}
+                        {triggerLabel(selected, stageNames)}
                       </p>
                     </div>
                   </div>
@@ -354,7 +374,7 @@ export function AutomationsPage() {
       )}
 
       {showNew && (
-        <NewWorkflowDialog onCancel={() => setShowNew(false)} onCreate={createWorkflow} />
+        <NewWorkflowDialog loc={loc} onCancel={() => setShowNew(false)} onCreate={createWorkflow} />
       )}
       {showAddStep && (
         <AddStepDialog onCancel={() => setShowAddStep(false)} onAdd={addStep} />
@@ -412,10 +432,12 @@ function StatusToggle({ status, onToggle }: { status: string; onToggle: () => vo
 
 function WorkflowRailRow({
   workflow,
+  stageNames,
   active,
   onClick,
 }: {
   workflow: Workflow
+  stageNames: StageNames
   active: boolean
   onClick: () => void
 }) {
@@ -447,7 +469,7 @@ function WorkflowRailRow({
           {workflow.name}
         </p>
         <p className="truncate text-[11px] text-slate-500">
-          {triggerMeta(workflow.trigger_type).label}
+          {triggerLabel(workflow, stageNames)}
         </p>
       </div>
       <span

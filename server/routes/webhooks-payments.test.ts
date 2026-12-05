@@ -43,14 +43,18 @@ const COMPLETED_BY_INVOICE: PaymentEvent = {
   type: 'payment_completed',
   invoiceId: 'inv1',
   externalId: 'cs_1',
+  paymentId: 'cs_1',
   amountCents: 25000,
+  currency: 'usd',
   method: 'stripe',
 }
 
 const COMPLETED_BY_EXTERNAL: PaymentEvent = {
   type: 'payment_completed',
   externalId: 'order_xyz',
+  paymentId: 'sqpay_1',
   amountCents: 25000,
+  currency: 'USD',
   method: 'square',
 }
 
@@ -95,6 +99,7 @@ test('a verified stripe completion marks the invoice paid and logs payment_recei
       contact_id: 'c1',
       number: 'INV-1001',
       status: 'sent',
+      currency: 'usd',
       paid_at: null,
       items: [{ description: 'Inspection', quantity: 1, unit_amount: 25000 }],
     },
@@ -107,7 +112,7 @@ test('a verified stripe completion marks the invoice paid and logs payment_recei
       status: 'paid',
       items: [{ description: 'Inspection', quantity: 1, unit_amount: 25000 }],
     },
-  ]) // recordPayment RETURNING
+  ]) // savePayment
   const provider = fakeProvider('stripe', [COMPLETED_BY_INVOICE])
   const res = await deliver(harness(db, { ok: true, provider }), '/webhook/stripe/locA')
 
@@ -115,15 +120,15 @@ test('a verified stripe completion marks the invoice paid and logs payment_recei
   expect(await res.json()).toEqual({ ok: true })
   // lookup scoped to the location from the URL
   expect(db.calls[0]?.params).toEqual(['locA', 'inv1'])
-  // bookkeeping write via the same recordPayment path as manual mark-as-paid
+  // the payment and its timeline entry are one write, the same as mark-as-paid
+  expect(db.calls).toHaveLength(2)
   expect(db.calls[1]?.sql).toMatch(/SET status='paid'/i)
-  expect(db.calls[1]?.params).toEqual(['locA', 'stripe', 'inv1'])
-  expect(db.calls[2]?.sql).toMatch(/INSERT INTO timeline_events/i)
-  expect(db.calls[2]?.params).toContain('payment_received')
-  expect(db.calls[2]?.params?.[6]).toMatchObject({ method: 'stripe', total_cents: 25000 })
+  expect(db.calls[1]?.sql).toMatch(/INSERT INTO timeline_events/i)
+  expect(db.calls[1]?.params.slice(0, 4)).toEqual(['locA', 'stripe', 'cs_1', 'inv1'])
+  expect(JSON.parse(String(db.calls[1]?.params[7]))).toMatchObject({ method: 'stripe', total_cents: 25000 })
 })
 
-test('a square completion correlates through the stored checkout external id', async () => {
+test('a square completion finds its invoice through the saved checkout links', async () => {
   const db = new FakeDatabase()
   db.enqueue([
     {
@@ -131,26 +136,27 @@ test('a square completion correlates through the stored checkout external id', a
       contact_id: null,
       number: 'INV-1002',
       status: 'sent',
+      currency: 'usd',
       paid_at: null,
-      checkout_external_id: 'order_xyz',
       items: [{ description: 'Service', quantity: 1, unit_amount: 25000 }],
     },
-  ]) // findByCheckoutExternalId
-  db.enqueue([{ id: 'inv2', contact_id: null, number: 'INV-1002', status: 'paid', items: [] }]) // recordPayment
+  ]) // findByCheckoutLink
+  db.enqueue([{ id: 'inv2', contact_id: null, number: 'INV-1002', status: 'paid', items: [] }]) // savePayment
   const provider = fakeProvider('square', [COMPLETED_BY_EXTERNAL])
   const res = await deliver(harness(db, { ok: true, provider }), '/webhook/square/locA')
 
   expect(res.status).toBe(200)
-  expect(db.calls[0]?.sql).toMatch(/checkout_external_id/)
-  expect(db.calls[0]?.params).toEqual(['locA', 'order_xyz'])
-  expect(db.calls[1]?.params).toEqual(['locA', 'square', 'inv2'])
-  // no contact -> no timeline write
+  expect(db.calls[0]?.sql).toMatch(/invoice_checkout_links/)
+  expect(db.calls[0]?.params).toEqual(['locA', 'square', 'order_xyz'])
+  expect(db.calls[1]?.params.slice(0, 4)).toEqual(['locA', 'square', 'sqpay_1', 'inv2'])
   expect(db.calls).toHaveLength(2)
 })
 
-test('a retried delivery for an already-paid invoice dedupes without a second write', async () => {
+test('a retried delivery of the payment that paid the invoice dedupes without a second write', async () => {
   const db = new FakeDatabase()
-  db.enqueue([{ id: 'inv1', paid_at: '2026-06-10T00:00:00Z', status: 'paid', items: [] }])
+  db.enqueue([
+    { id: 'inv1', paid_at: '2026-06-10T00:00:00Z', status: 'paid', items: [], provider_payment_id: 'cs_1' },
+  ])
   const provider = fakeProvider('stripe', [COMPLETED_BY_INVOICE])
   const res = await deliver(harness(db, { ok: true, provider }), '/webhook/stripe/locA')
 
