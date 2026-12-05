@@ -212,6 +212,16 @@ export interface SendingSettings {
   fromName: string | null
   smsProvider: SmsProvider
   smsFrom: string | null
+  postalAddress: string | null
+  email: ChannelStatus
+  sms: ChannelStatus
+}
+
+/** A location's automation sending switch (workflows/automation-send/CONTEXT.md). Off unless an owner turns it on. */
+export interface AutomationSendingView {
+  on: boolean
+  changedAt: string | null
+  changedBy: string | null
   email: ChannelStatus
   sms: ChannelStatus
 }
@@ -222,6 +232,7 @@ export interface SendingSettingsPatch {
   fromName?: string | null
   smsProvider?: SmsProvider
   smsFrom?: string | null
+  postalAddress?: string | null
 }
 
 /** The Social settings view (Module 50/51): the channel ids this location
@@ -2196,6 +2207,12 @@ export const api = {
       body: JSON.stringify(patch),
     }),
   sendingSettings: (loc: string) => req<SendingSettings>(`/loc/${loc}/settings/sending`),
+  automationSending: (loc: string) => req<AutomationSendingView>(`/loc/${loc}/settings/automation-sending`),
+  setAutomationSending: (loc: string, on: boolean) =>
+    req<{ ok: true; on: boolean; changedAt: string | null; changedBy: string | null }>(
+      `/loc/${loc}/settings/automation-sending`,
+      { method: 'PUT', body: JSON.stringify({ on }) },
+    ),
   updateSendingSettings: (loc: string, patch: SendingSettingsPatch) =>
     req<{ ok: true } & SendingSettings>(`/loc/${loc}/settings/sending`, {
       method: 'PATCH',

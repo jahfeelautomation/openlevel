@@ -1,10 +1,11 @@
-import { CheckCircle2, CircleSlash, KeyRound, Mail, MessageSquare } from 'lucide-react'
+import { CheckCircle2, CircleSlash, KeyRound, Mail, MessageSquare, Send } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { PageSpinner } from '../../components/ui/spinner'
 import {
+  type AutomationSendingView,
   type ChannelStatus,
   type EmailProvider,
   type SendingSettings,
@@ -20,6 +21,7 @@ interface SendingForm {
   fromName: string
   smsProvider: SmsProvider
   smsFrom: string
+  postalAddress: string
 }
 
 function toForm(s: SendingSettings): SendingForm {
@@ -29,6 +31,7 @@ function toForm(s: SendingSettings): SendingForm {
     fromName: s.fromName ?? '',
     smsProvider: s.smsProvider,
     smsFrom: s.smsFrom ?? '',
+    postalAddress: s.postalAddress ?? '',
   }
 }
 
@@ -39,6 +42,7 @@ function fingerprint(f: SendingForm): string {
     fromName: f.fromName.trim(),
     smsProvider: f.smsProvider,
     smsFrom: f.smsFrom.trim(),
+    postalAddress: f.postalAddress.trim(),
   })
 }
 
@@ -106,6 +110,7 @@ export function SendingSettingsPage() {
         fromName: form.fromName.trim() || null,
         smsProvider: form.smsProvider,
         smsFrom: form.smsFrom.trim() || null,
+        postalAddress: form.postalAddress.trim() || null,
       })
       const f = toForm(updated)
       setBase(f)
@@ -200,6 +205,20 @@ export function SendingSettingsPage() {
                     onChange={(e) => patch({ fromName: e.target.value })}
                   />
                 </div>
+                <div className="sm:col-span-2">
+                  <Label htmlFor="postal-address">Postal address</Label>
+                  <p className="mb-2 mt-1 text-xs text-slate-500">
+                    The business's real mailing address. The law requires it in every marketing email, so automation
+                    emails are not sent without it.
+                  </p>
+                  <Input
+                    id="postal-address"
+                    value={form.postalAddress}
+                    maxLength={500}
+                    placeholder="123 Main St, Phoenix, AZ 85001"
+                    onChange={(e) => patch({ postalAddress: e.target.value })}
+                  />
+                </div>
               </div>
             ) : null}
           </section>
@@ -244,6 +263,8 @@ export function SendingSettingsPage() {
               </div>
             ) : null}
           </section>
+
+          {loc ? <AutomationSendingCard loc={loc} /> : null}
 
           {/* Where the keys live — never in this app */}
           <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -333,3 +354,109 @@ function ProviderCard({
   )
 }
 
+/**
+ * The automation sending switch (workflows/automation-send/CONTEXT.md). Off, the default, automation text and
+ * email steps are only logged. On, they really send through the providers above, with every check a real send
+ * makes. Only an owner can change it; the server refuses anyone else.
+ */
+function AutomationSendingCard({ loc }: { loc: string }) {
+  const [view, setView] = useState<AutomationSendingView | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    setView(null)
+    setFailed(false)
+    api
+      .automationSending(loc)
+      .then((v) => active && setView(v))
+      .catch(() => active && setFailed(true))
+    return () => {
+      active = false
+    }
+  }, [loc])
+
+  async function change(on: boolean) {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const r = await api.setAutomationSending(loc, on)
+      setView((v) => (v ? { ...v, on: r.on, changedAt: r.changedAt, changedBy: r.changedBy } : v))
+      setConfirming(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not change it. Nothing changed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" data-testid="automation-sending">
+      <div className="mb-1 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Send className="h-[18px] w-[18px] text-slate-400" />
+          <h2 className="text-sm font-semibold text-slate-900">Automation texts and emails</h2>
+        </div>
+        {view ? (
+          <span
+            className={cn(
+              'rounded-full px-2.5 py-1 text-xs font-medium',
+              view.on ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600',
+            )}
+          >
+            {view.on ? 'Sending' : 'Off: logged only'}
+          </span>
+        ) : null}
+      </div>
+      {failed ? (
+        <p className="text-xs text-rose-600">Could not load this setting. Reload the page to try again.</p>
+      ) : !view ? (
+        <p className="text-xs text-slate-500">Loading…</p>
+      ) : (
+        <>
+          <p className="text-xs leading-relaxed text-slate-500">
+            {view.on
+              ? 'Automation text and email steps send to customers through the providers above. Nobody who texted STOP or unsubscribed is messaged, texts only go 8am to 9pm in the contact\'s state, and each step sends at most once.'
+              : 'Automation text and email steps are only written on the contact\'s timeline. Nothing is sent to anyone.'}
+          </p>
+          {view.changedAt ? (
+            <p className="mt-1 text-xs text-slate-400">
+              Last changed {new Date(view.changedAt).toLocaleString()}
+              {view.changedBy ? ` by ${view.changedBy}` : ''}.
+            </p>
+          ) : null}
+          {error ? <p className="mt-2 text-xs font-medium text-rose-600">{error}</p> : null}
+          {view.on ? (
+            <Button size="sm" variant="outline" className="mt-3" disabled={busy} onClick={() => void change(false)}>
+              {busy ? 'Turning off…' : 'Turn sending off'}
+            </Button>
+          ) : confirming ? (
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3" role="alert">
+              <p className="text-xs leading-relaxed text-amber-900">
+                Every live automation with a text or email step will start messaging real customers, including runs
+                already waiting. Texts need a connected texting provider ({view.sms.connected ? 'connected' : 'not connected'}).
+                Emails need an email provider ({view.email.connected ? 'connected' : 'not connected'}) and a postal address.
+              </p>
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" disabled={busy} onClick={() => void change(true)}>
+                  {busy ? 'Turning on…' : 'Yes, start sending'}
+                </Button>
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button size="sm" variant="outline" className="mt-3" onClick={() => setConfirming(true)}>
+              Turn sending on
+            </Button>
+          )}
+        </>
+      )}
+    </section>
+  )
+}

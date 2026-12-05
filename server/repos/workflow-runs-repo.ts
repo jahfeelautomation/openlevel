@@ -64,7 +64,10 @@ export interface LoggedMessage {
   channel: 'sms' | 'email'
   subject: string | null
   body: string
-  status: 'logged'
+  /** 'logged' while the location's automation sending is off: nothing was sent. Otherwise what the provider said. */
+  status: 'logged' | 'sent' | 'failed' | 'uncertain'
+  /** The automation send, when one was made. */
+  sendId?: string
 }
 
 /** What a step changes, saved in the same statement as the step's result. */
@@ -75,6 +78,34 @@ export type StepEffect =
   | { kind: 'assign_owner'; contactId: string; operatorId: string }
   | { kind: 'log_activity'; contactId: string; payload: LoggedMessage }
   | { kind: 'create_task'; contactId: string; title: string; dueAt: string | null }
+
+/** A text or email an automation step sent, or tried to (workflows/automation-send/CONTEXT.md). */
+export interface AutomationSend {
+  id: string
+  run_id: string
+  position: number
+  contact_id: string | null
+  channel: 'sms' | 'email'
+  address: string
+  subject: string | null
+  body: string
+  status: 'sending' | 'sent' | 'failed' | 'uncertain'
+  detail: string | null
+}
+
+export interface NewAutomationSend {
+  /** Made by the caller, because an email's unsubscribe link carries it. */
+  id: string
+  contactId: string
+  channel: 'sms' | 'email'
+  address: string
+  subject: string | null
+  body: string
+  /** The normalized address, as opt-outs store it. */
+  optOutKey: string
+}
+
+const SEND_COLUMNS = 'id, run_id, position, contact_id, channel, address, subject, body, status, detail'
 
 // The fields the app sees. The engine's own columns are deliberately left out.
 const RUN_COLUMNS =
@@ -243,6 +274,63 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
        )${effectSql}
        SELECT ${RUN_COLUMNS} FROM advanced`,
       params,
+    )
+    return rows[0]
+  }
+
+  /**
+   * Save a text or email as 'sending' before its one provider call (workflows/automation-send/CONTEXT.md).
+   * Saved only while this worker holds the run at this step and the workflow may still run, and never to an
+   * address that is opted out: a text if any of the contact's numbers is, an email if that address is.
+   * Returns undefined when nothing was saved: the claim was lost, the workflow was paused, the address opted
+   * out, or this step already has a send (read it with getSend).
+   */
+  async claimSend(claim: RunClaim, send: NewAutomationSend): Promise<AutomationSend | undefined> {
+    const rows = await this.scopedWrite<AutomationSend>(
+      `INSERT INTO automation_sends (id, location_id, run_id, position, contact_id, channel, address, subject, body)
+       SELECT $5::text, $1::text, $2::text, $4::int, $6::text, $7::text, $8::text, $9::text, $10::text
+        WHERE EXISTS (SELECT 1 FROM workflow_runs WHERE ${HOLDS_CLAIM} AND ${MAY_RUN})
+          AND NOT EXISTS (
+            SELECT 1 FROM opt_outs o
+             WHERE o.location_id = $1 AND o.channel = $7::text
+               AND (o.address = $11::text
+                    OR ($7::text = 'sms' AND o.address = ANY(
+                          SELECT unnest(c.phones) FROM contacts c WHERE c.location_id = $1 AND c.id = $6::text))))
+       ON CONFLICT (location_id, run_id, position) DO NOTHING
+       RETURNING ${SEND_COLUMNS}`,
+      [
+        ...this.claimParams(claim),
+        send.id,
+        send.contactId,
+        send.channel,
+        send.address,
+        send.subject,
+        send.body,
+        send.optOutKey,
+      ],
+    )
+    return rows[0]
+  }
+
+  /** The send saved for this run's step, if any. */
+  async getSend(runId: string, position: number): Promise<AutomationSend | undefined> {
+    const rows = await this.scopedSelect<AutomationSend>(
+      `SELECT ${SEND_COLUMNS} FROM automation_sends WHERE run_id = $2 AND position = $3`,
+      [runId, position],
+    )
+    return rows[0]
+  }
+
+  /** Record what the provider said. Only a send still marked 'sending' changes, so a result is never overwritten. */
+  async finishSend(
+    id: string,
+    result: { status: 'sent' | 'failed' | 'uncertain'; detail?: string | null; providerId?: string | null },
+  ): Promise<AutomationSend | undefined> {
+    const rows = await this.scopedWrite<AutomationSend>(
+      `UPDATE automation_sends SET status = $3, detail = $4, provider_id = $5, updated_at = now()
+        WHERE location_id = $1 AND id = $2 AND status = 'sending'
+       RETURNING ${SEND_COLUMNS}`,
+      [id, result.status, result.detail ?? null, result.providerId ?? null],
     )
     return rows[0]
   }

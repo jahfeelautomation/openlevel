@@ -124,7 +124,8 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 
 ## Known limits
 
-- Text and email steps are only logged on the timeline, never delivered.
+- Text and email steps are only logged on the timeline unless an owner turns automation sending on for the location
+  (workflows/automation-send).
 - A task step's task has no body, no assignee and no time of day beyond the run time plus the days set.
 - The builder can't edit a step. Remove it and add it again.
 - The dry run on the `feat/automation-preview` branch doesn't know the "Create a task", "Remove tag", "Move a deal" or "Assign someone" steps yet. When the

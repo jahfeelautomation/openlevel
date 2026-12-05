@@ -1290,3 +1290,24 @@ ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS repeat text NOT NULL DEFAULT 
 ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS repeated_from text;
 CREATE UNIQUE INDEX IF NOT EXISTS contact_tasks_repeated_from
   ON contact_tasks(repeated_from) WHERE repeated_from IS NOT NULL;
+
+-- Automation text and email sends (workflows/automation-send/CONTEXT.md). One row per run step, saved as
+-- 'sending' before the one provider call, so a retry never sends twice. The id is also the email's
+-- unsubscribe token. Nothing is written here while a location's automation sending is off (the default).
+CREATE TABLE IF NOT EXISTS automation_sends (
+  id          text PRIMARY KEY,
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  run_id      text NOT NULL,
+  position    int  NOT NULL,
+  contact_id  text REFERENCES contacts(id) ON DELETE SET NULL,
+  channel     text NOT NULL CHECK (channel IN ('sms','email')),
+  address     text NOT NULL,
+  subject     text,
+  body        text NOT NULL,
+  status      text NOT NULL DEFAULT 'sending' CHECK (status IN ('sending','sent','failed','uncertain')),
+  detail      text,
+  provider_id text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS automation_sends_once ON automation_sends(location_id, run_id, position);

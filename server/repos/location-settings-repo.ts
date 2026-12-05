@@ -60,6 +60,8 @@ export interface SendingSettingsView {
   fromName: string | null
   smsProvider: SmsProviderChoice
   smsFrom: string | null
+  /** Every automation email ends with it. */
+  postalAddress: string | null
 }
 
 export interface SendingSettingsPatch {
@@ -68,6 +70,7 @@ export interface SendingSettingsPatch {
   fromName?: string | null
   smsProvider?: SmsProviderChoice
   smsFrom?: string | null
+  postalAddress?: string | null
 }
 
 /** The social channel ids this location publishes as (Module 50) plus the
@@ -154,7 +157,7 @@ function voiceView(settings: Record<string, unknown> | null | undefined): VoiceS
 function sendingView(settings: Record<string, unknown> | null | undefined): SendingSettingsView {
   const s =
     ((settings ?? {}) as {
-      sending?: { emailProvider?: unknown; fromEmail?: unknown; fromName?: unknown; smsProvider?: unknown; smsFrom?: unknown }
+      sending?: { emailProvider?: unknown; fromEmail?: unknown; fromName?: unknown; smsProvider?: unknown; smsFrom?: unknown; postalAddress?: unknown }
     }).sending ?? {}
   const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
   return {
@@ -163,6 +166,7 @@ function sendingView(settings: Record<string, unknown> | null | undefined): Send
     fromName: str(s.fromName),
     smsProvider: s.smsProvider === 'twilio' ? 'twilio' : 'none',
     smsFrom: str(s.smsFrom),
+    postalAddress: str(s.postalAddress),
   }
 }
 
@@ -249,6 +253,19 @@ export class LocationSettingsRepo {
     return paymentsView(rows[0]?.settings)
   }
 
+  /**
+   * Turn a location's automation sending on or off (workflows/automation-send/CONTEXT.md), recording who and when.
+   * It lives in its own key, so saving the Sending page never changes it.
+   */
+  async setAutomationSending(on: boolean, operatorId: string): Promise<void> {
+    await this.db.query(
+      `UPDATE locations
+          SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{automationSending}', $2::jsonb, true)
+        WHERE id = $1`,
+      [this.locationId, JSON.stringify({ on, changedBy: operatorId, changedAt: new Date().toISOString() })],
+    )
+  }
+
   async getSendingSettings(): Promise<SendingSettingsView> {
     const rows = await this.db.query<{ settings: Record<string, unknown> | null }>(
       'SELECT settings FROM locations WHERE id = $1',
@@ -267,6 +284,7 @@ export class LocationSettingsRepo {
     if (patch.fromName !== undefined) sendingPatch.fromName = patch.fromName
     if (patch.smsProvider) sendingPatch.smsProvider = patch.smsProvider
     if (patch.smsFrom !== undefined) sendingPatch.smsFrom = patch.smsFrom
+    if (patch.postalAddress !== undefined) sendingPatch.postalAddress = patch.postalAddress
 
     const rows = await this.db.query<{ settings: Record<string, unknown> | null }>(
       `UPDATE locations

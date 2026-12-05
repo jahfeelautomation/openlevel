@@ -194,7 +194,7 @@ function sendingHarness(db: FakeDatabase, email: ResolvedEmailSender, sms: Resol
 
 test('GET /sending returns the choices plus honest per-channel readouts', async () => {
   const db = new FakeDatabase()
-  db.enqueue([{ settings: { sending: { emailProvider: 'brevo', fromEmail: 'Alex@deals.com', fromName: 'Alex' } } }])
+  db.enqueue([{ settings: { sending: { emailProvider: 'brevo', fromEmail: 'Alex@deals.com', fromName: 'Alex', postalAddress: '1 Example St, Test City' } } }])
   const res = await sendingHarness(db, EMAIL_OK, SMS_OFF).request('/sending')
 
   expect(res.status).toBe(200)
@@ -202,6 +202,7 @@ test('GET /sending returns the choices plus honest per-channel readouts', async 
     emailProvider: 'brevo',
     fromEmail: 'Alex@deals.com',
     fromName: 'Alex',
+    postalAddress: '1 Example St, Test City',
     smsProvider: 'none',
     smsFrom: null,
     email: { connected: true },
@@ -218,6 +219,7 @@ test('GET /sending defaults to none on both channels for a fresh location', asyn
     emailProvider: 'none',
     fromEmail: null,
     fromName: null,
+    postalAddress: null,
     smsProvider: 'none',
     smsFrom: null,
     email: { connected: false, reason: 'no email provider connected' },

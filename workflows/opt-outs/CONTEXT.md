@@ -119,7 +119,8 @@ notes).
 - Text campaigns do not add "Reply STOP to opt out" to messages.
 - The unsubscribe page is in English only and has no way to opt back in. A customer who wants emails again asks
   the business.
-- Automation text and email steps only log, so they do not check opt-outs yet. They must before they really send.
+- Automation text and email steps check these opt-outs, and the `unsubscribed` and `dnd` tags, before they really
+  send. An automation email's unsubscribe link saves an opt-out here (workflows/automation-send).
 - Only the main phone and main email can be opted out by a person.
 - The older `unsubscribed` and `dnd` tags still stop campaigns too. They are not turned into opt-outs.
 - Only texts through Chatwoot are read for STOP. Any carrier-level opt-out the text provider keeps is separate.
