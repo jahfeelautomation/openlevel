@@ -18,6 +18,7 @@ To change this workflow, start with these files:
 - [server/lib/opt-out-keywords.ts](../../server/lib/opt-out-keywords.ts): which texts count as STOP or START
 - [server/repos/opt-outs-repo.ts](../../server/repos/opt-outs-repo.ts): saving, undoing and reading opt-outs
 - [server/routes/webhooks-chatwoot.ts](../../server/routes/webhooks-chatwoot.ts): only the STOP and START check
+- [server/repos/messages-repo.ts](../../server/repos/messages-repo.ts): only `insertInbound`'s `textOptChange`, which saves a STOP or START with its message
 - [server/routes/public-unsubscribe.ts](../../server/routes/public-unsubscribe.ts) and
   [server/lib/unsubscribe-page.ts](../../server/lib/unsubscribe-page.ts): the unsubscribe link's page
 - [server/routes/contacts.ts](../../server/routes/contacts.ts): `GET /:id` (`opt_outs`), `POST /:id/opt-outs` and
@@ -84,6 +85,7 @@ notes).
 | 23 | An opt-out a person made blocks texts too | `an opt-out a person made also blocks replies` |
 | 24 | After START, texts can be sent again. Another contact's STOP, or a STOP saved in another location, blocks nothing here | `after START, replies can be sent again`, `another contact's STOP...`, `a STOP saved in another location...` |
 | 25 | The conversation says texts are blocked, so the page shows the notice instead of the reply box | `the conversation says whether texts are blocked...`. App |
+| 26 | A STOP or START is saved in the same database statement as its message, so a failure saves neither and the provider's retry saves both. A STOP is never lost to a duplicate retry | `stop-durable.test.ts` (the database fails part-way, then the same message is retried) |
 
 ## Outputs
 

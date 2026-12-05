@@ -30,6 +30,13 @@ export interface InboundInput {
   body: string
   attachments?: unknown[]
   authorType?: string
+  /**
+   * The customer texted only STOP ('out') or START ('in') from this normalized number. The opt-out change is
+   * saved in the same statement as the message, so the two are saved together or not at all: a failure leaves
+   * nothing saved, and the provider's retry is a fresh message that saves both. Same rules as
+   * OptOutsRepo.optOut/optIn for a customer keyword (workflows/opt-outs/CONTEXT.md rule 26).
+   */
+  textOptChange?: { change: 'out' | 'in'; phone: string }
 }
 
 export interface OutboundInput {
@@ -84,6 +91,35 @@ export class MessagesRepo extends LocationScopedRepo {
    */
   async insertInbound(input: InboundInput): Promise<Message | null> {
     const id = nanoid()
+    const opt = input.textOptChange
+    // Only when this message is new (FROM saved): a retried copy changes nothing. A customer's STOP takes over
+    // an opt-out a person made; START removes any opt-out. One activity row only when something changed.
+    const optSql = !opt
+      ? ''
+      : opt.change === 'out'
+        ? `, opt AS (
+         INSERT INTO opt_outs (location_id, channel, address, source, operator_id)
+         SELECT location_id, 'sms', $12, 'keyword', NULL FROM saved
+         ON CONFLICT (location_id, channel, address) DO UPDATE
+           SET source = EXCLUDED.source, operator_id = EXCLUDED.operator_id
+           WHERE opt_outs.source = 'person'
+         RETURNING source
+       ), opt_logged AS (
+         INSERT INTO timeline_events (id, location_id, contact_id, type, payload, actor_type, actor_id)
+         SELECT $13, saved.location_id, saved.contact_id, 'opted_out',
+                jsonb_build_object('channel', 'sms', 'address', $12::text, 'source', opt.source), 'contact', NULL
+           FROM saved, opt WHERE saved.contact_id IS NOT NULL
+       )`
+        : `, opt AS (
+         DELETE FROM opt_outs o USING saved
+          WHERE o.location_id = saved.location_id AND o.channel = 'sms' AND o.address = $12
+         RETURNING o.source
+       ), opt_logged AS (
+         INSERT INTO timeline_events (id, location_id, contact_id, type, payload, actor_type, actor_id)
+         SELECT $13, saved.location_id, saved.contact_id, 'opted_in',
+                jsonb_build_object('channel', 'sms', 'address', $12::text, 'source', opt.source), 'contact', NULL
+           FROM saved, opt WHERE saved.contact_id IS NOT NULL
+       )`
     const rows = await this.db.query<Message>(
       `WITH saved AS (
          INSERT INTO messages (id, location_id, conversation_id, contact_id, direction, channel, provider, external_id, body, attachments, author_type, status)
@@ -98,7 +134,7 @@ export class MessagesRepo extends LocationScopedRepo {
          SELECT $11, location_id, contact_id, 'message', 'messages', id,
                 jsonb_build_object('direction', 'inbound', 'body', body, 'channel', channel), 'contact'
          FROM saved
-       )
+       )${optSql}
        SELECT * FROM saved`,
       [
         id,
@@ -112,6 +148,7 @@ export class MessagesRepo extends LocationScopedRepo {
         JSON.stringify(input.attachments ?? []),
         input.authorType ?? 'contact',
         nanoid(),
+        ...(opt ? [opt.phone, nanoid()] : []),
       ],
     )
     return rows[0] ?? null

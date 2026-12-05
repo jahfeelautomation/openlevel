@@ -8,7 +8,6 @@ import { MessagesRepo } from '../repos/messages-repo'
 import { parseChatwootEvent } from '../lib/chatwoot-inbound'
 import { normalizePhone } from '../lib/contact-match'
 import { optKeyword } from '../lib/opt-out-keywords'
-import { OptOutsRepo } from '../repos/opt-outs-repo'
 
 /**
  * Constant-time secret check. A plain `a !== b` short-circuits on the first
@@ -69,6 +68,12 @@ export function chatwootWebhookRoute(deps: ChatwootWebhookDeps): Hono {
       contactId: contact.id,
       channel: 'chatwoot',
     })
+    // STOP or START alone changes the text opt-out for the sender's number, and nothing answers it:
+    // no assistant reply, no "incoming message" automation. The change is saved in the same statement as the
+    // message, so a failure saves neither and Chatwoot's retry saves both. Contract: workflows/opt-outs/CONTEXT.md
+    const keyword = optKeyword(event.body)
+    const phone = event.contact.phone ? normalizePhone(event.contact.phone) : null
+    const textOptChange = keyword && phone && /\d/.test(phone) ? { change: keyword, phone } : undefined
     const message = await new MessagesRepo(deps.db, loc).insertInbound({
       conversationId: conversation.id,
       contactId: contact.id,
@@ -76,17 +81,11 @@ export function chatwootWebhookRoute(deps: ChatwootWebhookDeps): Hono {
       provider: 'chatwoot',
       externalId: event.externalMessageId,
       body: event.body,
+      textOptChange,
     })
     if (!message) return c.json({ ok: true, deduped: true }, 200)
 
-    // STOP or START alone changes the text opt-out for the sender's number, and nothing answers it:
-    // no assistant reply, no "incoming message" automation. Contract: workflows/opt-outs/CONTEXT.md
-    const keyword = optKeyword(event.body)
-    const phone = event.contact.phone ? normalizePhone(event.contact.phone) : null
-    if (keyword && phone && /\d/.test(phone)) {
-      const optOuts = new OptOutsRepo(deps.db, loc)
-      if (keyword === 'out') await optOuts.optOut('sms', phone, contact.id, { type: 'contact', via: 'keyword' })
-      else await optOuts.optIn('sms', phone, contact.id, { type: 'contact', via: 'keyword' })
+    if (textOptChange) {
       return c.json(
         { ok: true, contactId: contact.id, conversationId: conversation.id, messageId: message.id, optOut: keyword },
         200,
