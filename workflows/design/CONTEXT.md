@@ -63,7 +63,7 @@ Set once in `src/index.css` under `@theme`. Screens use the token names, never r
 | 3 | Needs review never shows another location's replies | `server/routes/needs-review.test.ts` |
 | 4 | Approving from Needs review follows reply-approval: one send, nothing sent without a click | The same `ReviewPanel` and server route; app |
 | 5 | Waiting for a reply lists open conversations where the customer wrote last; only a sent reply takes one off (not sent, failed, unconfirmed or sending do not); closed ones and other locations never show | `server/routes/today-unanswered.test.ts`. App |
-| 6 | Coming up lists bookings in the next 7 days, soonest first, never cancelled, no-show or past ones | `src/features/today/next-step.test.ts`. App |
+| 6 | Coming up lists bookings in the next 7 days, soonest first, never cancelled, no-show or past ones, each with the booked person's name (never a name from another location) | `src/features/today/next-step.test.ts`, `server/routes/appointments-contact-name.test.ts`. App |
 
 "App" means checked in the web app with sample data (`ui-proof/design` in the private project notes).
 
@@ -76,9 +76,11 @@ Set once in `src/index.css` under `@theme`. Screens use the token names, never r
 
 ## Known limits
 
-- The design's font is not bundled; the app keeps its current font until one is approved and added.
+- The font is Lato, regular and bold only, self-hosted under `src/assets/fonts/lato` with its license. Medium shows as
+  regular and semibold as bold.
 - Most screens only took the new colors; only Today, Needs review, the contact page and the side menu use the three
-  kinds above so far.
+  kinds above so far. Planned next, in this order: Contacts list, Deals, Conversations, Calendar, Tasks; then the
+  screens under More (Automations, Invoices and payments, Campaigns, Forms, Reporting, Settings and the rest).
 - Needs review and Waiting for a reply show at most 50 each.
 - Waiting for a reply counts any sent reply, even one that does not answer the question.
 - Coming up shows every booking at this location, not only the person's own.
