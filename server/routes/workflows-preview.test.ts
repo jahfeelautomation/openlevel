@@ -82,6 +82,7 @@ test('a dry run of a draft shows every step, including the ones after a wait', a
 
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({
+    listNotice: null,
     steps: [
       { position: 0, type: 'add_tag', outcome: 'run', detail: 'Would add the tag "new-lead"' },
       { position: 1, type: 'add_tag', outcome: 'skip', detail: 'No tag configured' },
@@ -192,6 +193,7 @@ test('a dry run says when a wait has no time set', async () => {
 
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({
+    listNotice: null,
     steps: [
       { position: 0, type: 'wait', outcome: 'wait', detail: 'No wait time set, so it would continue soon after' },
     ],

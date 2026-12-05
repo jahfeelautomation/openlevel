@@ -1,4 +1,5 @@
 import type { TriggerType } from '../lib/automation-vocab'
+import { ContactListsRepo } from '../repos/contact-lists-repo'
 import type { WorkflowRun } from '../repos/workflow-runs-repo'
 import { WorkflowsRepo } from '../repos/workflows-repo'
 import { type WorkflowRunnerDeps, runWorkflow } from './workflow-runner'
@@ -72,6 +73,15 @@ export async function dispatchWorkflowEvent(
   const errors: unknown[] = []
   for (const workflow of live) {
     try {
+      // An automation limited to a saved list starts only for a contact in it right now
+      // (workflows/contact-lists/CONTEXT.md). A missing or unreadable list starts no one. A skipped
+      // event saves no run, so it uses up nothing.
+      const listId = workflow.trigger_config?.listId
+      if (listId !== undefined && listId !== null) {
+        if (typeof listId !== 'string' || !event.contactId) continue
+        const inList = await new ContactListsRepo(deps.db, event.locationId).hasMember(listId, event.contactId, deps.now?.() ?? new Date())
+        if (!inList.ok || !inList.member) continue
+      }
       runs.push(
         await runWorkflow(
           deps,

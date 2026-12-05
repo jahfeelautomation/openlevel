@@ -1,14 +1,15 @@
-import { RotateCcw, Search, UserPlus } from 'lucide-react'
+import { ListPlus, RotateCcw, Search, Trash2, UserPlus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { PageSpinner } from '../../components/ui/spinner'
-import { type Contact, api } from '../../lib/api'
+import { type Contact, type ContactList, api } from '../../lib/api'
 import { cn, formatPhone } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { AddContactDialog } from './AddContactDialog'
+import { ContactListDialog } from './ContactListDialog'
 
 export function ContactsPage() {
   const { current } = useTenant()
@@ -24,6 +25,61 @@ export function ContactsPage() {
   const [archivedStatus, setArchivedStatus] = useState<'idle' | 'loading' | 'ready'>('idle')
 
   const loc = current?.id
+
+  // Saved lists (workflows/contact-lists/CONTEXT.md). Who is in a list is worked out on the server,
+  // the same way campaigns and automations see it; this page only shows the ids it sends back.
+  const [lists, setLists] = useState<ContactList[]>([])
+  const [listId, setListId] = useState('')
+  const [members, setMembers] = useState<{ ids: Set<string>; count: number } | { error: string } | 'loading' | null>(null)
+  const [building, setBuilding] = useState(false)
+  const [listError, setListError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!loc) return
+    let active = true
+    setListId('')
+    api
+      .contactLists(loc)
+      .then((r) => active && setLists(r.lists))
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [loc])
+
+  useEffect(() => {
+    if (!loc || !listId) {
+      setMembers(null)
+      return
+    }
+    let active = true
+    setMembers('loading')
+    api
+      .contactListMembers(loc, listId)
+      .then((r) => active && setMembers({ ids: new Set(r.contactIds), count: r.count }))
+      .catch((e) => active && setMembers({ error: e instanceof Error && e.message ? e.message : 'This list could not be read.' }))
+    return () => {
+      active = false
+    }
+  }, [loc, listId])
+
+  const knownTags = useMemo(() => {
+    const seen = new Set<string>()
+    for (const c of contacts) for (const t of c.tags) seen.add(t)
+    return Array.from(seen).sort((a, b) => a.localeCompare(b))
+  }, [contacts])
+
+  async function deleteList() {
+    if (!loc || !listId) return
+    setListError(null)
+    try {
+      await api.deleteContactList(loc, listId)
+      setLists((prev) => prev.filter((l) => l.id !== listId))
+      setListId('')
+    } catch (e) {
+      setListError(e instanceof Error && e.message ? e.message : 'The list was not deleted.')
+    }
+  }
 
   // Save a hand-entered contact, then open its record. A phone/email that
   // matched an existing contact comes back as that same row, so we de-dup the
@@ -88,12 +144,18 @@ export function ContactsPage() {
   }, [loc, view])
 
   const filtered = useMemo(() => {
+    // With a list picked, show only its members, and nobody while they load or if it can't be read.
+    const inList = listId
+      ? members && members !== 'loading' && 'ids' in members
+        ? contacts.filter((c) => members.ids.has(c.id))
+        : []
+      : contacts
     const term = q.trim().toLowerCase()
-    if (!term) return contacts
-    return contacts.filter((c) =>
+    if (!term) return inList
+    return inList.filter((c) =>
       [c.name ?? '', ...c.phones, ...c.emails].join(' ').toLowerCase().includes(term),
     )
-  }, [contacts, q])
+  }, [contacts, q, listId, members])
 
   if (!loc) {
     return <EmptyShell message="Select a sub-account to view contacts." />
@@ -104,7 +166,11 @@ export function ContactsPage() {
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3.5">
         <div>
           <h1 className="text-lg font-semibold text-slate-900">Contacts</h1>
-          <p className="text-xs text-slate-500">{contacts.length} total</p>
+          <p className="text-xs text-slate-500">
+            {listId && members && members !== 'loading' && 'count' in members
+              ? `${members.count} in this list · ${contacts.length} total`
+              : `${contacts.length} total`}
+          </p>
         </div>
         <Button size="sm" onClick={() => setAdding(true)}>
           <UserPlus className="h-4 w-4" />
@@ -113,6 +179,18 @@ export function ContactsPage() {
       </header>
 
       {adding && <AddContactDialog onCancel={() => setAdding(false)} onCreate={handleCreate} />}
+      {building && loc && (
+        <ContactListDialog
+          loc={loc}
+          tags={knownTags}
+          onCancel={() => setBuilding(false)}
+          onSaved={(list) => {
+            setBuilding(false)
+            setLists((prev) => [...prev, list].sort((a, b) => a.name.localeCompare(b.name)))
+            setListId(list.id)
+          }}
+        />
+      )}
 
       <div className="flex min-h-0 flex-1">
         {/* Contact list. Opening a contact goes to its own page (ContactWorkspace). */}
@@ -139,6 +217,44 @@ export function ContactsPage() {
                   className="pl-9"
                 />
               </div>
+              <div className="mt-2 flex items-center gap-1.5">
+                <select
+                  data-testid="list-picker"
+                  aria-label="Saved list"
+                  value={listId}
+                  onChange={(e) => {
+                    setListError(null)
+                    setListId(e.target.value)
+                  }}
+                  className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+                >
+                  <option value="">All contacts</option>
+                  {lists.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+                {listId && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label="Delete this list"
+                    title="Delete this list"
+                    onClick={() => void deleteList()}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" onClick={() => setBuilding(true)}>
+                  <ListPlus className="h-4 w-4" />
+                  New list
+                </Button>
+              </div>
+              {listId && members && members !== 'loading' && 'error' in members && (
+                <p className="mt-2 text-xs text-red-600">{members.error}</p>
+              )}
+              {listError && <p className="mt-2 text-xs text-red-600">{listError}</p>}
             </div>
           )}
 

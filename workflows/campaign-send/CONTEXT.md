@@ -107,6 +107,8 @@ including after a refresh unless the row says otherwise. Only email was checked 
   send.
 - Old and new versions of the server must not send campaigns at the same time. The old version does not follow these
   rules.
-- "All contacts" stops at 5,000 contacts. A tag has no limit.
+- "All contacts" stops at 5,000 contacts. A tag has no limit. A saved list over 5,000 is refused, not cut short.
+- A saved list as the audience is worked out when the send starts. A list that is gone or can't be read sends to no one
+  and the campaign stays a draft (workflows/contact-lists).
 - Any operator login can start a campaign. The server cannot tell an AI using one from a person.
 - Creating a second campaign with the same message can message the same people again.

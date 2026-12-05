@@ -14,6 +14,7 @@ import { publicOrigin } from '../lib/public-origin'
 import { LocationsRepo } from '../repos/locations-repo'
 import { CampaignRecipientsRepo, noDelivery } from '../repos/campaign-recipients-repo'
 import { type Campaign, CampaignsRepo } from '../repos/campaigns-repo'
+import { ContactListsRepo } from '../repos/contact-lists-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { CustomValuesRepo } from '../repos/custom-values-repo'
@@ -26,6 +27,8 @@ const createCampaignSchema = z.object({
   subject: z.string().nullable().optional(),
   body: z.string().min(1),
   audienceTag: z.string().nullable().optional(),
+  /** A saved contact list instead of a tag (workflows/contact-lists). Not both. */
+  audienceListId: z.string().min(1).nullable().optional(),
 })
 
 // Cap a single blast so an accidental "all contacts" send can't fan out unbounded.
@@ -72,7 +75,14 @@ export function campaignsRoute(deps: CampaignSendDeps & { db: Database }): Hono<
 
   app.post('/', zValidator('json', createCampaignSchema), async (c) => {
     const loc = c.get('locationId')
-    const campaign = await new CampaignsRepo(deps.db, loc).create(c.req.valid('json'))
+    const input = c.req.valid('json')
+    if (input.audienceListId) {
+      if (input.audienceTag) return c.json({ error: 'Choose a tag or a saved list for the audience, not both.' }, 400)
+      if (!(await new ContactListsRepo(deps.db, loc).get(input.audienceListId))) {
+        return c.json({ error: 'That saved list is not in this location.' }, 400)
+      }
+    }
+    const campaign = await new CampaignsRepo(deps.db, loc).create(input)
     return c.json({ ok: true, campaign }, 201)
   })
 
@@ -94,10 +104,22 @@ export function campaignsRoute(deps: CampaignSendDeps & { db: Database }): Hono<
     if (!campaign) return c.json({ error: 'not found' }, 404)
     if (campaign.status !== 'draft') return c.json({ error: ALREADY_STARTED }, 409)
 
-    const contactsRepo = new ContactsRepo(deps.db, loc)
-    const audience = campaign.audience_tag
-      ? await contactsRepo.listByTag(campaign.audience_tag)
-      : await contactsRepo.list(MAX_AUDIENCE)
+    // A saved list's members are worked out now. A missing or unreadable list refuses the send;
+    // it never falls back to everyone, and a list too big for one send is refused, not cut short.
+    let audience
+    if (campaign.audience_list_id) {
+      const members = await new ContactListsRepo(deps.db, loc).members(campaign.audience_list_id, new Date(), MAX_AUDIENCE + 1)
+      if (!members.ok) return c.json({ error: members.reason }, 409)
+      if (members.contacts.length > MAX_AUDIENCE) {
+        return c.json({ error: `That list has more than ${MAX_AUDIENCE} contacts, which is more than one campaign sends.` }, 409)
+      }
+      audience = members.contacts
+    } else {
+      const contactsRepo = new ContactsRepo(deps.db, loc)
+      audience = campaign.audience_tag
+        ? await contactsRepo.listByTag(campaign.audience_tag)
+        : await contactsRepo.list(MAX_AUDIENCE)
+    }
     if (audience.length === 0) return c.json({ error: 'no matching contacts' }, 400)
 
     const customValues = await new CustomValuesRepo(deps.db, loc).map()

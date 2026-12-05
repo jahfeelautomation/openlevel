@@ -3,7 +3,7 @@ import { type FormEvent, useMemo, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
-import type { CampaignChannel, Contact, NewCampaign } from '../../lib/api'
+import type { CampaignChannel, Contact, ContactList, NewCampaign } from '../../lib/api'
 import { cn } from '../../lib/utils'
 
 const selectClass =
@@ -22,10 +22,13 @@ const channelLabel = (ch: CampaignChannel) => (ch === 'sms' ? 'SMS' : 'Email')
  *  contacts already loaded on the page — no extra round-trip. */
 export function NewCampaignDialog({
   contacts,
+  lists = [],
   onCancel,
   onCreate,
 }: {
   contacts: Contact[]
+  /** Saved contact lists, each with how many it matches now (counted on the server). */
+  lists?: ContactList[]
   onCancel: () => void
   onCreate: (input: NewCampaign) => Promise<void>
 }) {
@@ -33,7 +36,10 @@ export function NewCampaignDialog({
   const [channel, setChannel] = useState<CampaignChannel>('sms')
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
-  const [audienceTag, setAudienceTag] = useState('') // '' = all contacts
+  // '' = all contacts, 'tag:<tag>' or 'list:<id>'.
+  const [audience, setAudience] = useState('')
+  const audienceTag = audience.startsWith('tag:') ? audience.slice(4) : ''
+  const audienceList = audience.startsWith('list:') ? lists.find((l) => l.id === audience.slice(5)) : undefined
   const [saving, setSaving] = useState(false)
 
   // Distinct tags across loaded contacts → audience segment options.
@@ -45,9 +51,11 @@ export function NewCampaignDialog({
 
   const countForTag = (tag: string) =>
     tag ? contacts.filter((c) => c.tags.includes(tag)).length : contacts.length
-  const recipientCount = countForTag(audienceTag)
+  const recipientCount = audienceList ? (audienceList.count ?? 0) : countForTag(audienceTag)
 
-  const valid = Boolean(name.trim() && body.trim() && recipientCount > 0)
+  // A picked list that has since gone must never quietly become "all contacts".
+  const listGone = audience.startsWith('list:') && !audienceList
+  const valid = Boolean(name.trim() && body.trim() && recipientCount > 0 && !listGone)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -60,6 +68,7 @@ export function NewCampaignDialog({
         subject: channel === 'email' ? subject.trim() || null : null,
         body: body.trim(),
         audienceTag: audienceTag || null,
+        audienceListId: audienceList?.id ?? null,
       })
     } finally {
       setSaving(false)
@@ -163,17 +172,27 @@ export function NewCampaignDialog({
             <Label htmlFor="camp-audience">Audience</Label>
             <select
               id="camp-audience"
-              value={audienceTag}
-              onChange={(e) => setAudienceTag(e.target.value)}
+              value={audience}
+              onChange={(e) => setAudience(e.target.value)}
               className={selectClass}
             >
               <option value="">All contacts ({contacts.length})</option>
+              {lists.filter((l) => l.readable !== false).map((l) => (
+                <option key={l.id} value={`list:${l.id}`}>
+                  List: {l.name} ({l.count ?? 0})
+                </option>
+              ))}
               {tags.map((t) => (
-                <option key={t} value={t}>
+                <option key={t} value={`tag:${t}`}>
                   Tag: {t} ({countForTag(t)})
                 </option>
               ))}
             </select>
+            {audienceList && (
+              <p className="mt-1.5 text-xs text-slate-500">
+                Who is in the list is worked out again when you send, so the number can change.
+              </p>
+            )}
             <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-slate-500">
               <Users className="h-3.5 w-3.5 text-slate-400" />
               {recipientCount} {recipientCount === 1 ? 'recipient' : 'recipients'}

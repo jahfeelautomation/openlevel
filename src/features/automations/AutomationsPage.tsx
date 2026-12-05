@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/button'
 import { PageSpinner } from '../../components/ui/spinner'
 import {
   type Contact,
+  type ContactList,
   type NewWorkflow,
   type Workflow,
   type WorkflowAction,
@@ -91,6 +92,21 @@ export function AutomationsPage() {
   }, [loc, selectedId])
 
   // Stage names label the "Deal moved to a stage" automations and "Move a deal" steps.
+  // Saved lists, for "Who it runs for" on the trigger (workflows/contact-lists/CONTEXT.md).
+  const [lists, setLists] = useState<ContactList[] | null>(null)
+  const [listError, setListError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!loc) return
+    let active = true
+    api
+      .contactLists(loc)
+      .then((r) => active && setLists(r.lists))
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [loc])
+
   const [stageNames, setStageNames] = useState<StageNames>({})
   useEffect(() => {
     if (!loc) return
@@ -215,6 +231,23 @@ export function AutomationsPage() {
       setWorkflows((prev) =>
         prev.map((w) => (w.id === selected.id ? { ...w, status: selected.status } : w)),
       )
+    }
+  }
+
+  /** Limit the automation to a saved list, or '' for everyone. Saved at once; put back if refused. */
+  async function setTriggerList(listId: string) {
+    if (!loc || !selected) return
+    const before = selected
+    const { listId: _old, ...rest } = before.trigger_config ?? {}
+    const triggerConfig = listId ? { ...rest, listId } : rest
+    setListError(null)
+    setWorkflows((prev) => prev.map((w) => (w.id === before.id ? { ...w, trigger_config: triggerConfig } : w)))
+    try {
+      const { workflow } = await api.updateWorkflow(loc, before.id, { triggerConfig })
+      setWorkflows((prev) => prev.map((w) => (w.id === before.id ? workflow : w)))
+    } catch (e) {
+      setWorkflows((prev) => prev.map((w) => (w.id === before.id ? before : w)))
+      setListError(e instanceof Error && e.message ? e.message : 'That change was not saved.')
     }
   }
 
@@ -358,6 +391,12 @@ export function AutomationsPage() {
                       </p>
                     </div>
                   </div>
+                  <TriggerListPicker
+                    lists={lists}
+                    value={typeof selected.trigger_config?.listId === 'string' ? selected.trigger_config.listId : ''}
+                    onChange={setTriggerList}
+                  />
+                  {listError && <p className="mt-2 text-xs text-red-600">{listError}</p>}
                 </div>
 
                 {/* Steps */}
@@ -428,9 +467,7 @@ export function AutomationsPage() {
           contacts={contacts}
           workflowName={selected.name}
           onClose={() => setShowTestRun(false)}
-          onPreview={async (contactId) =>
-            (await api.previewWorkflow(loc, selected.id, contactId)).steps
-          }
+          onPreview={(contactId) => api.previewWorkflow(loc, selected.id, contactId)}
           onRun={(contactId) => runForReal(selected.id, contactId)}
         />
       )}
@@ -555,5 +592,41 @@ function Empty({ message }: { message: string }) {
     <div className="flex h-full items-center justify-center px-6 text-center">
       <p className="max-w-xs text-sm text-slate-400">{message}</p>
     </div>
+  )
+}
+
+/**
+ * Who a started automation runs for: everyone the trigger fires for, or only the contacts in a
+ * saved list at that moment. A list that is gone shows as such, never as "Everyone".
+ */
+function TriggerListPicker({
+  lists,
+  value,
+  onChange,
+}: {
+  lists: ContactList[] | null
+  value: string
+  onChange: (listId: string) => void
+}) {
+  const missing = value !== '' && lists !== null && !lists.some((l) => l.id === value)
+  return (
+    <label className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
+      <span className="shrink-0">Runs for</span>
+      <select
+        data-testid="trigger-list"
+        value={value}
+        disabled={lists === null}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+      >
+        <option value="">Everyone it starts for</option>
+        {missing && <option value={value}>A list that no longer exists (starts for no one)</option>}
+        {(lists ?? []).map((l) => (
+          <option key={l.id} value={l.id}>
+            Only contacts in "{l.name}"
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
