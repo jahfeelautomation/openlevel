@@ -1,0 +1,32 @@
+name: pin-integrity
+
+on:
+  push:
+    paths:
+      - package-lock.json
+      - scripts/pin-baseline.json
+      - scripts/pin-baseline.mjs
+      - .github/workflows/pin-integrity.yml
+  pull_request:
+    paths:
+      - package-lock.json
+      - scripts/pin-baseline.json
+      - scripts/pin-baseline.mjs
+      - .github/workflows/pin-integrity.yml
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # Deliberately no install step. The verifier uses only node builtins, so
+      # this gate cannot be defeated by the dependency tree it is checking, and
+      # it stays fast enough to run on every lockfile touch.
+      - name: Verify pins against committed baseline
+        run: node scripts/pin-baseline.mjs

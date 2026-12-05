@@ -13,6 +13,8 @@
     "build": "vite build",
     "migrate": "tsx --env-file-if-exists=.env db/migrate.ts",
     "seed": "tsx --env-file-if-exists=.env db/seed.ts",
+    "pins:baseline": "node scripts/pin-baseline.mjs --write",
+    "pins:verify": "node scripts/pin-baseline.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
