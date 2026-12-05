@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ContactTaskWithContact } from '../../lib/api'
-import { dueToday, nextStep } from './next-step'
+import type { Appointment, ContactTaskWithContact } from '../../lib/api'
+import { comingUp, dueToday, nextStep } from './next-step'
 
 const now = new Date('2026-06-10T15:00:00.000Z')
 function task(id: string, over: Partial<ContactTaskWithContact> = {}): ContactTaskWithContact {
@@ -58,5 +58,22 @@ describe('the Today list', () => {
       task('done', { due_at: '2026-06-08T12:00:00.000Z', completed_at: '2026-06-09T12:00:00.000Z' }),
     ]
     expect(dueToday(tasks, 'me', now).map((t) => t.id)).toEqual(['late', 'today'])
+  })
+})
+
+describe('coming up on Today', () => {
+  const appt = (id: string, starts_at: string, status: Appointment['status'] = 'scheduled'): Appointment => ({
+    id, calendar_id: 'cal', contact_id: null, title: id, starts_at, ends_at: starts_at, status, location_text: null, notes: null,
+  })
+  it('shows bookings still to happen in the next week, soonest first, never cancelled or past ones', () => {
+    const list = [
+      appt('in-3-days', '2026-06-13T15:00:00.000Z'),
+      appt('in-an-hour', '2026-06-10T16:00:00.000Z', 'confirmed'),
+      appt('cancelled', '2026-06-11T15:00:00.000Z', 'cancelled'),
+      appt('no-show', '2026-06-11T15:00:00.000Z', 'no_show'),
+      appt('this-morning', '2026-06-10T09:00:00.000Z'),
+      appt('in-9-days', '2026-06-19T15:00:00.000Z'),
+    ]
+    expect(comingUp(list, now).map((a) => a.id)).toEqual(['in-an-hour', 'in-3-days'])
   })
 })

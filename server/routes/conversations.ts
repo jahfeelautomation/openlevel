@@ -49,6 +49,11 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
   })
 
   // Needs review: every AI reply waiting on a person in this location (design/CONTEXT.md). Before '/:id'.
+  app.get('/unanswered', async (c) => {
+    const conversations = await new ConversationsRepo(deps.db, c.get('locationId')).listUnanswered()
+    return c.json({ conversations })
+  })
+
   app.get('/reply-drafts/waiting', async (c) => {
     const drafts = await new ReplyDraftsRepo(deps.db, c.get('locationId')).listWaitingEverywhere()
     return c.json({ drafts })

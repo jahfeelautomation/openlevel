@@ -1,4 +1,4 @@
-import type { ContactTaskWithContact } from '../../lib/api'
+import type { Appointment, ContactTaskWithContact } from '../../lib/api'
 import { taskDueStatus } from '../tasks/tasks-meta'
 
 /**
@@ -28,4 +28,17 @@ export function dueToday(tasks: ContactTaskWithContact[], me: string | null, now
     const s = taskDueStatus(t, now)
     return s === 'overdue' || s === 'today'
   })
+}
+
+const WEEK_MS = 7 * 86_400_000
+
+/** Bookings still to happen in the next 7 days, soonest first. Cancelled and no-show ones are left off. */
+export function comingUp(appointments: Appointment[], now: Date) {
+  const from = now.getTime()
+  return appointments
+    .filter((a) => {
+      const at = Date.parse(a.starts_at)
+      return a.status !== 'cancelled' && a.status !== 'no_show' && at >= from && at < from + WEEK_MS
+    })
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
 }
