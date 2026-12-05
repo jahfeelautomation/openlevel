@@ -111,6 +111,14 @@ export async function seedDatabase(db: Database): Promise<void> {
     [opId, 'admin@acmecorp.com', 'AL', 'owner', await hashPassword('openlevel')],
   )
   await db.query(`INSERT INTO operator_locations (operator_id, location_id) VALUES ($1,$2)`, [opId, locId])
+  // A second sample teammate, so the contact owner picker has someone to choose
+  // besides the admin. '!' is not a valid password hash, so verifyPassword() is
+  // always false for it: this person can never sign in.
+  await db.query(
+    `INSERT INTO operators (id, email, name, role, password_hash) VALUES ($1,$2,$3,$4,$5)`,
+    ['op_sample_mia', 'mia.sample@example.invalid', 'Mia Sample', 'member', '!'],
+  )
+  await db.query(`INSERT INTO operator_locations (operator_id, location_id) VALUES ($1,$2)`, ['op_sample_mia', locId])
 
   await db.query(
     `INSERT INTO channel_links (id, location_id, provider, inbox_id, config) VALUES ($1,$2,$3,$4,$5)`,

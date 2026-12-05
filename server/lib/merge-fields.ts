@@ -43,9 +43,12 @@ export function renderTemplate(
   contact: MergeContact | null,
   customValues: Record<string, string> = {},
 ): string {
+  // Most contacts have only a full name saved, so a missing first or last name comes
+  // from it: the first word, then the rest.
+  const words = (contact?.name ?? '').trim().split(/\s+/).filter(Boolean)
   const values: Record<string, string> = {
-    first_name: contact?.first_name ?? '',
-    last_name: contact?.last_name ?? '',
+    first_name: contact?.first_name?.trim() || (words[0] ?? ''),
+    last_name: contact?.last_name?.trim() || words.slice(1).join(' '),
     name: contact?.name ?? '',
     full_name: contact?.name ?? '',
   }

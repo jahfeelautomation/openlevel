@@ -10,6 +10,7 @@ import { ContactNotesRepo } from '../repos/contact-notes-repo'
 import { ContactTasksRepo } from '../repos/contact-tasks-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { CustomFieldsRepo } from '../repos/custom-fields-repo'
+import { OperatorsRepo } from '../repos/operators-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
 
 // Operator-typed new contact. All three fields are optional and trimmed; the
@@ -84,6 +85,10 @@ const customFieldValueSchema = z.object({
 // constrains input to AZ/NC/not-set in practice. The key must be present; a
 // blank/whitespace value is normalized to null (cleared) in the handler.
 const contactStateSchema = z.object({ state: z.string().trim().nullable() })
+
+// The contact owner: one person on this location's team, or null for no owner.
+// The key must be present. Contract: workflows/contact-owner/CONTEXT.md
+const contactOwnerSchema = z.object({ ownerId: z.string().trim().min(1).nullable() })
 
 /**
  * Contacts for the current location. Mounted behind operatorAuth +
@@ -183,6 +188,21 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
     const contact = await new ContactsRepo(deps.db, loc).setState(c.req.param('id'), state)
     if (!contact) return c.json({ error: 'not found' }, 404)
     return c.json({ ok: true, contact })
+  })
+
+  // Set (or clear) the contact owner. A person picks the owner; this is NOT an AI
+  // tool. The database write refuses anyone without access to this location; the
+  // follow-up read only decides which reason to give: 400 for someone not on this
+  // team, 404 for a contact not in this location.
+  app.put('/:id/owner', zValidator('json', contactOwnerSchema), async (c) => {
+    const loc = c.get('locationId')
+    const { ownerId } = c.req.valid('json')
+    const contact = await new ContactsRepo(deps.db, loc).setOwner(c.req.param('id'), ownerId)
+    if (contact) return c.json({ ok: true, contact })
+    if (ownerId && !(await new OperatorsRepo(deps.db).hasAccess(ownerId, loc))) {
+      return c.json({ error: 'Pick someone on this team.' }, 400)
+    }
+    return c.json({ error: 'not found' }, 404)
   })
 
   app.get('/:id/notes', async (c) => {

@@ -6,6 +6,7 @@ import {
   DollarSign,
   FileSignature,
   Kanban,
+  ListTodo,
   type LucideIcon,
   Mail,
   MessageSquare,
@@ -14,6 +15,7 @@ import {
   Target,
   Trophy,
   UserPlus,
+  UserRound,
 } from 'lucide-react'
 import type { ActionType, TriggerType } from '../../lib/api'
 
@@ -34,7 +36,7 @@ export const TRIGGERS: TriggerType[] = [
   'payment_received',
   'task_completed',
 ]
-export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'wait']
+export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'assign_owner', 'wait']
 
 interface TriggerMeta {
   label: string
@@ -68,6 +70,8 @@ export const DEAL_STATUSES: { value: string; label: string }[] = [
 
 /** Stage names by stage ID, as "Stage (Pipeline)", for labelling stage triggers. */
 export type StageNames = Record<string, string>
+/** Team member id to the name to show, for "Assign someone" steps. Null while the team loads. */
+export type PeopleNames = Record<string, string>
 
 /** The trigger as people read it, with the tag for a "Tag added" automation, the
  *  stage for a "Deal moved to a stage" one and the status for a "Deal status changed"
@@ -106,12 +110,23 @@ const ACTION_META: Record<ActionType, ActionMeta> = {
   send_sms: DEFAULT_ACTION,
   send_email: { label: 'Send email', icon: Mail, tile: 'bg-violet-50 text-violet-600' },
   add_tag: { label: 'Add tag', icon: Tag, tile: 'bg-emerald-50 text-emerald-600' },
+  remove_tag: { label: 'Remove tag', icon: Tag, tile: 'bg-rose-50 text-rose-600' },
+  create_task: { label: 'Create a task', icon: ListTodo, tile: 'bg-sky-50 text-sky-600' },
+  move_deal: { label: 'Move a deal', icon: Kanban, tile: 'bg-indigo-50 text-indigo-600' },
+  assign_owner: { label: 'Assign someone', icon: UserRound, tile: 'bg-teal-50 text-teal-600' },
   wait: { label: 'Wait', icon: Clock, tile: 'bg-amber-50 text-amber-600' },
 }
 export const actionMeta = (t: string): ActionMeta => ACTION_META[t as ActionType] ?? DEFAULT_ACTION
 
-/** A one-line human summary of a step's config for the builder canvas. */
-export function actionSummary(type: string, config: Record<string, unknown>): string {
+/** A one-line human summary of a step's config for the builder canvas. `stages` names the
+ *  stage a "Move a deal" step moves to, and `people` the person an "Assign someone" step
+ *  picks (null while the team is still loading). */
+export function actionSummary(
+  type: string,
+  config: Record<string, unknown>,
+  stages: StageNames = {},
+  people: PeopleNames | null = null,
+): string {
   const str = (v: unknown) => (typeof v === 'string' ? v : '')
   const num = (v: unknown) => (typeof v === 'number' ? v : Number(v) || 0)
   switch (type) {
@@ -122,6 +137,28 @@ export function actionSummary(type: string, config: Record<string, unknown>): st
     case 'add_tag': {
       const tag = str(config.tag)
       return tag ? `Tag “${tag}”` : 'No tag yet'
+    }
+    case 'remove_tag': {
+      const tag = str(config.tag)
+      return tag ? `Remove tag “${tag}”` : 'No tag yet'
+    }
+    case 'create_task': {
+      const title = str(config.title)
+      if (!title) return 'No task title yet'
+      const d = num(config.dueInDays)
+      return d > 0 ? `Task “${title}”, due in ${d} ${d === 1 ? 'day' : 'days'}` : `Task “${title}”`
+    }
+    case 'move_deal': {
+      const stageId = str(config.stageId)
+      if (!stageId) return 'No stage yet'
+      return `Move deal to “${stages[stageId] ?? 'a stage that was removed'}”`
+    }
+    case 'assign_owner': {
+      const id = str(config.operatorId)
+      if (!id) return 'No person yet'
+      if (!people) return 'Assign someone'
+      const name = people[id]
+      return name === undefined ? 'Assign to someone no longer on this team' : `Assign to “${name}”`
     }
     case 'wait': {
       const m = num(config.minutes)

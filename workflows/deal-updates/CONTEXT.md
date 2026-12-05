@@ -34,7 +34,9 @@ A request makes one kind of change:
 
 ## Steps
 
-There are three ways to ask for a change. Only the in-app assistant needs a second confirmation.
+There are three ways to ask for a change. Only the in-app assistant needs a second confirmation. An automation's
+"Move a deal" step also moves deals, without any of these requests. Its rules are rules 15 to 19 in
+[automation-steps](../automation-steps/CONTEXT.md).
 
 | Step | Code | AI | Person |
 |---|---|---|---|

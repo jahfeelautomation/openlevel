@@ -15,7 +15,16 @@ import { dateInputToISO, isoToDateInput, taskDueBadge } from '../tasks/tasks-met
  * after every change. Tasks are internal only: completing one never sends a
  * message or moves money.
  */
-export function Tasks({ locationId, contactId }: { locationId: string; contactId: string }) {
+export function Tasks({
+  locationId,
+  contactId,
+  onChange,
+}: {
+  locationId: string
+  contactId: string
+  /** Gets the fresh list after every save, so the page around it can follow along. */
+  onChange?: (tasks: ContactTask[]) => void
+}) {
   const [tasks, setTasks] = useState<ContactTask[] | null>(null)
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
@@ -31,6 +40,7 @@ export function Tasks({ locationId, contactId }: { locationId: string; contactId
   async function load() {
     const r = await api.contactTasks(locationId, contactId)
     setTasks(r.tasks)
+    onChange?.(r.tasks)
   }
 
   useEffect(() => {

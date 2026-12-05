@@ -95,6 +95,8 @@ including after a refresh unless the row says otherwise. Only email was checked 
   `uncertain`.
 - Someone who opts out in the instant between the last check and the provider call can still be messaged.
 - Messages do not go out in audience order.
+- A contact with no first or last name saved gets them from the full name, split at the first space (rule 10 in
+  [automation-steps](../automation-steps/CONTEXT.md)).
 - Reports, and the totals at the top of the page, count a campaign only once it is `sent`.
 - If every recipient has a result but the campaign could not be marked `sent`, Continue finishes it without sending. It
   still needs a connected provider.

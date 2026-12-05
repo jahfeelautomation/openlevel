@@ -43,6 +43,7 @@ import { formsRoute } from './routes/forms'
 import { funnelsRoute } from './routes/funnels'
 import { invoicesRoute } from './routes/invoices'
 import { locationsRoute } from './routes/locations'
+import { teamRoute } from './routes/team'
 import { opportunitiesRoute } from './routes/opportunities'
 import { couponsRoute } from './routes/coupons'
 import { pipelinesRoute } from './routes/pipelines'
@@ -171,6 +172,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.use('/api/loc/:loc/*', operatorAuth(deps.sessionSecret))
   app.use('/api/loc/:loc/*', locationAccess(deps.db))
   app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/loc/:loc/team', teamRoute({ db: deps.db }))
   app.route(
     '/api/loc/:loc/conversations',
     conversationsRoute({

@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { runWorkflow as realRunWorkflow } from '../jobs/workflow-runner'
 import { ACTION_TYPES, TRIGGER_TYPES } from '../lib/automation-vocab'
+import { OperatorsRepo } from '../repos/operators-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import { WorkflowRunsRepo } from '../repos/workflow-runs-repo'
@@ -22,6 +23,30 @@ const NEEDS_TAG = 'Pick the tag that starts this automation.'
 const NEEDS_STAGE = 'Pick the stage that starts this automation.'
 const NEEDS_STATUS = 'Pick the deal status that starts this automation.'
 const DEAL_STATUSES = ['open', 'won', 'lost', 'abandoned']
+const NEEDS_STEP_STAGE = 'Pick a stage for each Move a deal step.'
+const NEEDS_STEP_PERSON = 'Pick someone on this team for each Assign someone step.'
+
+/** Every "Assign someone" step must name a person with access to this location. */
+async function stepPeopleOk(db: Database, loc: string, actions: { type: string; config?: Record<string, unknown> }[]) {
+  const operators = new OperatorsRepo(db)
+  for (const a of actions) {
+    if (a.type !== 'assign_owner') continue
+    const operatorId = typeof a.config?.operatorId === 'string' ? a.config.operatorId : ''
+    if (!operatorId || !(await operators.hasAccess(operatorId, loc))) return false
+  }
+  return true
+}
+
+/** Every "Move a deal" step must name a stage in this location. */
+async function stepStagesOk(db: Database, loc: string, actions: { type: string; config?: Record<string, unknown> }[]) {
+  const pipelines = new PipelinesRepo(db, loc)
+  for (const a of actions) {
+    if (a.type !== 'move_deal') continue
+    const stageId = typeof a.config?.stageId === 'string' ? a.config.stageId : ''
+    if (!stageId || !(await pipelines.getStage(stageId))) return false
+  }
+  return true
+}
 
 /**
  * A "Tag added" automation must name its tag, and a "Deal moved to a stage" automation
@@ -140,7 +165,10 @@ export function workflowsRoute(deps: {
     const id = c.req.param('id')
     const workflow = await new WorkflowsRepo(deps.db, loc).get(id)
     if (!workflow) return c.json({ error: 'not found' }, 404)
-    const actions = await new WorkflowActionsRepo(deps.db, loc).replaceAll(id, c.req.valid('json').actions)
+    const steps = c.req.valid('json').actions
+    if (!(await stepStagesOk(deps.db, loc, steps))) return c.json({ error: NEEDS_STEP_STAGE }, 400)
+    if (!(await stepPeopleOk(deps.db, loc, steps))) return c.json({ error: NEEDS_STEP_PERSON }, 400)
+    const actions = await new WorkflowActionsRepo(deps.db, loc).replaceAll(id, steps)
     return c.json({ ok: true, actions })
   })
 
