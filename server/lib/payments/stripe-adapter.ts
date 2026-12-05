@@ -86,16 +86,32 @@ export function createStripeAdapter(config: StripeAdapterConfig): PaymentProvide
       }
       const event = payload as {
         type?: string
-        data?: { object?: { id?: string; amount_total?: number; metadata?: { invoice_id?: string } } }
+        data?: {
+          object?: {
+            id?: string
+            amount_total?: number
+            currency?: string
+            payment_status?: string
+            metadata?: { invoice_id?: string }
+          }
+        }
       }
-      if (event.type !== 'checkout.session.completed') return { type: 'ignored' }
+      // A checkout can be completed before the money arrives. Slower payment
+      // methods send async_payment_succeeded later, so payment_status decides.
+      if (
+        event.type !== 'checkout.session.completed' &&
+        event.type !== 'checkout.session.async_payment_succeeded'
+      )
+        return { type: 'ignored' }
       const session = event.data?.object
-      if (!session?.id) return { type: 'ignored' }
+      if (!session?.id || session.payment_status !== 'paid') return { type: 'ignored' }
       return {
         type: 'payment_completed',
         invoiceId: session.metadata?.invoice_id,
         externalId: session.id,
+        paymentId: session.id,
         amountCents: typeof session.amount_total === 'number' ? session.amount_total : null,
+        currency: typeof session.currency === 'string' ? session.currency : null,
         method: 'stripe',
       }
     },

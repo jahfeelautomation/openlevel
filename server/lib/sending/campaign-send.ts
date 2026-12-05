@@ -2,6 +2,7 @@ import type { Database } from '../../db/database'
 import { CampaignRecipientsRepo, type NewRecipient } from '../../repos/campaign-recipients-repo'
 import type { Campaign } from '../../repos/campaigns-repo'
 import { type Contact, ContactsRepo } from '../../repos/contacts-repo'
+import { OptOutsRepo } from '../../repos/opt-outs-repo'
 import { normalizeEmail, normalizePhone } from '../contact-match'
 import { renderTemplate } from '../merge-fields'
 import { callProviderOnce } from '../provider-call'
@@ -21,7 +22,7 @@ export interface CampaignSendDeps {
 
 /** Sends one campaign message to one address or number. */
 export type CampaignSender = (
-  msg: { to: string; toName?: string; subject: string; body: string },
+  msg: { to: string; toName?: string; subject: string; body: string; headers?: Record<string, string> },
   signal: AbortSignal,
 ) => Promise<unknown>
 
@@ -41,7 +42,8 @@ export async function resolveCampaignSender(
     if (!found.ok) return found
     return {
       ok: true,
-      send: ({ to, toName, subject, body }, signal) => found.sender.sendEmail({ to, toName, subject, text: body, signal }),
+      send: ({ to, toName, subject, body, headers }, signal) =>
+        found.sender.sendEmail({ to, toName, subject, text: body, headers, signal }),
     }
   }
   const found = await (deps.resolveSms ?? resolveSmsSender)(deps.db, locationId)
@@ -59,9 +61,10 @@ function blockedReason(contact: Contact | undefined): string | null {
 
 /**
  * One row per contact, ready to save with the claim. The first contact to use an
- * address or number gets its send key. Any other contact with it is skipped.
+ * address or number gets its send key. Any other contact with it is skipped, and so
+ * is an address or number that opted out (workflows/opt-outs/CONTEXT.md).
  */
-export function planRecipients(channel: string, contacts: Contact[]): NewRecipient[] {
+export function planRecipients(channel: string, contacts: Contact[], optedOut: ReadonlySet<string> = new Set()): NewRecipient[] {
   const isEmail = channel === 'email'
   const used = new Set<string>()
   return contacts.map((contact) => {
@@ -73,6 +76,7 @@ export function planRecipients(channel: string, contacts: Contact[]): NewRecipie
     if (!address) return skip(isEmail ? 'no email address' : 'no phone number')
 
     const sendKey = isEmail ? normalizeEmail(address) : normalizePhone(address)
+    if (optedOut.has(sendKey)) return skip('opted out')
     if (used.has(sendKey)) return skip('another contact has the same address or number')
     used.add(sendKey)
     return { contactId: contact.id, status: 'waiting', address, sendKey }
@@ -89,11 +93,15 @@ export async function sendWaitingRecipients(
   send: CampaignSender,
   campaign: Campaign,
   customValues: Record<string, string> = {},
+  /** Where an email's unsubscribe link points, and the business name it names (workflows/opt-outs). */
+  unsubscribe?: { origin: string; business: string },
 ): Promise<void> {
   const throttleMs = deps.throttleMs ?? DEFAULT_THROTTLE_MS
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const recipients = new CampaignRecipientsRepo(deps.db, campaign.location_id)
   const contacts = new ContactsRepo(deps.db, campaign.location_id)
+  const optOuts = new OptOutsRepo(deps.db, campaign.location_id)
+  const channel = campaign.channel === 'email' ? 'email' : 'sms'
   let called = false
 
   for (const { id, contact_id, address } of await recipients.listWaiting(campaign.id)) {
@@ -102,7 +110,11 @@ export async function sendWaitingRecipients(
 
     // Read the contact again: they may have opted out since the campaign started.
     const contact = contact_id ? await contacts.get(contact_id) : undefined
-    const blocked = blockedReason(contact) ?? (address ? null : 'no address or number')
+    const key = address ? (channel === 'email' ? normalizeEmail(address) : normalizePhone(address)) : null
+    const blocked =
+      blockedReason(contact) ??
+      (key ? null : 'no address or number') ??
+      ((await optOuts.find(channel, key!)) ? 'opted out' : null)
     if (blocked || !contact || !address) {
       await recipients.move(id, 'waiting', 'skipped', blocked)
       continue
@@ -112,6 +124,9 @@ export async function sendWaitingRecipients(
     if (!(await recipients.move(id, 'waiting', 'sending'))) continue
 
     called = true
+    const link =
+      channel === 'email' && unsubscribe ? `${unsubscribe.origin}/api/public/unsubscribe/${campaign.location_id}/${id}` : null
+    const text = renderTemplate(campaign.body, contact, customValues)
     const result = await callProviderOnce(
       (signal) =>
         send(
@@ -119,7 +134,8 @@ export async function sendWaitingRecipients(
             to: address,
             toName: contact.name ?? undefined,
             subject: renderTemplate(campaign.subject ?? campaign.name, contact, customValues),
-            body: renderTemplate(campaign.body, contact, customValues),
+            body: link ? `${text}\n\nTo stop getting these emails from ${unsubscribe!.business}, open this link: ${link}` : text,
+            headers: link ? { 'List-Unsubscribe': `<${link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined,
           },
           signal,
         ),

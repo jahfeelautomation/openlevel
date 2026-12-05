@@ -118,7 +118,7 @@ export function SocialSettingsPage() {
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
         <div>
-          <h1 className="text-base font-semibold text-slate-900">Social</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-ink">Social</h1>
           <p className="text-xs text-slate-500">
             Connect this sub-account's own pages and profiles. Posts publish through their
             accounts — the audience, reach, and page ownership stay theirs.

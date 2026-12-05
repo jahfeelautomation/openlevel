@@ -5,6 +5,7 @@ import { type Message, MessagesRepo } from '../repos/messages-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
 import { type ChatwootSendParams, sendChatwootMessage } from './chatwoot-client'
 import { callProviderOnce } from './provider-call'
+import { TEXTS_BLOCKED, textsBlocked } from './text-opt-out'
 import { resolveSecret as defaultResolveSecret } from './vault'
 
 export interface OutboundDeps {
@@ -56,6 +57,8 @@ async function findTarget(
   const getSecret = deps.resolveSecret ?? defaultResolveSecret
   const conversation = await new ConversationsRepo(db, locationId).get(conversationId)
   if (!conversation) return { ok: false, status: 404, error: 'not found' }
+  // Nothing is texted to someone who texted STOP, by a person or the assistant (workflows/opt-outs/CONTEXT.md).
+  if (await textsBlocked(db, locationId, conversation.contact_id)) return { ok: false, status: 409, error: TEXTS_BLOCKED }
 
   const link = await new ChannelLinksRepo(db).getForLocation('chatwoot', locationId)
   if (!link) return { ok: false, status: 400, error: 'no chatwoot channel for this location' }

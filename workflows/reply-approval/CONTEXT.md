@@ -53,7 +53,8 @@ Each proof is a test name in [reply-approval.test.ts](../../server/routes/reply-
 
 - `reply_drafts`: the AI's text, its customer message, status, approved text, who decided and when.
 - `messages`: the outgoing message and its status: `sending`, `sent`, `failed` or `uncertain`.
-- `timeline_events`: an entry only after the send is confirmed.
+- `timeline_events`: an entry only after the send is confirmed, saved as the assistant's and approved by the person
+  who approved the draft ([who-made-it](../who-made-it/CONTEXT.md)).
 
 ## When something goes wrong
 

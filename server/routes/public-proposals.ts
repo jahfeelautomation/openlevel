@@ -79,6 +79,7 @@ export function publicProposalsRoute(deps: {
     // Log it on the contact's timeline (if the proposal is tied to one).
     if (signed.contact_id) {
       await new TimelineRepo(deps.db, loc).add({
+        actor: { type: 'public' },
         contactId: signed.contact_id,
         type: 'proposal_signed',
         refTable: 'proposals',
@@ -112,6 +113,7 @@ export function publicProposalsRoute(deps: {
     const declined = await repo.decline(proposal.id)
     if (declined?.contact_id) {
       await new TimelineRepo(deps.db, loc).add({
+        actor: { type: 'public' },
         contactId: declined.contact_id,
         type: 'proposal_declined',
         refTable: 'proposals',

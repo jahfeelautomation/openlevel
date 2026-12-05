@@ -436,6 +436,67 @@ describe('retries', () => {
     const [run] = await db.query<{ status: string }>('SELECT status FROM workflow_runs')
     expect(run?.status).toBe('failed')
   })
+
+  const NOT_COMPLETED = `All steps ran, but the run couldn't be marked complete after ${MAX_ATTEMPTS} attempts`
+
+  test('a run whose steps all ran but that cannot be marked complete stops after the attempt limit', async () => {
+    const { db, addWorkflow } = await setup()
+    await addWorkflow([tag('once')])
+    const stuck = new Rejects(db, /SET status = 'completed'/)
+    const [run] = await dispatchWorkflowEvent({ db: stuck, now: at(0) }, event)
+    // The dispatch was the first attempt.
+    for (let i = 1; i < MAX_ATTEMPTS - 1; i++) await resumeDueRuns({ db: stuck, now: at(i * HOUR) })
+    expect((await getRun(db, run!.id))?.status).toBe('waiting')
+    await resumeDueRuns({ db: stuck, now: at(MAX_ATTEMPTS * HOUR) })
+
+    const final = await getRun(db, run!.id)
+    expect(final?.status).toBe('failed')
+    expect(final?.finished_at).toBeTruthy()
+    expect(final?.steps.map((s) => s.status)).toEqual(['done', 'failed'])
+    expect(final?.steps[1]).toEqual({ position: 1, type: 'finish', status: 'failed', detail: NOT_COMPLETED })
+    expect(await tagsOf(db)).toEqual(['once'])
+
+    // Nothing is left to pick up later.
+    await resumeDueRuns({ db: stuck, now: at(100 * HOUR) })
+    expect((await getRun(db, run!.id))?.status).toBe('failed')
+    expect(await tagsOf(db)).toEqual(['once'])
+  })
+
+  test('a run whose worker keeps dying while marking it complete is stopped instead of looping forever', async () => {
+    const { db, addWorkflow } = await setup()
+    await addWorkflow([tag('once')])
+    const crash = () => {
+      let dead = false
+      return {
+        async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+          if (/SET status = 'completed'/.test(sql)) dead = true
+          if (dead) throw new Error('process died')
+          return db.query<T>(sql, params)
+        },
+      } satisfies Database
+    }
+    await dispatchWorkflowEvent({ db: crash(), now: at(0) }, event).catch(() => {})
+    for (let i = 1; i <= MAX_ATTEMPTS + 2; i++) {
+      await resumeDueRuns({ db: crash(), now: at(i * HOUR) }).catch(() => {})
+    }
+    const [run] = await db.query<{ status: string; steps: { status: string; detail: string }[] }>(
+      'SELECT status, steps FROM workflow_runs',
+    )
+    expect(run?.status).toBe('failed')
+    expect(run?.steps.at(-1)?.detail).toBe(NOT_COMPLETED)
+    expect(await tagsOf(db)).toEqual(['once'])
+  })
+
+  test('a run that is marked complete on a later attempt is completed, not failed', async () => {
+    const { db, addWorkflow } = await setup()
+    await addWorkflow([tag('once')])
+    const flaky = new Rejects(db, /SET status = 'completed'/, MAX_ATTEMPTS - 1)
+    const [run] = await dispatchWorkflowEvent({ db: flaky, now: at(0) }, event)
+    for (let i = 1; i < MAX_ATTEMPTS; i++) await resumeDueRuns({ db: flaky, now: at(i * HOUR) })
+    const final = await getRun(db, run!.id)
+    expect(final?.status).toBe('completed')
+    expect(final?.steps.map((s) => s.status)).toEqual(['done'])
+  })
 })
 
 describe('upgrading an existing database', () => {

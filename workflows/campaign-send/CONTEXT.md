@@ -34,7 +34,7 @@ its recipients must be one database step. Files cannot do that safely.
 |---|---|---|---|
 | 1. Write | Saves the draft | None | Writes the message and picks the audience |
 | 2. Start | Checks that a provider is connected. Claims the draft and saves every recipient in one database step | None | Selects Send |
-| 3. Send | For each recipient: checks for an opt-out, saves `sending`, calls the provider once, then saves the result | None | None |
+| 3. Send | For each recipient: checks for an opt-out (see [opt-outs](../opt-outs/CONTEXT.md)), saves `sending`, calls the provider once, then saves the result | None | None |
 | 4. Continue | Never continues on its own. Sends only to recipients who are still waiting | None | Can select Continue if sending stopped |
 | 5. Review | Shows who was skipped, failed or not confirmed, with any saved reason | None | Checks the provider for unconfirmed messages |
 
@@ -95,6 +95,8 @@ including after a refresh unless the row says otherwise. Only email was checked 
   `uncertain`.
 - Someone who opts out in the instant between the last check and the provider call can still be messaged.
 - Messages do not go out in audience order.
+- A contact with no first or last name saved gets them from the full name, split at the first space (rule 10 in
+  [automation-steps](../automation-steps/CONTEXT.md)).
 - Reports, and the totals at the top of the page, count a campaign only once it is `sent`.
 - If every recipient has a result but the campaign could not be marked `sent`, Continue finishes it without sending. It
   still needs a connected provider.

@@ -1,11 +1,15 @@
 import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
+import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { paymentReceivedEvent } from '../lib/event-key'
 import { invoiceTotalCents } from '../lib/invoice-math'
 import { resolvePaymentProvider } from '../lib/payments/resolve'
-import { InvoicesRepo } from '../repos/invoices-repo'
+import { InvoicesRepo, isOpenInvoice } from '../repos/invoices-repo'
+import type { Invoice } from '../repos/invoices-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
 
 // A single billable line. unit_amount is in cents, like every money value here.
@@ -35,6 +39,15 @@ const recordPaymentSchema = z.object({
   method: z.string().min(1).default('manual'),
 })
 
+/** Why an action wasn't saved: no such invoice here, or it's already closed. */
+function refuse(c: Context<AppEnv>, invoice: Invoice | undefined) {
+  if (!invoice) return c.json({ error: 'not found' }, 404)
+  if (invoice.status === 'void') return c.json({ error: 'This invoice is void. Nothing was changed.' }, 409)
+  if (!isOpenInvoice(invoice))
+    return c.json({ error: 'This invoice is already paid. Nothing was changed.' }, 409)
+  return c.json({ error: 'This invoice just changed. Check it and try again. Nothing was changed.' }, 409)
+}
+
 /**
  * Invoices for the current location. Mounted behind operatorAuth + locationAccess.
  * The Payments UI reads GET / (list — each row carries its line items so the
@@ -46,6 +59,10 @@ const recordPaymentSchema = z.object({
  *   POST /:id/send            draft -> sent   (logs an invoice_sent timeline event)
  *   POST /:id/record-payment  -> paid         (logs payment_received)
  *   POST /:id/void            -> void
+ * They, PATCH and checkout links only work on an open invoice (draft or sent, and
+ * not paid). Anything else gets a 409 and changes nothing. The check is part of
+ * each save, so a payment that arrives first is kept. The rules are in
+ * workflows/invoice-payments/CONTEXT.md.
  *
  * Recording a payment never moves money — OpenLevel is not a payment processor.
  * It writes down that the customer paid, the way GHL's manual-payment option or
@@ -53,6 +70,8 @@ const recordPaymentSchema = z.object({
  */
 export function invoicesRoute(deps: {
   db: Database
+  /** Starts the "Payment received" automations when a payment is recorded. */
+  dispatch?: WorkflowDispatch
   /** Injectable for tests — defaults to the real settings+vault resolver. */
   resolvePayments?: typeof resolvePaymentProvider
 }): Hono<AppEnv> {
@@ -61,8 +80,10 @@ export function invoicesRoute(deps: {
 
   app.get('/', async (c) => {
     const loc = c.get('locationId')
-    const invoices = await new InvoicesRepo(deps.db, loc).list()
-    return c.json({ invoices })
+    const repo = new InvoicesRepo(deps.db, loc)
+    const invoices = await repo.list()
+    const paymentReviews = await repo.listPaymentReviews()
+    return c.json({ invoices, paymentReviews })
   })
 
   app.post('/', zValidator('json', createInvoiceSchema), async (c) => {
@@ -92,14 +113,17 @@ export function invoicesRoute(deps: {
     const loc = c.get('locationId')
     const id = c.req.param('id')
     const body = c.req.valid('json')
-    const invoice = await new InvoicesRepo(deps.db, loc).update(id, {
+    if (Object.values(body).every((v) => v === undefined))
+      return c.json({ error: 'There was nothing to change.' }, 400)
+    const repo = new InvoicesRepo(deps.db, loc)
+    const invoice = await repo.update(id, {
       contactId: body.contactId,
       currency: body.currency,
       items: body.items,
       notes: body.notes,
       dueAt: body.dueAt,
     })
-    if (!invoice) return c.json({ error: 'not found' }, 404)
+    if (!invoice) return refuse(c, await repo.get(id))
     return c.json({ ok: true, invoice })
   })
 
@@ -108,9 +132,10 @@ export function invoicesRoute(deps: {
     const id = c.req.param('id')
     const repo = new InvoicesRepo(deps.db, loc)
     const invoice = await repo.markSent(id)
-    if (!invoice) return c.json({ error: 'not found' }, 404)
+    if (!invoice) return refuse(c, await repo.get(id))
     if (invoice.contact_id) {
       await new TimelineRepo(deps.db, loc).add({
+        actor: { type: 'person', operatorId: c.get('operatorId') },
         contactId: invoice.contact_id,
         type: 'invoice_sent',
         refTable: 'invoices',
@@ -126,17 +151,11 @@ export function invoicesRoute(deps: {
     const id = c.req.param('id')
     const { method } = c.req.valid('json')
     const repo = new InvoicesRepo(deps.db, loc)
-    const invoice = await repo.recordPayment(id, method)
-    if (!invoice) return c.json({ error: 'not found' }, 404)
-    if (invoice.contact_id) {
-      await new TimelineRepo(deps.db, loc).add({
-        contactId: invoice.contact_id,
-        type: 'payment_received',
-        refTable: 'invoices',
-        refId: invoice.id,
-        payload: { number: invoice.number, total_cents: invoiceTotalCents(invoice.items), method },
-      })
-    }
+    const current = await repo.get(id)
+    if (!current || !isOpenInvoice(current)) return refuse(c, current)
+    const invoice = await repo.savePayment(current, method, null)
+    if (!invoice) return refuse(c, await repo.get(id))
+    await deps.dispatch?.(paymentReceivedEvent(loc, invoice))
     return c.json({ ok: true, invoice })
   })
 
@@ -149,9 +168,7 @@ export function invoicesRoute(deps: {
     const id = c.req.param('id')
     const repo = new InvoicesRepo(deps.db, loc)
     const invoice = await repo.get(id)
-    if (!invoice) return c.json({ error: 'not found' }, 404)
-    if (invoice.status === 'paid' || invoice.status === 'void')
-      return c.json({ error: `cannot create a checkout link for a ${invoice.status} invoice` }, 409)
+    if (!invoice || !isOpenInvoice(invoice)) return refuse(c, invoice)
     const total = invoiceTotalCents(invoice.items)
     if (total <= 0) return c.json({ error: 'invoice total must be greater than zero' }, 422)
 
@@ -172,15 +189,39 @@ export function invoicesRoute(deps: {
       return c.json({ error: err instanceof Error ? err.message : 'checkout link failed' }, 502)
     }
 
-    const updated = await repo.setCheckoutLink(id, link.provider, link.externalId, link.url)
-    return c.json({ ok: true, invoice: updated, checkoutUrl: link.url })
+    const updated = await repo.saveCheckoutLink(invoice, link)
+    if (updated) return c.json({ ok: true, invoice: updated, checkoutUrl: link.url })
+
+    // The invoice changed while the link was being made. If another request just
+    // saved a link for the same total, give out that one. If not, give out none.
+    const latest = await repo.get(id)
+    if (
+      latest?.checkout_url &&
+      isOpenInvoice(latest) &&
+      latest.checkout_external_id !== invoice.checkout_external_id &&
+      invoiceTotalCents(latest.items) === total &&
+      latest.currency === invoice.currency
+    )
+      return c.json({ ok: true, invoice: latest, checkoutUrl: latest.checkout_url })
+    return refuse(c, latest)
   })
 
   app.post('/:id/void', async (c) => {
     const loc = c.get('locationId')
-    const invoice = await new InvoicesRepo(deps.db, loc).setStatus(c.req.param('id'), 'void')
-    if (!invoice) return c.json({ error: 'not found' }, 404)
+    const id = c.req.param('id')
+    const repo = new InvoicesRepo(deps.db, loc)
+    const invoice = await repo.setStatus(id, 'void')
+    if (!invoice) return refuse(c, await repo.get(id))
     return c.json({ ok: true, invoice })
+  })
+
+  // A person has looked at a payment that couldn't be applied. This only hides
+  // it. It never changes the invoice or moves money.
+  app.post('/:id/payment-reviews/:reviewId/checked', async (c) => {
+    const repo = new InvoicesRepo(deps.db, c.get('locationId'))
+    const found = await repo.checkPaymentReview(c.req.param('id'), c.req.param('reviewId'))
+    if (!found) return c.json({ error: 'not found' }, 404)
+    return c.json({ ok: true })
   })
 
   return app

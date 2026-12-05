@@ -44,6 +44,7 @@ checked in the web app with sample data. The app checks are not saved in this re
 | 9 | On the screen, picking a contact only starts a dry run. A real run needs its own click | App only |
 | 10 | A double-click on **Run for real** in one tab starts one run | App only, with a double-click and with two clicks in the same instant. A refresh was checked only after the double-click |
 | 11 | If a real run can't be confirmed, the screen says so and takes the button away | App only, with an answer lost after the server saved the run. Recent runs then showed it |
+| 12 | Create a task, Remove tag, Move a deal and Assign someone are planned with the same facts a real run reads (the contact's open deal in that pipeline, whether the person is still on the team, the current owner). A later step sees what an earlier one would change, and a step that would change nothing says so | `a dry run plans the newer steps...`, `a dry run of the newer steps only reads...`, `a dry run of the newer steps does and skips the same steps as a real run` |
 
 ## Outputs
 
@@ -75,6 +76,8 @@ checked in the web app with sample data. The app checks are not saved in this re
 - It doesn't check whether a contact is archived or already has a tag, because real runs don't either.
 - It uses the contact and custom values as they are now. A real run reads them again after each wait, so a later
   message can be different.
+- What earlier steps would change is kept in memory for the later steps only. After a wait, a real run reads the contact,
+  deals and owner again, so a change someone makes during the wait can make the real run differ from the dry run.
 - It doesn't save the steps it showed. If someone changes the steps before a real run, that run uses the new steps.
 - It doesn't check whether the trigger would start the automation, or show retries or failures.
 - **A real test run still makes real changes, even on a draft.** It adds tags and logs messages. After a wait, it

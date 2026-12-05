@@ -18,7 +18,7 @@ import { AddStepDialog } from './AddStepDialog'
 import { NewWorkflowDialog } from './NewWorkflowDialog'
 import { RunsRail } from './RunsRail'
 import { TestRunDialog } from './TestRunDialog'
-import { actionMeta, actionSummary, triggerMeta } from './automation-meta'
+import { type PeopleNames, type StageNames, actionMeta, actionSummary, triggerLabel } from './automation-meta'
 
 const toInput = (a: WorkflowAction): WorkflowActionInput => ({
   type: a.type as WorkflowActionInput['type'],
@@ -37,6 +37,7 @@ export function AutomationsPage() {
   const [showNew, setShowNew] = useState(false)
   const [showAddStep, setShowAddStep] = useState(false)
   const [savingSteps, setSavingSteps] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   const [contacts, setContacts] = useState<Contact[]>([])
   const [runs, setRuns] = useState<WorkflowRun[]>([])
@@ -69,6 +70,7 @@ export function AutomationsPage() {
 
   // Load the selected workflow's steps whenever the selection changes.
   useEffect(() => {
+    setSaveError(null)
     if (!loc || !selectedId) {
       setSteps([])
       setDirty(false)
@@ -87,6 +89,45 @@ export function AutomationsPage() {
       active = false
     }
   }, [loc, selectedId])
+
+  // Stage names label the "Deal moved to a stage" automations and "Move a deal" steps.
+  const [stageNames, setStageNames] = useState<StageNames>({})
+  useEffect(() => {
+    if (!loc) return
+    let active = true
+    api
+      .pipelines(loc)
+      .then((r) => {
+        if (!active) return
+        const names: StageNames = {}
+        for (const p of r.pipelines) for (const s of p.stages) names[s.id] = `${s.name} (${p.name})`
+        setStageNames(names)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [loc, showNew, showAddStep])
+
+  // Team names label "Assign someone" steps. Null until loaded, so nobody is called "no longer
+  // on this team" just because the list hasn't arrived.
+  const [peopleNames, setPeopleNames] = useState<PeopleNames | null>(null)
+  useEffect(() => {
+    if (!loc) return
+    let active = true
+    api
+      .team(loc)
+      .then((r) => {
+        if (!active) return
+        const names: PeopleNames = {}
+        for (const m of r.team) names[m.id] = m.name || 'Team member with no name'
+        setPeopleNames(names)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [loc, showAddStep])
 
   // Contacts power the dry run picker and the run cards' name lookup.
   useEffect(() => {
@@ -180,21 +221,27 @@ export function AutomationsPage() {
   function addStep(step: WorkflowActionInput) {
     setSteps((prev) => [...prev, step])
     setDirty(true)
+    setSaveError(null)
     setShowAddStep(false)
   }
 
   function removeStep(index: number) {
     setSteps((prev) => prev.filter((_, i) => i !== index))
     setDirty(true)
+    setSaveError(null)
   }
 
   async function saveSteps() {
     if (!loc || !selectedId) return
     setSavingSteps(true)
+    setSaveError(null)
     try {
       const r = await api.replaceWorkflowActions(loc, selectedId, steps)
       setSteps(r.actions.map(toInput))
       setDirty(false)
+    } catch (e) {
+      // Keep the unsaved steps on screen and say why they were not saved.
+      setSaveError(e instanceof Error && e.message ? e.message : 'The steps were not saved.')
     } finally {
       setSavingSteps(false)
     }
@@ -230,6 +277,7 @@ export function AutomationsPage() {
             <WorkflowRailRow
               key={w.id}
               workflow={w}
+              stageNames={stageNames}
               active={w.id === selectedId}
               onClick={() => setSelectedId(w.id)}
             />
@@ -259,10 +307,15 @@ export function AutomationsPage() {
                 <h1 className="truncate text-lg font-semibold text-slate-900">{selected.name}</h1>
                 <p className="text-xs text-slate-500">
                   {steps.length} {steps.length === 1 ? 'step' : 'steps'} ·{' '}
-                  {triggerMeta(selected.trigger_type).label}
+                  {triggerLabel(selected, stageNames)}
                 </p>
               </div>
               <div className="flex items-center gap-3">
+                {saveError && (
+                  <p role="alert" className="max-w-xs text-xs text-rose-600">
+                    {saveError}
+                  </p>
+                )}
                 {dirty && (
                   <Button size="sm" variant="outline" onClick={saveSteps} disabled={savingSteps}>
                     {savingSteps ? 'Saving…' : 'Save steps'}
@@ -301,7 +354,7 @@ export function AutomationsPage() {
                         Trigger
                       </p>
                       <p className="truncate text-sm font-medium text-slate-900">
-                        {triggerMeta(selected.trigger_type).label}
+                        {triggerLabel(selected, stageNames)}
                       </p>
                     </div>
                   </div>
@@ -326,7 +379,7 @@ export function AutomationsPage() {
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-slate-900">{meta.label}</p>
                           <p className="truncate text-xs text-slate-500">
-                            {actionSummary(step.type, step.config ?? {})}
+                            {actionSummary(step.type, step.config ?? {}, stageNames, peopleNames)}
                           </p>
                         </div>
                         <button
@@ -364,10 +417,10 @@ export function AutomationsPage() {
       )}
 
       {showNew && (
-        <NewWorkflowDialog onCancel={() => setShowNew(false)} onCreate={createWorkflow} />
+        <NewWorkflowDialog loc={loc} onCancel={() => setShowNew(false)} onCreate={createWorkflow} />
       )}
       {showAddStep && (
-        <AddStepDialog onCancel={() => setShowAddStep(false)} onAdd={addStep} />
+        <AddStepDialog loc={loc} onCancel={() => setShowAddStep(false)} onAdd={addStep} />
       )}
       {showTestRun && selected && (
         <TestRunDialog
@@ -425,10 +478,12 @@ function StatusToggle({ status, onToggle }: { status: string; onToggle: () => vo
 
 function WorkflowRailRow({
   workflow,
+  stageNames,
   active,
   onClick,
 }: {
   workflow: Workflow
+  stageNames: StageNames
   active: boolean
   onClick: () => void
 }) {
@@ -460,7 +515,7 @@ function WorkflowRailRow({
           {workflow.name}
         </p>
         <p className="truncate text-[11px] text-slate-500">
-          {triggerMeta(workflow.trigger_type).label}
+          {triggerLabel(workflow, stageNames)}
         </p>
       </div>
       <span

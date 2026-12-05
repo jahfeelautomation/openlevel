@@ -43,6 +43,7 @@ import { formsRoute } from './routes/forms'
 import { funnelsRoute } from './routes/funnels'
 import { invoicesRoute } from './routes/invoices'
 import { locationsRoute } from './routes/locations'
+import { teamRoute } from './routes/team'
 import { opportunitiesRoute } from './routes/opportunities'
 import { couponsRoute } from './routes/coupons'
 import { pipelinesRoute } from './routes/pipelines'
@@ -61,6 +62,7 @@ import { publicFormsRoute } from './routes/public-forms'
 import { publicFunnelsRoute } from './routes/public-funnels'
 import { publicProposalsRoute } from './routes/public-proposals'
 import { publicReviewsRoute } from './routes/public-reviews'
+import { publicUnsubscribeRoute } from './routes/public-unsubscribe'
 import { publicSurveysRoute } from './routes/public-surveys'
 import { publicTriggerLinksRoute } from './routes/public-trigger-links'
 import { reportingRoute } from './routes/reporting'
@@ -123,6 +125,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/public/f', publicFunnelsRoute({ db: deps.db, dispatch: deps.dispatch }))
   app.route('/api/public/forms', publicFormsRoute({ db: deps.db, dispatch: deps.dispatch }))
   app.route('/api/public/reviews', publicReviewsRoute({ db: deps.db }))
+  // Campaign email unsubscribe links (workflows/opt-outs/CONTEXT.md). Asks on GET, opts out on POST.
+  app.route('/api/public/unsubscribe', publicUnsubscribeRoute({ db: deps.db }))
   app.route('/api/public/courses', publicCoursesRoute({ db: deps.db }))
   app.route('/api/public/blog', publicBlogRoute({ db: deps.db }))
   // Public hosted community space — read-only feed of published communities.
@@ -142,7 +146,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/public/booking', publicBookingRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Payment-processor webhooks + the post-checkout landing page. Signature-
   // verified per location; a completed checkout marks the invoice paid.
-  app.route('/api/public/pay', paymentsWebhookRoute({ db: deps.db }))
+  app.route('/api/public/pay', paymentsWebhookRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Voice-provider webhooks (Twilio status callbacks / Vapi call reports).
   // Signature-verified per location; events keep the call log honest.
   app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db }))
@@ -158,6 +162,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       federationServiceToken: deps.federationServiceToken,
       claude: deps.claude,
       sendText: deps.sendText,
+      dispatch: deps.dispatch,
     }),
   )
 
@@ -169,7 +174,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.use('/api/loc/:loc/*', operatorAuth(deps.sessionSecret))
   app.use('/api/loc/:loc/*', locationAccess(deps.db))
-  app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/loc/:loc/team', teamRoute({ db: deps.db }))
   app.route(
     '/api/loc/:loc/conversations',
     conversationsRoute({
@@ -183,20 +189,23 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // across the location with its tools and answers, and (approve-first) drafts a
   // text the operator confirms. The confirm tap is the only send path; deps.sendText
   // is the gateway rail it goes through. 501 when no Claude client is configured.
-  app.route('/api/loc/:loc/assistant', assistantRoute({ db: deps.db, claude: deps.claude, sendText: deps.sendText }))
+  app.route(
+    '/api/loc/:loc/assistant',
+    assistantRoute({ db: deps.db, claude: deps.claude, sendText: deps.sendText, dispatch: deps.dispatch }),
+  )
   app.route('/api/loc/:loc/opportunities', opportunitiesRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Pipeline + stage *structure* management (the Settings -> Pipelines area). The
   // opportunities route owns the board reads/writes; this owns create/rename/
   // delete of pipelines and their stages, with guarded deletes (never a silent
   // cascade over live deals).
   app.route('/api/loc/:loc/pipelines', pipelinesRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db, dispatch: deps.dispatch }))
   app.route('/api/loc/:loc/campaigns', campaignsRoute({ ...deps.campaignSenders, db: deps.db, sendTimeoutMs: deps.sendTimeoutMs }))
   app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
   app.route('/api/loc/:loc/funnels', funnelsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/forms', formsRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/invoices', invoicesRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/invoices', invoicesRoute({ db: deps.db, dispatch: deps.dispatch }))
   // The reusable product/service catalog (Payments -> Products): saved items an
   // invoice or proposal can be built from. Editing it never sends or moves money.
   app.route('/api/loc/:loc/products', productsRoute({ db: deps.db }))

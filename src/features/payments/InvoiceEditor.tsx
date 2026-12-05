@@ -28,6 +28,7 @@ export function InvoiceEditor({
   contacts,
   dirty,
   saving,
+  busy,
   onChange,
   onSave,
 }: {
@@ -35,6 +36,8 @@ export function InvoiceEditor({
   contacts: Contact[]
   dirty: boolean
   saving: boolean
+  /** Another change to this screen's invoices is still running. */
+  busy: boolean
   onChange: (next: InvoiceDraft) => void
   onSave: () => void
 }) {
@@ -56,7 +59,7 @@ export function InvoiceEditor({
         <Button
           size="sm"
           variant={dirty ? 'brand' : 'outline'}
-          disabled={!dirty || saving}
+          disabled={!dirty || busy}
           onClick={onSave}
         >
           {saving ? 'Saving…' : dirty ? 'Save' : 'Saved'}

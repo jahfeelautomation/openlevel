@@ -154,6 +154,78 @@ test('PUT /:id/actions is 404 when the workflow is missing', async () => {
   expect(res.status).toBe(404)
 })
 
+test('PUT /:id/actions accepts a Create a task step (200)', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+  db.enqueue([{ id: 'a1', position: 0 }]) // replaceAll
+  const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {
+    actions: [{ type: 'create_task', config: { title: 'Call {{first_name}}', dueInDays: 2 } }],
+  })
+  expect(res.status).toBe(200)
+})
+
+test('PUT /:id/actions accepts a Remove tag step (200)', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+  db.enqueue([{ id: 'a1', position: 0 }]) // replaceAll
+  const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {
+    actions: [{ type: 'remove_tag', config: { tag: 'trial' } }],
+  })
+  expect(res.status).toBe(200)
+})
+
+test('PUT /:id/actions accepts a Move a deal step for a stage in this location (200)', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+  db.enqueue([{ id: 's1', location_id: 'locA', pipeline_id: 'p1', name: 'Quoted' }]) // get stage
+  db.enqueue([{ id: 'a1', position: 0 }]) // replaceAll
+  const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {
+    actions: [{ type: 'move_deal', config: { stageId: 's1' } }],
+  })
+  expect(res.status).toBe(200)
+  expect(db.calls[1]?.params).toEqual(['locA', 's1'])
+})
+
+test('PUT /:id/actions refuses a Move a deal step with no stage, or a stage not in this location (400)', async () => {
+  for (const config of [{}, { stageId: '' }, { stageId: 'elsewhere' }]) {
+    const db = new FakeDatabase()
+    db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+    db.enqueue([]) // get stage -> none here
+    const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {
+      actions: [{ type: 'add_tag', config: { tag: 'x' } }, { type: 'move_deal', config }],
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'Pick a stage for each Move a deal step.' })
+    expect(db.calls.some((c) => /workflow_actions/.test(c.sql))).toBe(false)
+  }
+})
+
+test('PUT /:id/actions accepts an Assign someone step for a person on this team (200)', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+  db.enqueue([{ '?column?': 1 }]) // has access
+  db.enqueue([{ id: 'a1', position: 0 }]) // replaceAll
+  const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {
+    actions: [{ type: 'assign_owner', config: { operatorId: 'op2' } }],
+  })
+  expect(res.status).toBe(200)
+  expect(db.calls[1]?.params).toEqual(['op2', 'locA'])
+})
+
+test('PUT /:id/actions refuses an Assign someone step with no person, or someone not on this team (400)', async () => {
+  for (const config of [{}, { operatorId: '' }, { operatorId: 'op_out' }]) {
+    const db = new FakeDatabase()
+    db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+    db.enqueue([]) // has access -> no
+    const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {
+      actions: [{ type: 'add_tag', config: { tag: 'x' } }, { type: 'assign_owner', config }],
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'Pick someone on this team for each Assign someone step.' })
+    expect(db.calls.some((c) => /workflow_actions/.test(c.sql))).toBe(false)
+  }
+})
+
 test('PUT /:id/actions rejects an unknown action type (400)', async () => {
   const db = new FakeDatabase()
   const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {

@@ -8,6 +8,7 @@ import { BlogPage } from './features/blog/BlogPage'
 import { CalendarsPage } from './features/calendars/CalendarsPage'
 import { CallsPage } from './features/calls/CallsPage'
 import { CommunitiesPage } from './features/communities/CommunitiesPage'
+import { ContactWorkspace } from './features/contacts/ContactWorkspace'
 import { ContactsPage } from './features/contacts/ContactsPage'
 import { InboxPage } from './features/conversations/InboxPage'
 import { CustomFieldsPage } from './features/custom-fields/CustomFieldsPage'
@@ -38,6 +39,8 @@ import { SocialPage } from './features/social/SocialPage'
 import { SurveysPage } from './features/surveys/SurveysPage'
 import { TagsPage } from './features/tags/TagsPage'
 import { TasksPage } from './features/tasks/TasksPage'
+import { TodayPage } from './features/today/TodayPage'
+import { NeedsReviewPage } from './features/review/NeedsReviewPage'
 import { TemplatesPage } from './features/templates/TemplatesPage'
 import { TriggerLinksPage } from './features/trigger-links/TriggerLinksPage'
 import { AuthProvider, useAuth } from './state/auth'
@@ -77,12 +80,14 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginRoute />} />
         <Route element={<ProtectedLayout />}>
-          <Route index element={<Navigate to="/assistant" replace />} />
+          <Route index element={<Navigate to="/today" replace />} />
           <Route path="assistant" element={<AssistantPage />} />
           <Route path="conversations" element={<InboxPage />} />
           <Route path="conversations/:id" element={<InboxPage />} />
           <Route path="contacts" element={<ContactsPage />} />
-          <Route path="contacts/:id" element={<ContactsPage />} />
+          <Route path="contacts/:id" element={<ContactWorkspace />} />
+          {/* The design preview became the contact page; old preview links land there. */}
+          <Route path="contacts/:id/preview" element={<Navigate to=".." relative="path" replace />} />
           <Route path="tags" element={<TagsPage />} />
           <Route path="settings" element={<SettingsLayout />}>
             <Route index element={<Navigate to="/settings/pipelines" replace />} />
@@ -101,6 +106,8 @@ export default function App() {
           <Route path="custom-values" element={<Navigate to="/settings/custom-values" replace />} />
           <Route path="opportunities" element={<OpportunitiesPage />} />
           <Route path="tasks" element={<TasksPage />} />
+          <Route path="today" element={<TodayPage />} />
+          <Route path="review" element={<NeedsReviewPage />} />
           <Route path="calendars" element={<CalendarsPage />} />
           <Route path="calls" element={<CallsPage />} />
           <Route path="marketing" element={<MarketingPage />} />

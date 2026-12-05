@@ -236,6 +236,7 @@ export function coursesRoute(deps: { db: Database }): Hono<AppEnv> {
     })
     if (enrollment.contact_id) {
       await new TimelineRepo(deps.db, loc).add({
+        actor: { type: 'person', operatorId: c.get('operatorId') },
         contactId: enrollment.contact_id,
         type: 'course_enrolled',
         refTable: 'enrollments',

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
-import { eventKey } from '../lib/event-key'
+import { eventKey, tagAddedEvent } from '../lib/event-key'
 import { readAllFields } from '../lib/page-html'
 import { renderSurveyNotFound, renderSurveyPage } from '../lib/survey-page'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -86,7 +86,10 @@ export function publicSurveysRoute(deps: {
     )
 
     const tag = typeof survey.content.tag === 'string' ? survey.content.tag : undefined
-    if (tag) await contactsRepo.addTag(contact.id, tag)
+    if (tag) {
+      const { addId } = await contactsRepo.addTagReporting(contact.id, tag, `survey:${slug}`)
+      if (addId) await deps.dispatch?.(tagAddedEvent(loc, contact.id, tag, addId))
+    }
 
     // STORE the raw answers — the operator submissions viewer reads these back.
     const submission = await new SurveySubmissionsRepo(deps.db, loc).create({
@@ -97,6 +100,7 @@ export function publicSurveysRoute(deps: {
 
     await surveysRepo.incrementSubmissions(survey.id)
     await new TimelineRepo(deps.db, loc).add({
+      actor: { type: 'public' },
       contactId: contact.id,
       type: 'survey_submission',
       refTable: 'surveys',

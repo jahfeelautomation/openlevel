@@ -1,4 +1,8 @@
 import {
+  ArrowUpRight,
+  CalendarCheck,
+  ChevronDown,
+  ClipboardCheck,
   BarChart3,
   CalendarDays,
   ClipboardList,
@@ -45,14 +49,21 @@ interface NavItem {
 
 // Conversations + Contacts are live in slice 1; the rest are the GHL surface
 // area we're building toward, shown with a "soon" tag (never as working links).
-const NAV: NavItem[] = [
-  { to: '/assistant', label: 'Assistant', icon: Sparkles },
-  { to: '/conversations', label: 'Conversations', icon: MessageSquare },
+// The main jobs come first (design/CONTEXT.md): what to do today, the people, the deals, the conversations, the
+// calendar, and what is waiting on a person's decision. Every other screen stays one click away under More.
+const MAIN: NavItem[] = [
+  { to: '/today', label: 'Today', icon: CalendarCheck },
   { to: '/contacts', label: 'Contacts', icon: Users },
-  { to: '/tags', label: 'Tags', icon: Tags },
-  { to: '/opportunities', label: 'Opportunities', icon: Target },
+  { to: '/opportunities', label: 'Deals', icon: Target },
+  { to: '/conversations', label: 'Conversations', icon: MessageSquare },
+  { to: '/calendars', label: 'Calendar', icon: CalendarDays },
+  { to: '/review', label: 'Needs review', icon: ClipboardCheck },
+]
+
+const MORE: NavItem[] = [
   { to: '/tasks', label: 'Tasks', icon: ListTodo },
-  { to: '/calendars', label: 'Calendars', icon: CalendarDays },
+  { to: '/assistant', label: 'Assistant', icon: Sparkles },
+  { to: '/tags', label: 'Tags', icon: Tags },
   { to: '/calls', label: 'Calls', icon: Phone },
   { to: '/marketing', label: 'Marketing', icon: Megaphone },
   { to: '/templates', label: 'Templates', icon: LayoutTemplate },
@@ -70,8 +81,9 @@ const NAV: NavItem[] = [
   { to: '/blog', label: 'Blog', icon: Newspaper },
   { to: '/trigger-links', label: 'Trigger Links', icon: Link2 },
   { to: '/affiliates', label: 'Affiliates', icon: Handshake },
-  { to: '/settings', label: 'Settings', icon: Settings },
 ]
+
+const SETTINGS: NavItem = { to: '/settings', label: 'Settings', icon: Settings }
 
 function NavRow({ item }: { item: NavItem }) {
   const base =
@@ -94,15 +106,15 @@ function NavRow({ item }: { item: NavItem }) {
         cn(
           base,
           isActive
-            ? 'bg-white/10 text-white'
-            : 'text-slate-300 hover:bg-white/5 hover:text-white',
+            ? 'bg-ink-soft text-white'
+            : 'text-white/75 hover:bg-white/5 hover:text-white',
         )
       }
     >
       {({ isActive }) => (
         <>
           <item.icon
-            className={cn('h-[18px] w-[18px]', isActive ? 'text-brand-300' : 'text-slate-400')}
+            className={cn('h-[18px] w-[18px]', isActive ? 'text-lime' : 'text-white/55')}
           />
           <span className="flex-1">{item.label}</span>
         </>
@@ -119,6 +131,12 @@ export function AppShell() {
   const { operator, logout } = useAuth()
   const [navOpen, setNavOpen] = useState(false)
   const { pathname } = useLocation()
+  // More opens by itself when the page you are on lives there.
+  const inMore = MORE.some((i) => pathname === i.to || pathname.startsWith(`${i.to}/`))
+  const [moreOpen, setMoreOpen] = useState(inMore)
+  useEffect(() => {
+    if (inMore) setMoreOpen(true)
+  }, [inMore])
 
   // A nav tap navigates; the drawer must not outlive the page it was opened on.
   useEffect(() => {
@@ -126,7 +144,7 @@ export function AppShell() {
   }, [pathname])
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-100">
+    <div className="flex h-screen w-screen overflow-hidden bg-canvas">
       {navOpen ? (
         <div
           className="fixed inset-0 z-30 bg-slate-950/60 lg:hidden"
@@ -137,20 +155,20 @@ export function AppShell() {
 
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col bg-slate-900 transition-transform duration-200 lg:static lg:translate-x-0 lg:transition-none',
+          'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col bg-ink transition-transform duration-200 lg:static lg:translate-x-0 lg:transition-none',
           navOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
         <div className="flex items-center gap-2.5 px-4 pb-3 pt-5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-white">
-            OL
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-lime text-ink" aria-hidden="true">
+            <ArrowUpRight className="h-5 w-5" />
           </span>
           <span className="text-[15px] font-semibold tracking-tight text-white">OpenLevel</span>
           <button
             type="button"
             onClick={() => setNavOpen(false)}
             aria-label="Close menu"
-            className="ml-auto rounded-md p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white lg:hidden"
+            className="ml-auto rounded-md p-1.5 text-white/55 transition-colors hover:bg-white/10 hover:text-white lg:hidden"
           >
             <X className="h-5 w-5" />
           </button>
@@ -161,9 +179,29 @@ export function AppShell() {
         </div>
 
         <nav className="ol-scroll flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
-          {NAV.map((item) => (
+          <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/50">Workspace</p>
+          {MAIN.map((item) => (
             <NavRow key={item.to} item={item} />
           ))}
+          <button
+            type="button"
+            onClick={() => setMoreOpen((o) => !o)}
+            aria-expanded={moreOpen}
+            className="mt-3 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-white/60 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <span className="flex-1 text-left">More</span>
+            <ChevronDown className={cn('h-4 w-4 transition-transform', moreOpen && 'rotate-180')} />
+          </button>
+          {moreOpen ? (
+            <div className="space-y-0.5" data-testid="nav-more">
+              {MORE.map((item) => (
+                <NavRow key={item.to} item={item} />
+              ))}
+            </div>
+          ) : null}
+          <div className="pt-3">
+            <NavRow item={SETTINGS} />
+          </div>
         </nav>
 
         <div className="border-t border-white/10 p-3">
@@ -173,13 +211,13 @@ export function AppShell() {
               <p className="truncate text-sm font-medium text-white">
                 {operator?.name ?? 'Operator'}
               </p>
-              <p className="truncate text-xs text-slate-400">{operator?.email}</p>
+              <p className="truncate text-xs text-white/55">{operator?.email}</p>
             </div>
             <button
               type="button"
               onClick={() => void logout()}
               title="Sign out"
-              className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+              className="rounded-md p-1.5 text-white/55 transition-colors hover:bg-white/10 hover:text-white"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -188,7 +226,7 @@ export function AppShell() {
       </aside>
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex items-center gap-2.5 border-b border-slate-200 bg-white px-3 py-2 lg:hidden">
+        <header className="flex items-center gap-2.5 border-b border-slate-200 bg-surface px-3 py-2 lg:hidden">
           <button
             type="button"
             onClick={() => setNavOpen(true)}
@@ -197,8 +235,8 @@ export function AppShell() {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-600 text-xs font-bold text-white">
-            OL
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-lime text-ink" aria-hidden="true">
+            <ArrowUpRight className="h-4 w-4" />
           </span>
           <span className="text-sm font-semibold tracking-tight text-slate-900">OpenLevel</span>
         </header>

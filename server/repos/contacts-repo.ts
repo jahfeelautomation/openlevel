@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid'
 import { LocationScopedRepo } from './base-repo'
 import { matchKey, normalizePhone, normalizeEmail } from '../lib/contact-match'
+import { isUniqueViolation } from '../lib/db-errors'
 
 export interface Contact {
   id: string
@@ -24,6 +25,9 @@ export interface Contact {
    *  window the gateway enforces (8am-9pm in THAT state's timezone). null =
    *  not set, which the gateway blocks as unknown_state. Set by setState(). */
   state: string | null
+  /** The person on this location's team who looks after the contact. null = no
+   *  owner. Set only by setOwner(), which refuses anyone without access here. */
+  owner_id: string | null
 }
 
 export interface ContactInput {
@@ -33,7 +37,139 @@ export interface ContactInput {
   externalIds?: Record<string, unknown>
 }
 
+/** What a person changed in the edit form. A missing key is left alone; null clears it. Phone and email are
+ *  already normalized the way a customer text would save them. */
+export interface DetailsEdit {
+  name?: string | null
+  phone?: string | null
+  email?: string | null
+}
+
+/** The name, main phone and main email as the edit form loaded them. */
+export interface DetailsSeen {
+  name: string | null
+  phone: string | null
+  email: string | null
+}
+
+export interface DetailsChange {
+  field: 'name' | 'phone' | 'email'
+  from: string | null
+  to: string | null
+}
+
+export type EditResult =
+  | { kind: 'saved'; contact: Contact; changed: boolean }
+  | { kind: 'not_found' }
+  | { kind: 'empty' }
+  | { kind: 'stale'; contact: Contact }
+  | { kind: 'duplicate'; field: 'phone' | 'email'; other: { id: string; name: string | null; archived: boolean } }
+
+const shown = (c: Contact): DetailsSeen => ({ name: c.name, phone: c.phones?.[0] ?? null, email: c.emails?.[0] ?? null })
+
+/** Replace the first entry (or drop it when cleared), keeping every other saved value in order. */
+const withMain = (list: string[] | null, next: string | null): string[] => {
+  const rest = (list ?? []).slice(1).filter((v) => v !== next)
+  return next ? [next, ...rest] : rest
+}
+
 export class ContactsRepo extends LocationScopedRepo {
+  /**
+   * A person edits the contact's name, main phone or main email (workflows/contact-edit/CONTEXT.md).
+   * Saves only if the contact still shows what the person saw, so nobody overwrites a change they never saw.
+   * The same edit arriving twice saves once. A phone or email another contact here already has, archived
+   * ones included, is refused and nothing is merged. The match key follows the new main phone or email, so
+   * the next customer text from the new number finds this contact. One activity row records what changed.
+   */
+  async editDetails(id: string, edit: DetailsEdit, seen: DetailsSeen, operatorId: string, tries = 2): Promise<EditResult> {
+    const current = await this.get(id)
+    if (!current) return { kind: 'not_found' }
+    const now = shown(current)
+    const fields = (['name', 'phone', 'email'] as const).filter((f) => edit[f] !== undefined)
+    const already = fields.every((f) => now[f] === edit[f])
+    if (now.name !== seen.name || now.phone !== seen.phone || now.email !== seen.email) {
+      return already ? { kind: 'saved', contact: current, changed: false } : { kind: 'stale', contact: current }
+    }
+    const changes: DetailsChange[] = fields
+      .filter((f) => now[f] !== edit[f])
+      .map((f) => ({ field: f, from: now[f], to: edit[f] ?? null }))
+    if (changes.length === 0) return { kind: 'saved', contact: current, changed: false }
+
+    const name = edit.name !== undefined ? edit.name : current.name
+    const phones = edit.phone !== undefined ? withMain(current.phones, edit.phone) : current.phones ?? []
+    const emails = edit.email !== undefined ? withMain(current.emails, edit.email) : current.emails ?? []
+    if (!name && phones.length === 0 && emails.length === 0) return { kind: 'empty' }
+    const key = matchKey(this.locationId, { phone: phones[0], email: emails[0] })
+    const newPhone = edit.phone !== undefined && edit.phone !== now.phone ? edit.phone : null
+    const newEmail = edit.email !== undefined && edit.email !== now.email ? edit.email : null
+
+    const duplicate = await this.findDuplicate(id, newPhone, newEmail, key)
+    if (duplicate) return duplicate
+
+    const renamed = edit.name !== undefined && edit.name !== now.name
+    let rows: Contact[]
+    try {
+      rows = await this.scopedWrite<Contact>(
+        `WITH updated AS (
+           UPDATE contacts
+              SET name = $3, phones = $4::text[], emails = $5::text[], match_key = $6,
+                  first_name = CASE WHEN $7::boolean THEN NULL ELSE first_name END,
+                  last_name = CASE WHEN $7::boolean THEN NULL ELSE last_name END,
+                  updated_at = now()
+            WHERE location_id = $1 AND id = $2
+              AND name IS NOT DISTINCT FROM $8
+              AND phones IS NOT DISTINCT FROM $9::text[]
+              AND emails IS NOT DISTINCT FROM $10::text[]
+            RETURNING *
+         ), logged AS (
+           INSERT INTO timeline_events (id, location_id, contact_id, type, payload, actor_type, actor_id)
+           SELECT $11, $1, id, 'contact_edited', $12::jsonb, 'person', $13 FROM updated
+         )
+         SELECT * FROM updated`,
+        [
+          id, name, phones, emails, key, renamed,
+          current.name, current.phones, current.emails,
+          nanoid(), JSON.stringify({ changes }), operatorId,
+        ],
+      )
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err
+      return (await this.findDuplicate(id, newPhone, newEmail, key)) ?? { kind: 'stale', contact: (await this.get(id)) ?? current }
+    }
+    if (rows[0]) return { kind: 'saved', contact: rows[0], changed: true }
+    // Someone saved between the read and the write: decide again from what is there now.
+    if (tries > 1) return this.editDetails(id, edit, seen, operatorId, tries - 1)
+    const latest = await this.get(id)
+    return latest ? { kind: 'stale', contact: latest } : { kind: 'not_found' }
+  }
+
+  /** Another contact here, archived ones included, that already has this phone, email or match key. */
+  private async findDuplicate(
+    id: string,
+    phone: string | null,
+    email: string | null,
+    key: string | null,
+  ): Promise<Extract<EditResult, { kind: 'duplicate' }> | null> {
+    const rows = await this.scopedSelect<{ id: string; name: string | null; archived: boolean; by_phone: boolean; by_email: boolean }>(
+      `SELECT id, name, archived_at IS NOT NULL AS archived,
+              ($3::text IS NOT NULL AND $3::text = ANY(COALESCE(phones, '{}'))) AS by_phone,
+              ($4::text IS NOT NULL AND $4::text = ANY(COALESCE(emails, '{}'))) AS by_email
+         FROM contacts
+        WHERE location_id = $1 AND id <> $2
+          AND (($3::text IS NOT NULL AND $3::text = ANY(COALESCE(phones, '{}')))
+            OR ($4::text IS NOT NULL AND $4::text = ANY(COALESCE(emails, '{}')))
+            OR ($5::text IS NOT NULL AND match_key = $5::text))
+        ORDER BY archived_at NULLS FIRST, created_at
+        LIMIT 1`,
+      [id, phone, email, key],
+    )
+    const o = rows[0]
+    if (!o) return null
+    const field = o.by_email && !o.by_phone ? 'email' : o.by_phone ? 'phone' : key?.includes('|email|') ? 'email' : 'phone'
+    return { kind: 'duplicate', field, other: { id: o.id, name: o.name, archived: o.archived } }
+  }
+
+
   /**
    * Find a contact by its location-scoped match key, or insert a new one, in one
    * atomic statement. SELECT-then-INSERT races: two inbound webhooks for the same
@@ -46,6 +182,15 @@ export class ContactsRepo extends LocationScopedRepo {
    * a sparser later webhook never clobbers richer earlier data.
    */
   async upsertByMatch(input: ContactInput, source: string): Promise<Contact> {
+    return (await this.upsertByMatchReporting(input, source)).contact
+  }
+
+  /**
+   * upsertByMatch, and whether this call saved a new contact. `created` is false when
+   * the phone or email matched a contact already here, archived ones included, so a
+   * caller can start new-contact automations only for a contact that is really new.
+   */
+  async upsertByMatchReporting(input: ContactInput, source: string): Promise<{ contact: Contact; created: boolean }> {
     const key = matchKey(this.locationId, input)
     const id = nanoid()
     const phones = input.phone ? [normalizePhone(input.phone)] : []
@@ -58,7 +203,8 @@ export class ContactsRepo extends LocationScopedRepo {
        RETURNING *`,
       [id, this.locationId, input.name ?? null, phones, emails, key, source, input.externalIds ?? {}],
     )
-    return rows[0]!
+    const contact = rows[0]!
+    return { contact, created: contact.id === id }
   }
 
   list(limit = 50): Promise<Contact[]> {
@@ -154,17 +300,39 @@ export class ContactsRepo extends LocationScopedRepo {
     )
   }
 
-  /** Append a tag, idempotently — a repeat tag is a no-op (no duplicate). Used by
-   *  the automation runner's add_tag action. */
-  async addTag(contactId: string, tag: string): Promise<Contact | undefined> {
+  /** Append a tag, idempotently — a repeat tag is a no-op (no duplicate). */
+  async addTag(contactId: string, tag: string, source = 'manual'): Promise<Contact | undefined> {
+    return (await this.addTagReporting(contactId, tag, source)).contact
+  }
+
+  /**
+   * Append a tag and say whether it was new. A new tag is saved as a tag add in the
+   * same statement, and `addId` is that row's ID, which keys the "Tag added" trigger.
+   * A tag the contact already has changes nothing and gives `addId: null`. Two adds
+   * at once save one: the second finds the tag already there. `contact` is undefined
+   * when the contact is not in this location.
+   */
+  async addTagReporting(
+    contactId: string,
+    tag: string,
+    source: string,
+  ): Promise<{ contact: Contact | undefined; addId: string | null }> {
+    const addId = nanoid()
     const rows = await this.scopedWrite<Contact>(
-      `UPDATE contacts
-          SET tags = CASE WHEN $2 = ANY(tags) THEN tags ELSE array_append(tags, $2) END,
-              updated_at = now()
-        WHERE location_id = $1 AND id = $3 RETURNING *`,
-      [tag, contactId],
+      `WITH added AS (
+         UPDATE contacts
+            SET tags = array_append(COALESCE(tags, '{}'), $2::text), updated_at = now()
+          WHERE location_id = $1 AND id = $3 AND NOT ($2::text = ANY(COALESCE(tags, '{}')))
+          RETURNING *
+       ), logged AS (
+         INSERT INTO contact_tag_adds (id, location_id, contact_id, tag, source)
+         SELECT $4::text, $1::text, id, $2::text, $5::text FROM added
+       )
+       SELECT * FROM added`,
+      [tag, contactId, addId, source],
     )
-    return rows[0]
+    if (rows[0]) return { contact: rows[0], addId }
+    return { contact: await this.get(contactId), addId: null }
   }
 
   /**
@@ -181,6 +349,23 @@ export class ContactsRepo extends LocationScopedRepo {
       `UPDATE contacts SET state = $2, updated_at = now()
         WHERE location_id = $1 AND id = $3 RETURNING *`,
       [state, id],
+    )
+    return rows[0]
+  }
+
+  /** Set or clear the contact owner. The person must have access to this
+   *  location, checked in the same statement, so the check and the write cannot
+   *  drift apart. undefined = contact not in this location, or that person is not
+   *  on this location's team; nothing is changed either way. */
+  async setOwner(id: string, ownerId: string | null): Promise<Contact | undefined> {
+    const rows = await this.scopedWrite<Contact>(
+      `UPDATE contacts SET owner_id = $2::text, updated_at = now()
+        WHERE location_id = $1 AND id = $3
+          AND ($2::text IS NULL OR EXISTS (
+                SELECT 1 FROM operator_locations ol
+                 WHERE ol.operator_id = $2::text AND ol.location_id = $1))
+        RETURNING *`,
+      [ownerId, id],
     )
     return rows[0]
   }

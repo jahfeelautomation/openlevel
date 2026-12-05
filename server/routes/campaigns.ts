@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
@@ -10,9 +10,12 @@ import {
   resolveCampaignSender,
   sendWaitingRecipients,
 } from '../lib/sending/campaign-send'
+import { publicOrigin } from '../lib/public-origin'
+import { LocationsRepo } from '../repos/locations-repo'
 import { CampaignRecipientsRepo, noDelivery } from '../repos/campaign-recipients-repo'
 import { type Campaign, CampaignsRepo } from '../repos/campaigns-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
+import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { CustomValuesRepo } from '../repos/custom-values-repo'
 
 const CHANNELS = ['sms', 'email'] as const
@@ -42,8 +45,18 @@ export function campaignsRoute(deps: CampaignSendDeps & { db: Database }): Hono<
   const app = new Hono<AppEnv>()
 
   /** Send to everyone still waiting, then report what is saved. */
-  const run = async (loc: string, send: CampaignSender, campaign: Campaign, customValues: Record<string, string>) => {
-    await sendWaitingRecipients(deps, send, campaign, customValues)
+  const run = async (
+    c: Context<AppEnv>,
+    loc: string,
+    send: CampaignSender,
+    campaign: Campaign,
+    customValues: Record<string, string>,
+  ) => {
+    const location = await new LocationsRepo(deps.db).getById(loc)
+    await sendWaitingRecipients(deps, send, campaign, customValues, {
+      origin: publicOrigin(c),
+      business: location?.name ?? 'us',
+    })
     const campaigns = new CampaignsRepo(deps.db, loc)
     const updated = (await campaigns.finish(campaign.id)) ?? (await campaigns.get(campaign.id))
     const counts = await new CampaignRecipientsRepo(deps.db, loc).countsByCampaign()
@@ -91,9 +104,10 @@ export function campaignsRoute(deps: CampaignSendDeps & { db: Database }): Hono<
     const sender = await resolveCampaignSender(deps, loc, campaign.channel)
     if (!sender.ok) return c.json({ error: sender.reason }, 409)
 
-    const started = await campaigns.start(id, planRecipients(campaign.channel, audience))
+    const optedOut = await new OptOutsRepo(deps.db, loc).addresses(campaign.channel === 'email' ? 'email' : 'sms')
+    const started = await campaigns.start(id, planRecipients(campaign.channel, audience, optedOut))
     if (!started) return c.json({ error: ALREADY_STARTED }, 409)
-    return c.json(await run(loc, sender.send, started, customValues))
+    return c.json(await run(c, loc, sender.send, started, customValues))
   })
 
   app.post('/:id/continue', async (c) => {
@@ -111,7 +125,7 @@ export function campaignsRoute(deps: CampaignSendDeps & { db: Database }): Hono<
     const customValues = await new CustomValuesRepo(deps.db, loc).map()
     const taken = await campaigns.takeOver(id)
     if (!taken) return c.json({ error: CANNOT_CONTINUE }, 409)
-    return c.json(await run(loc, sender.send, taken, customValues))
+    return c.json(await run(c, loc, sender.send, taken, customValues))
   })
 
   return app

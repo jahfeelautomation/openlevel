@@ -17,6 +17,7 @@ function fakeClaude(text = 'drafted reply text') {
 test('approve-first (default) persists a DRAFT and never sends', async () => {
   const db = new FakeDatabase()
   db.enqueue([{ id: 'locA', slug: 'Alex', client_slug: 'Alex', settings: {} }]) // getById
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([{ id: 'conv1', location_id: 'locA', latest_inbound_id: 'm-in' }]) // conversations.get
   db.enqueue([]) // no earlier draft for this message
   db.enqueue([{ id: 't-prev', type: 'message', payload: { direction: 'inbound', body: 'hi' } }]) // timeline list
@@ -51,8 +52,10 @@ test('approve-first (default) persists a DRAFT and never sends', async () => {
 test('autonomous mode sends through the shared outbound path', async () => {
   const db = new FakeDatabase()
   db.enqueue([{ id: 'locA', slug: 'Alex', client_slug: 'Alex', settings: { replyMode: 'autonomous' } }]) // getById
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([{ id: 't-prev', type: 'message', payload: {} }]) // timeline list
   db.enqueue([{ id: 'conv1', location_id: 'locA', contact_id: 'c1', external_id: '55' }]) // conversations.get
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([
     {
       location_id: 'locA',

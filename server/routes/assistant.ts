@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { ClaudeClient } from '../jobs/agent-reply'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { runOperatorAssistant } from '../lib/operator-assistant'
 import { confirmOperatorWrite, type SendTextFn } from '../lib/operator-tools'
 import { resolveSecret } from '../lib/vault'
@@ -29,6 +30,8 @@ export interface AssistantRouteDeps {
   /** The gateway text rail, passed through to /confirm's send_text. Absent =
    *  texting not wired up; confirming a send_text honestly reports "not set up". */
   sendText?: SendTextFn
+  /** Starts the live automations for a confirmed booking. */
+  dispatch?: WorkflowDispatch
 }
 
 const turnSchema = z.object({ role: z.enum(['operator', 'assistant']), content: z.string() })
@@ -60,7 +63,10 @@ export function assistantRoute(deps: AssistantRouteDeps): Hono<AppEnv> {
   app.post('/confirm', zValidator('json', confirmSchema), async (c) => {
     const loc = c.get('locationId')
     const { verb, params } = c.req.valid('json')
-    const result = await confirmOperatorWrite({ db: deps.db, locationId: loc, sendText: deps.sendText }, { verb, params })
+    const result = await confirmOperatorWrite(
+      { db: deps.db, locationId: loc, sendText: deps.sendText, workflowDispatch: deps.dispatch },
+      { verb, params },
+    )
     if (!result.ok) return c.json({ error: result.message }, result.status)
     return c.json({ message: result.message })
   })

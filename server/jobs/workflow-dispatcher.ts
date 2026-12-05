@@ -13,6 +13,12 @@ export interface WorkflowEvent {
   contactId: string | null
   /** Identifies the event however many times it is queued. Build it with `eventKey()`. */
   eventKey: string
+  /** For `tag_added`: the tag that was added. Only automations listening for it start. */
+  tag?: string
+  /** For `deal_stage_changed`: the stage the deal moved into. Only automations for it start. */
+  stageId?: string
+  /** For `deal_status_changed`: the deal's new status. Only automations for it start. */
+  dealStatus?: string
 }
 
 /** An event as read from the queue. Jobs queued before events had keys have none. */
@@ -47,9 +53,20 @@ export async function dispatchWorkflowEvent(
   event: QueuedWorkflowEvent,
   opts: { eventKey?: string } = {},
 ): Promise<WorkflowRun[]> {
-  const live = await new WorkflowsRepo(deps.db, event.locationId).listLiveByTrigger(
+  const listening = await new WorkflowsRepo(deps.db, event.locationId).listLiveByTrigger(
     event.triggerType,
   )
+  // A "Tag added" automation listens for one tag, a "Deal moved to a stage"
+  // automation for one stage, and a "Deal status changed" automation for one status.
+  // An event without one starts none of them.
+  const live =
+    event.triggerType === 'tag_added'
+      ? listening.filter((w) => w.trigger_config?.tag === event.tag)
+      : event.triggerType === 'deal_stage_changed'
+        ? listening.filter((w) => w.trigger_config?.stageId === event.stageId)
+        : event.triggerType === 'deal_status_changed'
+          ? listening.filter((w) => w.trigger_config?.status === event.dealStatus)
+          : listening
 
   const runs: WorkflowRun[] = []
   const errors: unknown[] = []

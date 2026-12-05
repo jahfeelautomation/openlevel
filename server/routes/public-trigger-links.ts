@@ -65,6 +65,7 @@ export function publicTriggerLinksRoute(deps: {
     // An identified click drives the automation loop + the contact's timeline.
     if (contactId) {
       await new TimelineRepo(deps.db, loc).add({
+        actor: { type: 'public' },
         contactId,
         type: 'trigger_link_click',
         refTable: 'trigger_links',

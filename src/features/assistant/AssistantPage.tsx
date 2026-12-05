@@ -138,7 +138,7 @@ export function AssistantPage() {
             <Sparkles className="h-[18px] w-[18px]" />
           </span>
           <div>
-            <h1 className="text-base font-semibold text-slate-900">Assistant</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-ink">Assistant</h1>
             <p className="text-xs text-slate-500">
               Ask in plain English — I look things up and prepare changes for your OK.
             </p>

@@ -118,16 +118,40 @@ describe('stripe adapter: parseEvent', () => {
     const event = stripe.parseEvent(
       JSON.stringify({
         type: 'checkout.session.completed',
-        data: { object: { id: 'cs_test_123', amount_total: 1250, metadata: { invoice_id: 'inv_1' } } },
+        data: {
+          object: {
+            id: 'cs_test_123',
+            amount_total: 1250,
+            currency: 'usd',
+            payment_status: 'paid',
+            metadata: { invoice_id: 'inv_1' },
+          },
+        },
       }),
     )
     expect(event).toEqual({
       type: 'payment_completed',
       invoiceId: 'inv_1',
       externalId: 'cs_test_123',
+      paymentId: 'cs_test_123',
       amountCents: 1250,
+      currency: 'usd',
       method: 'stripe',
     })
+  })
+
+  it.each([
+    ['checkout.session.completed', 'paid', 'payment_completed'],
+    ['checkout.session.async_payment_succeeded', 'paid', 'payment_completed'],
+    ['checkout.session.completed', 'unpaid', 'ignored'],
+    ['checkout.session.completed', 'no_payment_required', 'ignored'],
+    ['checkout.session.completed', undefined, 'ignored'],
+    ['checkout.session.async_payment_failed', 'unpaid', 'ignored'],
+    ['checkout.session.async_payment_failed', 'paid', 'ignored'],
+    ['checkout.session.expired', 'paid', 'ignored'],
+  ])('only a checkout Stripe says is paid counts (%s, %s)', (type, payment_status, expected) => {
+    const body = JSON.stringify({ type, data: { object: { id: 'cs_1', payment_status } } })
+    expect(stripe.parseEvent(body).type).toBe(expected)
   })
 
   it('ignores unrelated event types', () => {

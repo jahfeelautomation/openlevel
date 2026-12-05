@@ -209,3 +209,84 @@ test('a dry run cannot use another location’s workflow or contact', async () =
     expect([contact.status, await contact.text()]).toEqual([404, '{"error":"contact not found"}'])
   }
 })
+
+// The newer steps (workflows/automation-dry-run/CONTEXT.md rule 12): a dry run reads the same facts a real run
+// reads just before each step, and carries each step's would-be change to the later steps, in memory only.
+async function setupTeamAndDeal(db: Database) {
+  await db.query("INSERT INTO operators (id, email, name, role, password_hash) VALUES ('op_riley','riley@example.test','Riley Park','owner','x')")
+  await db.query("INSERT INTO operators (id, email, name, role, password_hash) VALUES ('op_gone','gone@example.test','Gone Person','owner','x')")
+  await db.query("INSERT INTO operator_locations (operator_id, location_id) VALUES ('op_riley','locA')")
+  await db.query("INSERT INTO pipelines (id, location_id, name) VALUES ('pipe','locA','Sales')")
+  await db.query(
+    "INSERT INTO pipeline_stages (id, location_id, pipeline_id, name, position) VALUES ('s_new','locA','pipe','New',0), ('s_offer','locA','pipe','Offer',1)",
+  )
+  await db.query(
+    "INSERT INTO opportunities (id, location_id, pipeline_id, stage_id, contact_id, name, status) VALUES ('deal1','locA','pipe','s_new','contact-locA','12 Elm St','open')",
+  )
+}
+
+const NEWER: WorkflowActionInput[] = [
+  { type: 'create_task', config: { title: 'Call {{first_name}}', dueInDays: 2 } },
+  { type: 'remove_tag', config: { tag: 'old' } },
+  { type: 'remove_tag', config: { tag: 'old' } },
+  { type: 'move_deal', config: { stageId: 's_offer' } },
+  { type: 'move_deal', config: { stageId: 's_offer' } },
+  { type: 'assign_owner', config: { operatorId: 'op_riley' } },
+  { type: 'assign_owner', config: { operatorId: 'op_riley' } },
+  { type: 'wait', config: { days: 1 } },
+  { type: 'move_deal', config: { stageId: 's_gone' } },
+  { type: 'assign_owner', config: { operatorId: 'op_gone' } },
+]
+
+test('a dry run plans the newer steps, and later steps see what earlier ones would change', async () => {
+  const { db, preview } = await setup(NEWER)
+  await setupTeamAndDeal(db)
+  const res = await preview('contact-locA')
+  expect(res.status).toBe(200)
+  const { steps } = (await res.json()) as { steps: { outcome: string; detail: string }[] }
+  expect(steps.map((s) => [s.outcome, s.detail])).toEqual([
+    ['run', 'Would create task "Call Derek", due in 2 days'],
+    ['run', 'Would remove the tag "old"'],
+    ['run', 'No "old" tag to remove, so nothing would change'],
+    ['run', 'Would move deal "12 Elm St" to Offer'],
+    ['run', 'Deal "12 Elm St" is already in Offer, so nothing would change'],
+    ['run', 'Would assign to Riley Park'],
+    ['run', 'Already owned by Riley Park, so nothing would change'],
+    ['wait', 'Would wait 1 day'],
+    ['skip', 'The stage was removed'],
+    ['skip', 'That person is no longer on this team'],
+  ])
+})
+
+test('a dry run of the newer steps only reads and changes no table', async () => {
+  const { db, preview, statements } = await setup(NEWER)
+  await setupTeamAndDeal(db)
+  const before = await snapshot(db)
+  expect((await preview('contact-locA')).status).toBe(200)
+  expect(statements.filter((sql) => !/^\s*SELECT\b/i.test(sql))).toEqual([])
+  expect(await snapshot(db)).toEqual(before)
+})
+
+test.each([['contact-locA'], [null]])(
+  'a dry run of the newer steps does and skips the same steps as a real run (contact: %s)',
+  async (contactId) => {
+    const { db, workflowId, preview } = await setup(NEWER)
+    await setupTeamAndDeal(db)
+    const { steps } = (await (await preview(contactId)).json()) as { steps: { position: number; type: string; outcome: string }[] }
+
+    let clock = new Date('2026-01-01T00:00:00Z')
+    const now = () => clock
+    const first = await runWorkflow({ db, now }, { locationId: 'locA', workflowId, contactId, triggerType: 'contact_created' })
+    expect(first.status).toBe('waiting')
+    clock = new Date('2026-01-03T00:00:00Z')
+    await resumeDueRuns({ db, now })
+    const [run] = await db.query<{ status: string; steps: { position: number; type: string; status: string }[] }>(
+      'SELECT status, steps FROM workflow_runs WHERE id = $1',
+      [first.id],
+    )
+    expect(run?.status).toBe('completed')
+    const outcome: Record<string, string> = { done: 'run', skipped: 'skip', waiting: 'wait' }
+    const real = (run?.steps ?? []).map((s) => ({ position: s.position, type: s.type, outcome: s.type === 'wait' ? 'wait' : outcome[s.status] }))
+    expect(steps.map(({ position, type, outcome }) => ({ position, type, outcome }))).toEqual(real)
+  },
+)

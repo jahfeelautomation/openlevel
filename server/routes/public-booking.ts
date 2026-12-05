@@ -134,7 +134,11 @@ export function publicBookingRoute(deps: {
       if (isUniqueViolation(err)) return c.json({ error: 'slot taken' }, 409)
       throw err
     }
+    // The insert also refuses a time that overlaps another live appointment on
+    // this calendar. The visitor is never told what it overlaps.
+    if (!appointment) return c.json({ error: 'slot taken' }, 409)
     await new TimelineRepo(deps.db, loc).add({
+      actor: { type: 'public' },
       contactId: contact.id,
       type: 'appointment_booked',
       refTable: 'appointments',
