@@ -53,7 +53,9 @@ export function NewCampaignDialog({
     tag ? contacts.filter((c) => c.tags.includes(tag)).length : contacts.length
   const recipientCount = audienceList ? (audienceList.count ?? 0) : countForTag(audienceTag)
 
-  const valid = Boolean(name.trim() && body.trim() && recipientCount > 0)
+  // A picked list that has since gone must never quietly become "all contacts".
+  const listGone = audience.startsWith('list:') && !audienceList
+  const valid = Boolean(name.trim() && body.trim() && recipientCount > 0 && !listGone)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()

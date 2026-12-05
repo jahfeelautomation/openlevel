@@ -152,8 +152,11 @@ test('names are unique per location, ignoring case; another location may use the
   await t.save('VIPs', { tags: { any: ['vip'] } })
   expect((await t.call(t.a, 'POST', '/lists', { name: 'vips', filter: { ownerId: null } })).status).toBe(409)
   expect((await t.call(t.b, 'POST', '/lists', { name: 'VIPs', filter: { ownerId: null } })).status).toBe(201)
+  const other = await t.save('Others', { ownerId: null })
+  expect((await t.call(t.a, 'PATCH', `/lists/${other}`, { name: 'vIPs' })).status).toBe(409)
+  expect((await t.call(t.a, 'PATCH', `/lists/${other}`, { name: 'Nobody owns' })).body.list.name).toBe('Nobody owns')
   const lists = (await t.call(t.a, 'GET', '/lists')).body.lists
-  expect(lists.map((l: { name: string; count: number }) => [l.name, l.count])).toEqual([['VIPs', 1]])
+  expect(lists.map((l: { name: string; count: number }) => [l.name, l.count])).toEqual([['Nobody owns', 3], ['VIPs', 1]])
 })
 
 test('a list is only ever seen, changed or used from its own location', async () => {

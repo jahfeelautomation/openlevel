@@ -56,13 +56,7 @@ export class ContactListsRepo extends LocationScopedRepo {
 
   /** Renames or refilters a list. undefined = not found; 'name_taken' = another list has the name. */
   async update(id: string, patch: { name?: string; filter?: ListFilter }): Promise<ContactListRow | undefined | 'name_taken'> {
-    if (patch.name !== undefined) {
-      const clash = await this.scopedSelect<{ id: string }>(
-        'SELECT id FROM contact_lists WHERE lower(name) = lower($2) AND id <> $3',
-        [patch.name, id],
-      )
-      if (clash.length) return 'name_taken'
-    }
+    // The unique index decides a name clash, so two renames at once still get a plain refusal.
     const rows = await this.scopedWrite<ContactListRow>(
       `UPDATE contact_lists
           SET name = COALESCE($3, name),
@@ -71,8 +65,11 @@ export class ContactListsRepo extends LocationScopedRepo {
         WHERE location_id = $1 AND id = $2
         RETURNING *`,
       [id, patch.name ?? null, patch.filter ? JSON.stringify(patch.filter) : null],
-    )
-    return rows[0]
+    ).catch((e: unknown) => {
+      if ((e as { code?: string }).code === '23505') return 'name_taken' as const
+      throw e
+    })
+    return rows === 'name_taken' ? rows : rows[0]
   }
 
   /** Draft campaigns and automations that would lose their audience if the list went. */
