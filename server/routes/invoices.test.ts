@@ -151,34 +151,33 @@ test('POST /:id/send is 404 when the invoice is missing', async () => {
 
 test('POST /:id/record-payment marks paid and logs payment_received with the method', async () => {
   const db = new FakeDatabase()
-  db.enqueue([
-    {
-      id: 'inv1',
-      contact_id: 'c1',
-      number: 'INV-1001',
-      status: 'paid',
-      items: [{ description: 'Inspection', quantity: 1, unit_amount: 25000 }],
-    },
-  ]) // recordPayment RETURNING
+  db.enqueue([payableInvoice]) // repo.get
+  db.enqueue([{ ...payableInvoice, status: 'paid' }]) // savePayment
   const res = await jsonReq(harness(db), '/inv1/record-payment', 'POST', { method: 'card' })
 
   expect(res.status).toBe(200)
   expect(await res.json()).toMatchObject({ ok: true, invoice: { status: 'paid' } })
-  expect(db.calls[0]?.sql).toMatch(/SET status='paid'/i)
-  expect(db.calls[0]?.params).toEqual(['locA', 'card', 'inv1'])
+  // the payment and its timeline entry are one write, with no processor payment id
+  expect(db.calls).toHaveLength(2)
+  expect(db.calls[1]?.sql).toMatch(/SET status='paid'/i)
   expect(db.calls[1]?.sql).toMatch(/INSERT INTO timeline_events/i)
-  expect(db.calls[1]?.params).toContain('payment_received')
+  expect(db.calls[1]?.params.slice(0, 4)).toEqual(['locA', 'card', null, 'inv1'])
   // method + derived total ride along in the timeline payload (last param, jsonb)
-  expect(db.calls[1]?.params?.[6]).toMatchObject({ method: 'card', number: 'INV-1001', total_cents: 25000 })
+  expect(JSON.parse(String(db.calls[1]?.params[7]))).toEqual({
+    method: 'card',
+    number: 'INV-1001',
+    total_cents: 25000,
+  })
 })
 
 test('POST /:id/record-payment defaults the method to manual', async () => {
   const db = new FakeDatabase()
-  db.enqueue([{ id: 'inv1', contact_id: null, number: 'INV-1001', status: 'paid', items: [] }])
+  db.enqueue([payableInvoice]) // repo.get
+  db.enqueue([{ ...payableInvoice, status: 'paid' }]) // savePayment
   const res = await jsonReq(harness(db), '/inv1/record-payment', 'POST', {})
 
   expect(res.status).toBe(200)
-  expect(db.calls[0]?.params).toEqual(['locA', 'manual', 'inv1'])
+  expect(db.calls[1]?.params.slice(0, 4)).toEqual(['locA', 'manual', null, 'inv1'])
 })
 
 test('POST /:id/void marks the invoice void', async () => {
@@ -216,13 +215,14 @@ const payableInvoice = {
   number: 'INV-1001',
   status: 'sent',
   currency: 'usd',
+  checkout_external_id: null,
   items: [{ description: 'Inspection', quantity: 1, unit_amount: 25000 }],
 }
 
 test('POST /:id/checkout-link mints the link in the processor and persists it on the invoice', async () => {
   const db = new FakeDatabase()
   db.enqueue([payableInvoice]) // repo.get
-  db.enqueue([{ ...payableInvoice, checkout_url: 'https://checkout.stripe.com/c/pay/cs_1' }]) // setCheckoutLink RETURNING
+  db.enqueue([{ ...payableInvoice, checkout_url: 'https://checkout.stripe.com/c/pay/cs_1' }]) // saveCheckoutLink
   const resolved = fakeResolved()
   const res = await harness(db, 'locA', resolved).request('/inv1/checkout-link', { method: 'POST' })
 
@@ -241,7 +241,9 @@ test('POST /:id/checkout-link mints the link in the processor and persists it on
   })
   expect((req.mock.calls[0]?.[0] as { successUrl: string }).successUrl).toMatch(/\/api\/public\/pay\/success$/)
 
-  // the link + correlation id were written back, scoped to the location
+  // one write saves it to the list of links and makes it the current link,
+  // scoped to the location and tied to the items, currency and link we read
+  expect(db.calls[1]?.sql).toMatch(/INSERT INTO invoice_checkout_links/)
   expect(db.calls[1]?.sql).toMatch(/SET checkout_provider/)
   expect(db.calls[1]?.params).toEqual([
     'locA',
@@ -249,6 +251,9 @@ test('POST /:id/checkout-link mints the link in the processor and persists it on
     'cs_1',
     'https://checkout.stripe.com/c/pay/cs_1',
     'inv1',
+    JSON.stringify(payableInvoice.items),
+    'usd',
+    null,
   ])
 })
 

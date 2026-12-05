@@ -198,3 +198,22 @@ test('POST submit is 404 for a draft (unpublished) survey', async () => {
   })
   expect(res.status).toBe(404)
 })
+
+test('one survey submission gives each of its two triggers a different key', async () => {
+  const { app, db } = await setup()
+  const res = await app.request('/loc_test/seller-intake/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      values: { full_name: 'Olivia Reed', phone: '+15125550148', address: '123 Oak St' },
+    }),
+  })
+  expect(res.status).toBe(200)
+
+  const [saved] = await db.query<{ id: string }>('SELECT id FROM survey_submissions')
+  const runs = await db.query<{ event_key: string | null }>('SELECT event_key FROM workflow_runs')
+  expect(runs.map((r) => r.event_key).sort()).toEqual([
+    `contact_created:survey_submission:${saved?.id}`,
+    `survey_submitted:survey_submission:${saved?.id}`,
+  ])
+})

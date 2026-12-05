@@ -14,7 +14,16 @@ import { useAuth } from '../../state/auth'
  * order stays authoritative. Notes are internal only — nothing here sends a
  * message or moves money.
  */
-export function Notes({ locationId, contactId }: { locationId: string; contactId: string }) {
+export function Notes({
+  locationId,
+  contactId,
+  onChange,
+}: {
+  locationId: string
+  contactId: string
+  /** Gets the fresh list after every save, so the page around it can follow along. */
+  onChange?: (notes: ContactNote[]) => void
+}) {
   const { operator } = useAuth()
   const author = operator?.name?.trim() || operator?.email || undefined
 
@@ -30,6 +39,7 @@ export function Notes({ locationId, contactId }: { locationId: string; contactId
   async function load() {
     const r = await api.contactNotes(locationId, contactId)
     setNotes(r.notes)
+    onChange?.(r.notes)
   }
 
   useEffect(() => {

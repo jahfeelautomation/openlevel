@@ -3,21 +3,17 @@ import { ChannelLinksRepo } from '../repos/channel-links-repo'
 import { type Conversation, ConversationsRepo } from '../repos/conversations-repo'
 import { type Message, MessagesRepo } from '../repos/messages-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
-import { ChatwootSendError, type ChatwootSendParams, sendChatwootMessage } from './chatwoot-client'
+import { type ChatwootSendParams, sendChatwootMessage } from './chatwoot-client'
+import { callProviderOnce } from './provider-call'
+import { TEXTS_BLOCKED, textsBlocked } from './text-opt-out'
 import { resolveSecret as defaultResolveSecret } from './vault'
-
-/** How long to wait for the provider before calling the send uncertain. */
-const SEND_TIMEOUT_MS = 15_000
-
-/** Provider answers that mean it did not accept the message. Nothing else proves that. */
-const REFUSED = new Set([400, 401, 403, 404, 413, 422, 429])
 
 export interface OutboundDeps {
   /** Injectable for tests — defaults to the real Chatwoot HTTP adapter. */
   sendMessage?: typeof sendChatwootMessage
   /** Injectable for tests — defaults to the env/Vaultwarden secret resolver. */
   resolveSecret?: typeof defaultResolveSecret
-  /** Injectable for tests — defaults to SEND_TIMEOUT_MS. */
+  /** Injectable for tests: how long to wait for the provider. */
   sendTimeoutMs?: number
 }
 
@@ -61,6 +57,8 @@ async function findTarget(
   const getSecret = deps.resolveSecret ?? defaultResolveSecret
   const conversation = await new ConversationsRepo(db, locationId).get(conversationId)
   if (!conversation) return { ok: false, status: 404, error: 'not found' }
+  // Nothing is texted to someone who texted STOP, by a person or the assistant (workflows/opt-outs/CONTEXT.md).
+  if (await textsBlocked(db, locationId, conversation.contact_id)) return { ok: false, status: 409, error: TEXTS_BLOCKED }
 
   const link = await new ChannelLinksRepo(db).getForLocation('chatwoot', locationId)
   if (!link) return { ok: false, status: 400, error: 'no chatwoot channel for this location' }
@@ -100,31 +98,14 @@ async function deliver(
 ): Promise<OutboundResult> {
   const messages = new MessagesRepo(db, locationId)
   const send = deps.sendMessage ?? sendChatwootMessage
-  const abort = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let status: 'sent' | 'failed' | 'uncertain'
-  let externalId: string | null = null
-  try {
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        abort.abort()
-        reject(new Error('the provider did not answer in time'))
-      }, deps.sendTimeoutMs ?? SEND_TIMEOUT_MS)
-    })
-    const sent = await Promise.race([
-      send({ ...params, content: message.body ?? '', signal: abort.signal }),
-      timeout,
-    ])
-    externalId = sent.externalId || null
-    status = 'sent'
-  } catch (err) {
-    status = err instanceof ChatwootSendError && REFUSED.has(err.status) ? 'failed' : 'uncertain'
-  } finally {
-    clearTimeout(timer)
-  }
+  const result = await callProviderOnce(
+    (signal) => send({ ...params, content: message.body ?? '', signal }),
+    deps.sendTimeoutMs,
+  )
+  const externalId = result.status === 'sent' ? result.value.externalId || null : null
 
   try {
-    return resultFor(await messages.finishSend(message.id, status, externalId))
+    return resultFor(await messages.finishSend(message.id, result.status, externalId))
   } catch {
     // The provider's answer could not be saved. If this save fails too, the
     // message stays `sending`, which a person can also check and resolve.

@@ -4,9 +4,11 @@ import { Link } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
 import { Badge } from '../../components/ui/badge'
 import { PageSpinner } from '../../components/ui/spinner'
-import { type ContactTaskWithContact, api } from '../../lib/api'
+import { type ContactTaskWithContact, type TeamMember, api } from '../../lib/api'
 import { cn } from '../../lib/utils'
+import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
+import { type TaskOwnerFilter, filterByOwner, ownerLine, priorityBadge, repeatText } from './task-owner'
 import { taskDueBadge, taskDueStatus } from './tasks-meta'
 
 /**
@@ -25,6 +27,23 @@ export function TasksPage() {
 
   const [tasks, setTasks] = useState<ContactTaskWithContact[] | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  // All tasks, or only mine (workflows/task-owner/CONTEXT.md).
+  const [filter, setFilter] = useState<TaskOwnerFilter>('all')
+  const [team, setTeam] = useState<TeamMember[] | null>(null)
+  const me = useAuth().operator?.id ?? null
+
+  useEffect(() => {
+    if (!loc) return
+    let active = true
+    api
+      .team(loc)
+      .then((r) => active && setTeam(r.team))
+      .catch(() => active && setTeam(null))
+    return () => {
+      active = false
+    }
+  }, [loc])
 
   // Re-fetch the whole worklist (and its order) without flashing the spinner —
   // used after a toggle so the row jumps to its new section.
@@ -50,11 +69,15 @@ export function TasksPage() {
   async function toggle(task: ContactTaskWithContact) {
     if (!loc) return
     setBusyId(task.id)
+    setError(null)
     try {
       await api.updateContactTask(loc, task.contact_id, task.id, {
         completed: task.completed_at == null,
       })
       await reload()
+    } catch {
+      // Leave the row as it was, so clicking it again tries the same change again.
+      setError('Could not update the task. Try again.')
     } finally {
       setBusyId(null)
     }
@@ -63,21 +86,37 @@ export function TasksPage() {
   if (tasks === null) return <PageSpinner label="Loading tasks" />
 
   const now = new Date()
-  const open = tasks.filter((t) => t.completed_at == null)
+  const shown = filterByOwner(tasks, filter, me)
+  const ownerOf = (t: ContactTaskWithContact) => ownerLine(t.assignee, team, me)
+  const open = shown.filter((t) => t.completed_at == null)
   const overdue = open.filter((t) => taskDueStatus(t, now) === 'overdue')
   const today = open.filter((t) => taskDueStatus(t, now) === 'today')
   const upcoming = open.filter((t) => {
     const status = taskDueStatus(t, now)
     return status === 'upcoming' || status === 'none'
   })
-  const completed = tasks.filter((t) => t.completed_at != null)
+  const completed = shown.filter((t) => t.completed_at != null)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
         <div>
-          <h1 className="text-base font-semibold text-slate-900">Tasks</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-ink">Tasks</h1>
           <p className="text-xs text-slate-500">Every to-do across your contacts, in one worklist.</p>
+        </div>
+        <div role="tablist" aria-label="Whose tasks" className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
+          {(['all', 'mine'] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              role="tab"
+              aria-selected={filter === f}
+              onClick={() => setFilter(f)}
+              className={cn('rounded-md px-2.5 py-1', filter === f ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500')}
+            >
+              {f === 'all' ? 'All' : 'Mine'}
+            </button>
+          ))}
         </div>
       </header>
 
@@ -111,6 +150,11 @@ export function TasksPage() {
       </div>
 
       <div className="ol-scroll min-h-0 flex-1 overflow-y-auto bg-slate-50 p-5">
+        {error ? (
+          <p role="alert" className="mx-auto mb-4 max-w-2xl text-xs font-medium text-rose-600">
+            {error}
+          </p>
+        ) : null}
         {tasks.length === 0 ? (
           <div className="flex h-full items-center justify-center text-center">
             <div>
@@ -123,9 +167,9 @@ export function TasksPage() {
           </div>
         ) : (
           <div className="mx-auto flex max-w-2xl flex-col gap-6">
-            <Section title="Overdue" tone="rose" tasks={overdue} busyId={busyId} onToggle={toggle} now={now} />
-            <Section title="Today" tone="amber" tasks={today} busyId={busyId} onToggle={toggle} now={now} />
-            <Section title="Upcoming" tone="slate" tasks={upcoming} busyId={busyId} onToggle={toggle} now={now} />
+            <Section title="Overdue" tone="rose" tasks={overdue} busyId={busyId} onToggle={toggle} now={now} ownerOf={ownerOf} />
+            <Section title="Today" tone="amber" tasks={today} busyId={busyId} onToggle={toggle} now={now} ownerOf={ownerOf} />
+            <Section title="Upcoming" tone="slate" tasks={upcoming} busyId={busyId} onToggle={toggle} now={now} ownerOf={ownerOf} />
             <Section
               title="Completed"
               tone="slate"
@@ -133,6 +177,7 @@ export function TasksPage() {
               busyId={busyId}
               onToggle={toggle}
               now={now}
+              ownerOf={ownerOf}
               muted
             />
           </div>
@@ -141,6 +186,8 @@ export function TasksPage() {
     </div>
   )
 }
+
+const isDone = (t: ContactTaskWithContact) => t.completed_at != null
 
 const TONE: Record<string, string> = {
   rose: 'text-rose-600',
@@ -178,6 +225,7 @@ function Section({
   busyId,
   onToggle,
   now,
+  ownerOf,
   muted,
 }: {
   title: string
@@ -186,6 +234,7 @@ function Section({
   busyId: string | null
   onToggle: (task: ContactTaskWithContact) => void
   now: Date
+  ownerOf: (task: ContactTaskWithContact) => string | null
   muted?: boolean
 }) {
   if (tasks.length === 0) return null
@@ -205,6 +254,7 @@ function Section({
             busy={busyId === task.id}
             onToggle={() => onToggle(task)}
             now={now}
+            owner={ownerOf(task)}
             muted={muted}
           />
         ))}
@@ -218,14 +268,17 @@ function TaskRow({
   busy,
   onToggle,
   now,
+  owner,
   muted,
 }: {
   task: ContactTaskWithContact
   busy: boolean
   onToggle: () => void
   now: Date
+  owner: string | null
   muted?: boolean
 }) {
+  const priority = isDone(task) ? null : priorityBadge(task.priority)
   const done = task.completed_at != null
   const dueBadge = taskDueBadge(task, now)
   const name = task.contact_name ?? 'Unknown contact'
@@ -266,6 +319,13 @@ function TaskRow({
           ) : null}
         </div>
         {task.body ? <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">{task.body}</p> : null}
+        {owner || priority || repeatText(task.repeat) ? (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500" data-testid="task-owner">
+            {owner ? <span>{owner}</span> : null}
+            {priority ? <Badge variant={priority.variant}>{priority.label}</Badge> : null}
+            {repeatText(task.repeat) ? <Badge variant="slate">{repeatText(task.repeat)}</Badge> : null}
+          </div>
+        ) : null}
         <Link
           to={`/contacts/${task.contact_id}`}
           className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors hover:text-brand-600"

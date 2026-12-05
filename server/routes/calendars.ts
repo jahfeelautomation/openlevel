@@ -1,10 +1,15 @@
 import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
+import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { isUniqueViolation } from '../lib/db-errors'
+import { eventKey } from '../lib/event-key'
 import { AppointmentsRepo } from '../repos/appointments-repo'
+import type { Appointment } from '../repos/appointments-repo'
 import { CalendarsRepo } from '../repos/calendars-repo'
+import { ContactsRepo } from '../repos/contacts-repo'
 import type { Database } from '../db/database'
 
 const APPOINTMENT_STATUS = ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'] as const
@@ -13,6 +18,8 @@ const APPOINTMENT_STATUS = ['scheduled', 'confirmed', 'completed', 'cancelled', 
 // ISO datetimes (not just any non-empty string) keeps a typo like "soon" from
 // reaching the DB as a 500, and the refine rejects a backwards appointment
 // (end at or before start) that the plain unique double-book index wouldn't catch.
+const END_AFTER_START = 'The end time must be after the start time.'
+
 const createApptSchema = z
   .object({
     calendarId: z.string().min(1),
@@ -24,7 +31,7 @@ const createApptSchema = z
     notes: z.string().nullable().optional(),
   })
   .refine((v) => new Date(v.endsAt) > new Date(v.startsAt), {
-    message: 'endsAt must be after startsAt',
+    message: END_AFTER_START,
     path: ['endsAt'],
   })
 
@@ -36,10 +43,43 @@ const patchApptSchema = z
   })
   // Only enforce ordering when a reschedule supplies both ends; a status-only
   // patch leaves both undefined and passes untouched.
-  .refine(
-    (v) => v.startsAt === undefined || v.endsAt === undefined || new Date(v.endsAt) > new Date(v.startsAt),
-    { message: 'endsAt must be after startsAt', path: ['endsAt'] },
+  .refine((v) => v.startsAt === undefined || v.endsAt === undefined || new Date(v.endsAt) > new Date(v.startsAt), {
+    message: END_AFTER_START,
+    path: ['endsAt'],
+  })
+
+/** A 400 whose error is a sentence a person can read, never a validation object. */
+function sentenceOn400(fallback: string) {
+  return (result: { success: boolean; error?: { issues: { message: string }[] } }, c: Context) => {
+    if (result.success) return
+    const first = result.error?.issues[0]?.message
+    return c.json({ error: first === END_AFTER_START ? first : fallback }, 400)
+  }
+}
+
+/** Why a booking or change wasn't saved: it overlaps another appointment. Staff
+ *  see which one. Public pages and the customer-chat AI never use this. */
+function overlapRefusal(c: Context<AppEnv>, other: Appointment | undefined) {
+  if (!other)
+    return c.json(
+      {
+        error: 'This time was just taken. Check the calendar and try again. Nothing was changed.',
+      },
+      409,
+    )
+  return c.json(
+    {
+      error: `This time overlaps "${other.title}" on the same calendar. Nothing was changed.`,
+      conflict: {
+        id: other.id,
+        title: other.title,
+        starts_at: other.starts_at,
+        ends_at: other.ends_at,
+      },
+    },
+    409,
   )
+}
 
 const createCalSchema = z.object({
   name: z.string().min(1),
@@ -88,7 +128,7 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
  * GET /appointments?from&to (defaults: now .. +30d); POST /appointments books;
  * PATCH /appointments/:id reschedules ({startsAt,endsAt}) or sets {status}.
  */
-export function calendarsRoute(deps: { db: Database }): Hono<AppEnv> {
+export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   app.get('/', async (c) => {
@@ -132,49 +172,84 @@ export function calendarsRoute(deps: { db: Database }): Hono<AppEnv> {
     return c.json({ appointments })
   })
 
-  app.post('/appointments', zValidator('json', createApptSchema), async (c) => {
-    const loc = c.get('locationId')
-    const input = c.req.valid('json')
-    // An appointment may only be booked on a calendar this location owns. The
-    // lookup is scoped, so a foreign or missing calendarId is a 400 rather than
-    // an appointment attached to another tenant's calendar.
-    const calendar = await new CalendarsRepo(deps.db, loc).get(input.calendarId)
-    if (!calendar) return c.json({ error: 'unknown calendar' }, 400)
-    try {
-      const appointment = await new AppointmentsRepo(deps.db, loc).create(input)
-      return c.json({ ok: true, appointment }, 201)
-    } catch (err) {
-      // The no-double-book index refused this calendar+instant. An honest 409,
-      // not a 500 — the operator must pick another time.
-      if (isUniqueViolation(err)) return c.json({ error: 'time already booked' }, 409)
-      throw err
-    }
-  })
-
-  app.patch('/appointments/:id', zValidator('json', patchApptSchema), async (c) => {
-    const loc = c.get('locationId')
-    const id = c.req.param('id')
-    const body = c.req.valid('json')
-    const repo = new AppointmentsRepo(deps.db, loc)
-
-    // One concern per call: reschedule (needs both timestamps) > status change.
-    let appointment
-    if (body.startsAt !== undefined && body.endsAt !== undefined) {
-      try {
-        appointment = await repo.reschedule(id, body.startsAt, body.endsAt)
-      } catch (err) {
-        // Moving onto a slot another live appointment already holds → 409.
-        if (isUniqueViolation(err)) return c.json({ error: 'time already booked' }, 409)
-        throw err
+  app.post(
+    '/appointments',
+    zValidator('json', createApptSchema, sentenceOn400('Check the calendar, title, start and end, then try again.')),
+    async (c) => {
+      const loc = c.get('locationId')
+      const input = c.req.valid('json')
+      // An appointment may only be booked on a calendar this location owns. The
+      // lookup is scoped, so a foreign or missing calendarId is a 400 rather than
+      // an appointment attached to another tenant's calendar.
+      const calendar = await new CalendarsRepo(deps.db, loc).get(input.calendarId)
+      if (!calendar) return c.json({ error: 'That calendar was not found. Nothing was booked.' }, 400)
+      // The contact must be this location's too, or the booking (and the booking
+      // automations it starts) would point at another location's customer.
+      if (input.contactId && !(await new ContactsRepo(deps.db, loc).get(input.contactId))) {
+        return c.json({ error: "That contact isn't in this location. Nothing was booked." }, 400)
       }
-    } else if (body.status !== undefined) {
-      appointment = await repo.setStatus(id, body.status)
-    } else {
-      return c.json({ error: 'startsAt+endsAt or status required' }, 400)
-    }
-    if (!appointment) return c.json({ error: 'not found' }, 404)
-    return c.json({ ok: true, appointment })
-  })
+      const repo = new AppointmentsRepo(deps.db, loc)
+      let appointment: Appointment | undefined
+      try {
+        appointment = await repo.create(input)
+      } catch (err) {
+        // The same-start index refused it: another booking won at the same moment.
+        if (!isUniqueViolation(err)) throw err
+      }
+      if (!appointment) return overlapRefusal(c, await repo.findOverlap(input.calendarId, input.startsAt, input.endsAt))
+      // Booked, so the live booking automations start, once for this appointment.
+      await deps.dispatch?.({
+        locationId: loc,
+        triggerType: 'appointment_booked',
+        contactId: appointment.contact_id ?? null,
+        eventKey: eventKey('appointment_booked', 'appointment', appointment.id),
+      })
+      return c.json({ ok: true, appointment }, 201)
+    },
+  )
+
+  // Change the times, the status, or both. A change saves all of its parts or
+  // none. Rules: workflows/appointments/CONTEXT.md.
+  app.patch(
+    '/appointments/:id',
+    zValidator('json', patchApptSchema, sentenceOn400('Check the new times or status, then try again.')),
+    async (c) => {
+      const loc = c.get('locationId')
+      const id = c.req.param('id')
+      const body = c.req.valid('json')
+      if (body.startsAt === undefined && body.endsAt === undefined && body.status === undefined)
+        return c.json({ error: 'There was nothing to change.' }, 400)
+      if ((body.startsAt === undefined) !== (body.endsAt === undefined))
+        return c.json(
+          {
+            error: 'Give both a new start and a new end. Nothing was changed.',
+          },
+          400,
+        )
+
+      const repo = new AppointmentsRepo(deps.db, loc)
+      let appointment: Appointment | undefined
+      try {
+        appointment = await repo.edit(id, body)
+      } catch (err) {
+        // The same-start index refused it: another booking won at the same moment.
+        if (!isUniqueViolation(err)) throw err
+      }
+      if (appointment) return c.json({ ok: true, appointment })
+
+      const current = await repo.get(id)
+      if (!current) return c.json({ error: 'This appointment was not found. Nothing was changed.' }, 404)
+      return overlapRefusal(
+        c,
+        await repo.findOverlap(
+          current.calendar_id,
+          body.startsAt ?? current.starts_at,
+          body.endsAt ?? current.ends_at,
+          id,
+        ),
+      )
+    },
+  )
 
   return app
 }

@@ -112,7 +112,7 @@ export function AffiliateDetail({ loc, affiliateId, program, onBack, onChanged, 
           </button>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-base font-semibold text-slate-900">{affiliate.name}</h1>
+              <h1 className="truncate text-xl font-semibold tracking-tight text-ink">{affiliate.name}</h1>
               <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-500">
                 {affiliate.code}
               </span>

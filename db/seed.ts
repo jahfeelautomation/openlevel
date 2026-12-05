@@ -111,6 +111,14 @@ export async function seedDatabase(db: Database): Promise<void> {
     [opId, 'admin@acmecorp.com', 'AL', 'owner', await hashPassword('openlevel')],
   )
   await db.query(`INSERT INTO operator_locations (operator_id, location_id) VALUES ($1,$2)`, [opId, locId])
+  // A second sample teammate, so the contact owner picker has someone to choose
+  // besides the admin. '!' is not a valid password hash, so verifyPassword() is
+  // always false for it: this person can never sign in.
+  await db.query(
+    `INSERT INTO operators (id, email, name, role, password_hash) VALUES ($1,$2,$3,$4,$5)`,
+    ['op_sample_mia', 'mia.sample@example.invalid', 'Mia Sample', 'member', '!'],
+  )
+  await db.query(`INSERT INTO operator_locations (operator_id, location_id) VALUES ($1,$2)`, ['op_sample_mia', locId])
 
   await db.query(
     `INSERT INTO channel_links (id, location_id, provider, inbox_id, config) VALUES ($1,$2,$3,$4,$5)`,
@@ -202,6 +210,7 @@ export async function seedDatabase(db: Database): Promise<void> {
         status: 'sent',
       })
       await timeline.add({
+        actor: null,
         contactId: contact.id,
         type: 'message',
         refTable: 'messages',
@@ -332,6 +341,7 @@ export async function seedDatabase(db: Database): Promise<void> {
       valueCents: o.valueCents,
       source: 'seed',
     })
+    if (!opp) throw new Error(`Seed deal "${o.name}" points at a contact that is not in this location`)
     if (o.status !== 'open') await opportunities.setStatus(opp.id, o.status)
   }
 
@@ -470,6 +480,7 @@ export async function seedDatabase(db: Database): Promise<void> {
       contactId: a.contact ? (contactIdByName[a.contact] ?? null) : null,
       locationText: a.locationText ?? null,
     })
+    if (!appt) throw new Error(`Sample appointment "${a.title}" overlaps another one. Change its time.`)
     if (a.status !== 'scheduled') await appointments.setStatus(appt.id, a.status)
   }
 
@@ -710,6 +721,7 @@ export async function seedDatabase(db: Database): Promise<void> {
     await formSubmissions.create({ formId: cashOffer.id, contactId, values: s.values })
     await forms.incrementSubmissions(cashOffer.id)
     await timeline.add({
+      actor: null,
       contactId,
       type: 'form_submission',
       refTable: 'forms',
@@ -820,6 +832,7 @@ export async function seedDatabase(db: Database): Promise<void> {
     await surveySubmissions.create({ surveyId: sellerIntake.id, contactId, values: s.values })
     await surveys.incrementSubmissions(sellerIntake.id)
     await timeline.add({
+      actor: null,
       contactId,
       type: 'survey_submission',
       refTable: 'surveys',
@@ -1012,6 +1025,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   await invoices.recordPayment(inv1.id, 'card')
   if (inv1.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: inv1.contact_id,
       type: 'invoice_sent',
       refTable: 'invoices',
@@ -1019,6 +1033,7 @@ export async function seedDatabase(db: Database): Promise<void> {
       payload: { number: inv1.number, total_cents: invoiceTotalCents(inv1Items) },
     })
     await timeline.add({
+      actor: null,
       contactId: inv1.contact_id,
       type: 'payment_received',
       refTable: 'invoices',
@@ -1039,6 +1054,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   await invoices.markSent(inv2.id)
   if (inv2.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: inv2.contact_id,
       type: 'invoice_sent',
       refTable: 'invoices',
@@ -1152,6 +1168,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   await proposals.sign(propTanya.id, 'Taylor Reed')
   if (propTanya.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: propTanya.contact_id,
       type: 'proposal_sent',
       refTable: 'proposals',
@@ -1159,6 +1176,7 @@ export async function seedDatabase(db: Database): Promise<void> {
       payload: { title: propTanya.title, total_cents: proposalTotalCents(readLineItems(propTanyaContent)) },
     })
     await timeline.add({
+      actor: null,
       contactId: propTanya.contact_id,
       type: 'proposal_signed',
       refTable: 'proposals',
@@ -1188,6 +1206,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   await proposals.markSent(propMarcus.id)
   if (propMarcus.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: propMarcus.contact_id,
       type: 'proposal_sent',
       refTable: 'proposals',
@@ -1227,6 +1246,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   })
   if (rqMarcus.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: rqMarcus.contact_id,
       type: 'review_request',
       refTable: 'review_requests',
@@ -1245,6 +1265,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   await reviewRequests.markCompleted(rqMarcus.id)
   if (rqMarcus.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: rqMarcus.contact_id,
       type: 'review_received',
       refTable: 'reviews',
@@ -1261,6 +1282,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   })
   if (rqTanya.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: rqTanya.contact_id,
       type: 'review_request',
       refTable: 'review_requests',
@@ -1279,6 +1301,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   await reviewRequests.markCompleted(rqTanya.id)
   if (rqTanya.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: rqTanya.contact_id,
       type: 'review_received',
       refTable: 'reviews',
@@ -1307,6 +1330,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   })
   if (rqDerek.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: rqDerek.contact_id,
       type: 'review_request',
       refTable: 'review_requests',
@@ -1368,6 +1392,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   })
   if (enMarcus.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: enMarcus.contact_id,
       type: 'course_enrolled',
       refTable: 'enrollments',
@@ -1387,6 +1412,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   })
   if (enTanya.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: enTanya.contact_id,
       type: 'course_enrolled',
       refTable: 'enrollments',
@@ -1398,6 +1424,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   await enrollments.markCompleted(enTanya.id)
   if (enTanya.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: enTanya.contact_id,
       type: 'course_completed',
       refTable: 'enrollments',
@@ -1415,6 +1442,7 @@ export async function seedDatabase(db: Database): Promise<void> {
   })
   if (enDerek.contact_id) {
     await timeline.add({
+      actor: null,
       contactId: enDerek.contact_id,
       type: 'course_enrolled',
       refTable: 'enrollments',

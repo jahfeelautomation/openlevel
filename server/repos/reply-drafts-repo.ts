@@ -59,6 +59,26 @@ export class ReplyDraftsRepo extends LocationScopedRepo {
   }
 
   /** Drafts still waiting for a decision, newest first. */
+  /**
+   * Every current AI reply in this location still waiting on a person, newest first, with who it is for and what
+   * they wrote. Outdated drafts (the customer wrote again) are left out. Needs review (design/CONTEXT.md).
+   */
+  listWaitingEverywhere(): Promise<
+    (ReplyDraft & { outdated: boolean; contact_id: string | null; contact_name: string | null; customer_message: string | null })[]
+  > {
+    return this.db.query(
+      `SELECT d.*, false AS outdated, c.contact_id, ct.name AS contact_name, m.body AS customer_message
+         FROM reply_drafts d
+         JOIN conversations c ON c.location_id = d.location_id AND c.id = d.conversation_id
+         LEFT JOIN contacts ct ON ct.location_id = c.location_id AND ct.id = c.contact_id
+         LEFT JOIN messages m ON m.location_id = d.location_id AND m.id = d.inbound_message_id
+        WHERE d.location_id = $1 AND d.status = 'waiting' AND d.inbound_message_id = c.latest_inbound_id
+        ORDER BY d.created_at DESC, d.id DESC
+        LIMIT 50`,
+      [this.locationId],
+    )
+  }
+
   listWaiting(conversationId: string): Promise<(ReplyDraft & { outdated: boolean })[]> {
     return this.db.query<ReplyDraft & { outdated: boolean }>(
       `SELECT d.*, d.inbound_message_id IS DISTINCT FROM c.latest_inbound_id AS outdated

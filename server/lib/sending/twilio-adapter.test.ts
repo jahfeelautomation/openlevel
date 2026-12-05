@@ -39,7 +39,16 @@ describe('twilio adapter: sendSms', () => {
     const fetchImpl = vi.fn(async () => new Response('{"code":20003}', { status: 401 }))
     const twilio = createTwilioAdapter({ accountSid: ACCOUNT_SID, authToken: AUTH_TOKEN, from: '+1', fetchImpl })
     await expect(twilio.sendSms(msg)).rejects.toThrow(/401/)
+    await expect(twilio.sendSms(msg)).rejects.toMatchObject({ status: 401 })
     await expect(twilio.sendSms(msg)).rejects.not.toThrow(new RegExp(AUTH_TOKEN))
+  })
+
+  it('passes the cancel signal to the request', async () => {
+    const fetchImpl = okFetch({ sid: 'SM_3' })
+    const { signal } = new AbortController()
+    await createTwilioAdapter({ accountSid: ACCOUNT_SID, authToken: AUTH_TOKEN, from: '+1', fetchImpl }).sendSms({ ...msg, signal })
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
+    expect(init.signal).toBe(signal)
   })
 
   it('throws when the response has no message sid', async () => {

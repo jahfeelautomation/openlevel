@@ -85,7 +85,7 @@ test('update patches the provided columns, scopes to location+contact+id, and bu
   expect(db.calls[0]?.params).toEqual(['locA', 'edited', '2026-06-06T12:00:00Z', 'c1', 't1'])
 })
 
-test('update completed=true stamps completed_at=now() as a literal, not a bound param', async () => {
+test('update completed=true stamps completed_at=now() as a literal, keeping an earlier time, not a bound param', async () => {
   const db = new FakeDatabase()
   db.enqueue([{ id: 't1', completed_at: '2026-06-03T18:00:00Z' }])
   const repo = new ContactTasksRepo(db, 'locA')
@@ -93,7 +93,7 @@ test('update completed=true stamps completed_at=now() as a literal, not a bound 
   await repo.update('c1', 't1', { completed: true })
 
   const sql = db.calls[0]?.sql ?? ''
-  expect(sql).toMatch(/completed_at=now\(\)/i)
+  expect(sql).toMatch(/completed_at=COALESCE\(completed_at, now\(\)\)/i)
   // the completed toggle binds no value, so contact_id ($2) and id ($3) follow the location
   expect(sql).toMatch(/WHERE location_id=\$1 AND contact_id=\$2 AND id=\$3/i)
   expect(db.calls[0]?.params).toEqual(['locA', 'c1', 't1'])
@@ -121,7 +121,7 @@ test('update mixes a bound column and the completed toggle, numbering contact+id
 
   const sql = db.calls[0]?.sql ?? ''
   expect(sql).toMatch(/title=\$2/i)
-  expect(sql).toMatch(/completed_at=now\(\)/i)
+  expect(sql).toMatch(/completed_at=COALESCE\(completed_at, now\(\)\)/i)
   expect(sql).toMatch(/WHERE location_id=\$1 AND contact_id=\$3 AND id=\$4/i)
   expect(db.calls[0]?.params).toEqual(['locA', 'done deal', 'c1', 't1'])
 })

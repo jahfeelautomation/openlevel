@@ -5,6 +5,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The error response's JSON, for the few callers that show more than the message. */
+    public data?: unknown,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -22,16 +24,18 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     let message = `request failed (${res.status})`
+    let data: unknown
     try {
-      const data = (await res.json()) as { error?: unknown }
+      data = await res.json()
+      const error = (data as { error?: unknown } | null)?.error
       // Show the server's sentence. The input checks send details for developers
       // instead, which would show as "[object Object]", so say it in words.
-      if (typeof data.error === 'string' && data.error) message = data.error
-      else if (res.status === 400 && data.error) message = INVALID_INPUT
+      if (typeof error === 'string' && error) message = error
+      else if (res.status === 400 && error) message = INVALID_INPUT
     } catch {
       /* non-JSON error body — keep the status message */
     }
-    throw new ApiError(res.status, message)
+    throw new ApiError(res.status, message, data)
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
@@ -73,6 +77,25 @@ export interface Contact {
   /** US state (2-letter code) for legal texting hours; null/absent = not set,
    *  which the gateway refuses as unknown_state. Set via setContactState. */
   state?: string | null
+  /** The person on this location's team who looks after the contact; null = no
+   *  owner. Set via setContactOwner. */
+  owner_id?: string | null
+}
+
+/** A phone number or email that must not get marketing messages (workflows/opt-outs/CONTEXT.md). */
+export interface OptOut {
+  channel: 'sms' | 'email'
+  address: string
+  /** 'keyword' = the customer texted STOP; 'link' = the customer used an email's unsubscribe link;
+   *  'person' = someone on the team marked it. */
+  source: 'keyword' | 'link' | 'person'
+  created_at: string
+}
+
+/** Someone with access to a location, as the owner picker sees them. */
+export interface TeamMember {
+  id: string
+  name: string | null
 }
 
 /** One operator-defined custom-field *definition* (the "Custom Fields" settings
@@ -287,12 +310,15 @@ export type ReviewSyncResult =
   | { source: string; ok: true; imported: number; updated: number }
   | { source: string; ok: false; reason: string }
 
-/** What actually happened to a blast: messages the provider accepted, contacts
- *  skipped (suppressed or unreachable), and provider failures. */
+/** How many recipients of a campaign are in each status. `failed` means the
+ *  provider refused it. `uncertain` means it may have gone out. */
 export interface CampaignDelivery {
+  waiting: number
+  sending: number
   sent: number
-  skipped: number
   failed: number
+  uncertain: number
+  skipped: number
 }
 
 /** One distinct tag in a location with the number of contacts wearing it —
@@ -341,6 +367,23 @@ export interface ReplyDraft {
   created_at: string
 }
 
+/** A conversation waiting on a reply (Today). */
+export interface Unanswered {
+  id: string
+  contact_id: string | null
+  contact_name: string | null
+  last_message: string | null
+  last_message_at: string
+}
+
+/** A waiting AI reply with who it is for and the message it answers (Needs review). */
+export interface WaitingDraft extends ReplyDraft {
+  conversation_id: string
+  contact_id: string | null
+  contact_name: string | null
+  customer_message: string | null
+}
+
 /** One turn of the operator↔assistant chat (OpenLevel's "AI front door").
  *  'operator' is the human staff member; 'assistant' is the AI. The page sends the
  *  running history plus the new message and gets back the assistant's reply. */
@@ -368,6 +411,14 @@ export interface TimelineEvent {
   ref_id: string | null
   payload: Record<string, unknown>
   occurred_at: string
+  /** Who made it (workflows/who-made-it/CONTEXT.md). null: nobody was saved with it. */
+  actor_type: 'person' | 'assistant' | 'automation' | 'contact' | 'public' | null
+  /** A team member's name, only someone with access to this location, or the automation's name. */
+  actor_name: string | null
+  /** Whether a person approved what the assistant drafted. */
+  approved: boolean
+  /** That person's name, under the same rule as actor_name. */
+  approved_by_name: string | null
 }
 
 /** A free-text note on a contact record (the GHL "Notes" panel). Pinned notes
@@ -391,9 +442,17 @@ export interface ContactTask {
   body: string | null
   due_at: string | null
   completed_at: string | null
+  /** The team member who owns it, or null. Contract: workflows/task-owner/CONTEXT.md */
+  assignee?: string | null
+  priority?: TaskPriority
+  /** How often it comes back once done. Contract: workflows/task-repeat/CONTEXT.md */
+  repeat?: TaskRepeat
   created_at: string
   updated_at: string
 }
+
+export type TaskPriority = 'low' | 'normal' | 'high'
+export type TaskRepeat = 'none' | 'daily' | 'weekly' | 'monthly'
 
 /** A task in the global worklist, carrying the name of the contact it hangs off. */
 export interface ContactTaskWithContact extends ContactTask {
@@ -436,6 +495,8 @@ export interface Opportunity {
   status: OpportunityStatus
   source: string | null
   assignee: string | null
+  /** Why it was lost, when a person gave a reason. Only set while the status is lost. */
+  lost_reason?: string | null
   created_at: string
   updated_at: string
 }
@@ -534,7 +595,7 @@ export interface NewAppointment {
 }
 
 export type CampaignChannel = 'sms' | 'email'
-export type CampaignStatus = 'draft' | 'sent'
+export type CampaignStatus = 'draft' | 'sending' | 'sent'
 
 export interface Campaign {
   id: string
@@ -549,6 +610,28 @@ export interface Campaign {
   created_at: string
   updated_at: string
   sent_at: string | null
+}
+
+/** A campaign in the list, with its saved results. */
+export interface CampaignSummary extends Campaign {
+  delivery: CampaignDelivery
+  /** The send stopped partway, so a person may continue it. */
+  can_continue: boolean
+}
+
+export interface CampaignRecipient {
+  id: string
+  contact_id: string | null
+  status: keyof CampaignDelivery
+  address: string | null
+  /** Why someone was skipped, refused or not confirmed. */
+  detail: string | null
+}
+
+export interface CampaignSendResult {
+  ok: true
+  campaign: Campaign
+  delivery: CampaignDelivery
 }
 
 export interface NewCampaign {
@@ -594,7 +677,20 @@ export type TriggerType =
   | 'trigger_link_clicked'
   | 'survey_submitted'
   | 'proposal_signed'
-export type ActionType = 'send_sms' | 'send_email' | 'add_tag' | 'wait'
+  | 'tag_added'
+  | 'deal_stage_changed'
+  | 'deal_status_changed'
+  | 'payment_received'
+  | 'task_completed'
+export type ActionType =
+  | 'send_sms'
+  | 'send_email'
+  | 'add_tag'
+  | 'remove_tag'
+  | 'create_task'
+  | 'move_deal'
+  | 'assign_owner'
+  | 'wait'
 export type WorkflowStatus = 'draft' | 'live'
 
 export interface Workflow {
@@ -863,6 +959,18 @@ export interface Invoice {
   checkout_url: string | null
   created_at: string
   updated_at: string
+}
+
+/** A provider payment that code didn't apply, so a person needs to check it. */
+export interface PaymentReview {
+  id: string
+  invoice_id: string
+  provider: string
+  payment_id: string
+  amount_cents: number | null
+  currency: string | null
+  reason: 'void' | 'already_paid' | 'currency' | 'amount'
+  created_at: string
 }
 
 /** Edit payload for an invoice. Omitted fields are left untouched; `contactId:
@@ -1847,7 +1955,7 @@ export const api = {
       body: JSON.stringify(input),
     }),
   contact: (loc: string, id: string) =>
-    req<{ contact: Contact; timeline: TimelineEvent[] }>(`/loc/${loc}/contacts/${id}`),
+    req<{ contact: Contact; timeline: TimelineEvent[]; opt_outs?: OptOut[] }>(`/loc/${loc}/contacts/${id}`),
   // Archived (soft-deleted) contacts — the "Archived" view, newest-archived first.
   archivedContacts: (loc: string) =>
     req<{ contacts: Contact[] }>(`/loc/${loc}/contacts/archived`),
@@ -1865,6 +1973,42 @@ export const api = {
     req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/state`, {
       method: 'PUT',
       body: JSON.stringify({ state }),
+    }),
+  // The people with access to this location (id and name only), for the owner picker.
+  team: (loc: string) => req<{ team: TeamMember[] }>(`/loc/${loc}/team`),
+  /** A person assigns a conversation, or clears it with null. Contract: workflows/conversation-assign/CONTEXT.md */
+  assignConversation: (loc: string, id: string, operatorId: string | null) =>
+    req<{ ok: true; conversation: Conversation }>(`/loc/${loc}/conversations/${id}/assignee`, {
+      method: 'PUT',
+      body: JSON.stringify({ operatorId }),
+    }),
+  closeConversation: (loc: string, id: string) =>
+    req<{ ok: true; conversation: Conversation }>(`/loc/${loc}/conversations/${id}/close`, { method: 'POST' }),
+  reopenConversation: (loc: string, id: string) =>
+    req<{ ok: true; conversation: Conversation }>(`/loc/${loc}/conversations/${id}/reopen`, { method: 'POST' }),
+  // Set the contact owner, or null for no owner. The server refuses anyone not on
+  // this location's team with "Pick someone on this team."
+  /** A person opts the main phone or email out of marketing messages, or undoes one a person made. */
+  optOutContact: (loc: string, id: string, channel: 'sms' | 'email') =>
+    req<{ ok: true }>(`/loc/${loc}/contacts/${id}/opt-outs`, { method: 'POST', body: JSON.stringify({ channel }) }),
+  undoContactOptOut: (loc: string, id: string, channel: 'sms' | 'email') =>
+    req<{ ok: true }>(`/loc/${loc}/contacts/${id}/opt-outs/${channel}`, { method: 'DELETE' }),
+  /** A person's edit of the name, main phone or main email. `was` is what the form loaded.
+   *  Contract: workflows/contact-edit/CONTEXT.md */
+  editContact: (
+    loc: string,
+    id: string,
+    edit: { name?: string | null; phone?: string | null; email?: string | null },
+    was: { name: string | null; phone: string | null; email: string | null },
+  ) =>
+    req<{ ok: true; contact: Contact; changed: boolean }>(`/loc/${loc}/contacts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ ...edit, was }),
+    }),
+  setContactOwner: (loc: string, id: string, ownerId: string | null) =>
+    req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/owner`, {
+      method: 'PUT',
+      body: JSON.stringify({ ownerId }),
     }),
   contactNotes: (loc: string, contactId: string) =>
     req<{ notes: ContactNote[] }>(`/loc/${loc}/contacts/${contactId}/notes`),
@@ -1891,7 +2035,14 @@ export const api = {
   createContactTask: (
     loc: string,
     contactId: string,
-    input: { title: string; body?: string | null; dueAt?: string | null },
+    input: {
+      title: string
+      body?: string | null
+      dueAt?: string | null
+      assigneeId?: string | null
+      priority?: TaskPriority
+      repeat?: TaskRepeat
+    },
   ) =>
     req<{ ok: true; task: ContactTask }>(`/loc/${loc}/contacts/${contactId}/tasks`, {
       method: 'POST',
@@ -1901,7 +2052,15 @@ export const api = {
     loc: string,
     contactId: string,
     taskId: string,
-    patch: { title?: string; body?: string | null; dueAt?: string | null; completed?: boolean },
+    patch: {
+      title?: string
+      body?: string | null
+      dueAt?: string | null
+      completed?: boolean
+      assigneeId?: string | null
+      priority?: TaskPriority
+      repeat?: TaskRepeat
+    },
   ) =>
     req<{ ok: true; task: ContactTask }>(`/loc/${loc}/contacts/${contactId}/tasks/${taskId}`, {
       method: 'PATCH',
@@ -2068,7 +2227,8 @@ export const api = {
 
   conversations: (loc: string) => req<{ conversations: Conversation[] }>(`/loc/${loc}/conversations`),
   thread: (loc: string, id: string) =>
-    req<{ conversation: Conversation; messages: Message[] }>(`/loc/${loc}/conversations/${id}`),
+    // textOptedOut: the customer texted STOP, so nothing can be texted to them (workflows/opt-outs/CONTEXT.md).
+    req<{ conversation: Conversation; messages: Message[]; textOptedOut?: boolean }>(`/loc/${loc}/conversations/${id}`),
   /** Repeating a sendKey returns the first result instead of sending again. */
   sendMessage: (loc: string, id: string, body: string, sendKey: string) =>
     req<{ ok: true; message: Message }>(`/loc/${loc}/conversations/${id}/messages`, {
@@ -2082,6 +2242,10 @@ export const api = {
     ),
   draft: (loc: string, id: string) =>
     req<{ text: string; draft: ReplyDraft }>(`/loc/${loc}/conversations/${id}/draft`, { method: 'POST' }),
+  /** Open conversations where the customer wrote last and no reply was sent. Contract: workflows/design/CONTEXT.md */
+  unanswered: (loc: string) => req<{ conversations: Unanswered[] }>(`/loc/${loc}/conversations/unanswered`),
+  /** Every AI reply still waiting for a person, newest first. Contract: workflows/design/CONTEXT.md */
+  waitingDrafts: (loc: string) => req<{ drafts: WaitingDraft[] }>(`/loc/${loc}/conversations/reply-drafts/waiting`),
   replyDrafts: (loc: string, id: string) =>
     req<{ drafts: ReplyDraft[] }>(`/loc/${loc}/conversations/${id}/reply-drafts`),
   approveDraft: (loc: string, id: string, draftId: string, text: string) =>
@@ -2166,11 +2330,13 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ stageId }),
     }),
-  setOpportunityStatus: (loc: string, id: string, status: OpportunityStatus) =>
+  setOpportunityStatus: (loc: string, id: string, status: OpportunityStatus, lostReason?: string | null) =>
     req<{ ok: true; opportunity: Opportunity }>(`/loc/${loc}/opportunities/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(lostReason === undefined ? { status } : { status, lostReason }),
     }),
+  /** This location's lost deals counted by reason. Contract: workflows/deal-lost-reason/CONTEXT.md */
+  lostReasons: (loc: string) => req<{ reasons: { reason: string; count: number }[] }>(`/loc/${loc}/opportunities/lost-reasons`),
 
   calendars: (loc: string) => req<{ calendars: Calendar[] }>(`/loc/${loc}/calendars`),
   createCalendar: (loc: string, input: NewCalendar) =>
@@ -2208,17 +2374,18 @@ export const api = {
       body: JSON.stringify({ status }),
     }),
 
-  campaigns: (loc: string) => req<{ campaigns: Campaign[] }>(`/loc/${loc}/campaigns`),
+  campaigns: (loc: string) => req<{ campaigns: CampaignSummary[] }>(`/loc/${loc}/campaigns`),
+  campaign: (loc: string, id: string) =>
+    req<{ campaign: Campaign; recipients: CampaignRecipient[] }>(`/loc/${loc}/campaigns/${id}`),
   createCampaign: (loc: string, input: NewCampaign) =>
     req<{ ok: true; campaign: Campaign }>(`/loc/${loc}/campaigns`, {
       method: 'POST',
       body: JSON.stringify(input),
     }),
   sendCampaign: (loc: string, id: string) =>
-    req<{ ok: true; campaign: Campaign; delivery: CampaignDelivery }>(
-      `/loc/${loc}/campaigns/${id}/send`,
-      { method: 'POST' },
-    ),
+    req<CampaignSendResult>(`/loc/${loc}/campaigns/${id}/send`, { method: 'POST' }),
+  continueCampaign: (loc: string, id: string) =>
+    req<CampaignSendResult>(`/loc/${loc}/campaigns/${id}/continue`, { method: 'POST' }),
 
   workflows: (loc: string) => req<{ workflows: Workflow[] }>(`/loc/${loc}/workflows`),
   workflow: (loc: string, id: string) =>
@@ -2312,7 +2479,8 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
-  invoices: (loc: string) => req<{ invoices: Invoice[] }>(`/loc/${loc}/invoices`),
+  invoices: (loc: string) =>
+    req<{ invoices: Invoice[]; paymentReviews: PaymentReview[] }>(`/loc/${loc}/invoices`),
   invoice: (loc: string, id: string) => req<{ invoice: Invoice }>(`/loc/${loc}/invoices/${id}`),
   createInvoice: (loc: string, input: InvoicePatch = {}) =>
     req<{ ok: true; invoice: Invoice }>(`/loc/${loc}/invoices`, {
@@ -2333,6 +2501,11 @@ export const api = {
     }),
   voidInvoice: (loc: string, id: string) =>
     req<{ ok: true; invoice: Invoice }>(`/loc/${loc}/invoices/${id}/void`, { method: 'POST' }),
+  /** Hide a payment a person has checked. The invoice doesn't change. */
+  checkPaymentReview: (loc: string, id: string, reviewId: string) =>
+    req<{ ok: true }>(`/loc/${loc}/invoices/${id}/payment-reviews/${reviewId}/checked`, {
+      method: 'POST',
+    }),
   /** Mint a hosted checkout link for the invoice inside the location's OWN
    *  Stripe/Square account. 409 carries the honest reason when no processor is
    *  connected or the invoice is already settled. */

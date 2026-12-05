@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { eventKey } from '../lib/event-key'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
 import { TriggerLinkClicksRepo } from '../repos/trigger-link-clicks-repo'
@@ -59,11 +60,12 @@ export function publicTriggerLinksRoute(deps: {
     }
 
     // Record the open (the only fact we store) before redirecting.
-    await new TriggerLinkClicksRepo(deps.db, loc).record({ linkId: link.id, contactId })
+    const click = await new TriggerLinkClicksRepo(deps.db, loc).record({ linkId: link.id, contactId })
 
     // An identified click drives the automation loop + the contact's timeline.
     if (contactId) {
       await new TimelineRepo(deps.db, loc).add({
+        actor: { type: 'public' },
         contactId,
         type: 'trigger_link_click',
         refTable: 'trigger_links',
@@ -74,6 +76,7 @@ export function publicTriggerLinksRoute(deps: {
         locationId: loc,
         triggerType: 'trigger_link_clicked',
         contactId,
+        eventKey: eventKey('trigger_link_clicked', 'trigger_link_click', click.id),
       })
     }
 

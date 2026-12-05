@@ -28,7 +28,8 @@ export interface CheckoutLink {
   url: string
   /**
    * The processor-side id we correlate the webhook against: Stripe's checkout
-   * session id, Square's order id. Stored on the invoice when the link is made.
+   * session id, Square's order id. Saved in invoice_checkout_links when the link
+   * is made, so an older link can still be matched.
    */
   externalId: string
   provider: string
@@ -42,7 +43,15 @@ export type PaymentEvent =
       invoiceId?: string
       /** Processor-side correlation id (Stripe session id / Square order id). */
       externalId: string
+      /**
+       * The processor's ID for this one payment (Stripe session id / Square
+       * payment id). The same ID again is a repeat, not a second payment.
+       */
+      paymentId: string
+      /** What the customer paid toward the invoice, without any tip. */
       amountCents: number | null
+      /** As the processor sent it: Stripe uses lowercase, Square uppercase. */
+      currency: string | null
       method: string
     }
   | { type: 'ignored' }

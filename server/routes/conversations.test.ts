@@ -45,9 +45,10 @@ test('thread returns the conversation with its messages', async () => {
   const db = new FakeDatabase()
   db.enqueue([conv]) // get
   db.enqueue([{ id: 'm1', direction: 'inbound' }]) // listByConversation
+  db.enqueue([]) // not opted out of texts (STOP check)
   const res = await harness(db).request('/conv1')
   expect(res.status).toBe(200)
-  expect(await res.json()).toEqual({ conversation: conv, messages: [{ id: 'm1', direction: 'inbound' }] })
+  expect(await res.json()).toEqual({ conversation: conv, messages: [{ id: 'm1', direction: 'inbound' }], textOptedOut: false })
   expect(db.calls.every((call) => call.params.includes('locA'))).toBe(true)
 })
 
@@ -61,6 +62,7 @@ test('thread is 404 when the conversation is not in this location', async () => 
 test('send saves the message, posts it to chatwoot, then saves the result', async () => {
   const db = new FakeDatabase()
   db.enqueue([conv]) // get
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([
     {
       location_id: 'locA',
@@ -91,14 +93,14 @@ test('send saves the message, posts it to chatwoot, then saves the result', asyn
     content: 'hello back',
     signal: expect.any(AbortSignal),
   })
-  // get, startSend and finishSend are all location-scoped
-  expect(db.calls).toHaveLength(4)
-  for (const i of [0, 2, 3]) {
+  // get, the STOP check, startSend and finishSend are all location-scoped
+  expect(db.calls).toHaveLength(5)
+  for (const i of [0, 1, 3, 4]) {
     expect(db.calls[i]?.params).toContain('locA')
   }
-  expect(db.calls[3]?.params).toEqual(expect.arrayContaining(['m-out', 'sent', 'cw-99']))
-  expect(db.calls[3]?.sql).toContain('INSERT INTO timeline_events')
-  expect(db.calls[3]?.sql).toContain('UPDATE conversations')
+  expect(db.calls[4]?.params).toEqual(expect.arrayContaining(['m-out', 'sent', 'cw-99']))
+  expect(db.calls[4]?.sql).toContain('INSERT INTO timeline_events')
+  expect(db.calls[4]?.sql).toContain('UPDATE conversations')
 })
 
 test('send is 404 when the conversation is missing', async () => {

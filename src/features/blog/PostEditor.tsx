@@ -101,7 +101,7 @@ export function PostEditor({
         </button>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h1 className="truncate text-base font-semibold text-slate-900">{post.title}</h1>
+            <h1 className="truncate text-xl font-semibold tracking-tight text-ink">{post.title}</h1>
             <Badge variant={published ? 'green' : 'amber'}>{statusLabel(post.status)}</Badge>
           </div>
           <p className="flex items-center gap-1 text-xs text-slate-500">

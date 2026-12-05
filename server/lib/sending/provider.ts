@@ -11,12 +11,18 @@ export interface EmailMessage {
   toName?: string
   subject: string
   text: string
+  /** Extra email headers, such as List-Unsubscribe. */
+  headers?: Record<string, string>
+  /** Cancels the request when the caller stops waiting. */
+  signal?: AbortSignal
 }
 
 /** One personalized SMS. The from-number is adapter config, not per-message. */
 export interface SmsMessage {
   to: string
   body: string
+  /** Cancels the request when the caller stops waiting. */
+  signal?: AbortSignal
 }
 
 export interface SendResult {

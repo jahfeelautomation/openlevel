@@ -195,3 +195,31 @@ test('POST sign is 404 for an unknown proposal slug', async () => {
   expect(res.status).toBe(404)
 })
 
+test('POST sign keys its event by the proposal', async () => {
+  const { app, db, proposalId } = await setup()
+  const res = await app.request('/loc_test/marketing-retainer/sign', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ signer_name: 'Alex Mercer' }),
+  })
+  expect(res.status).toBe(200)
+
+  const runs = await db.query<{ event_key: string | null }>('SELECT event_key FROM workflow_runs')
+  expect(runs).toEqual([{ event_key: `proposal_signed:proposal:${proposalId}` }])
+})
+
+test('two sign requests at the same time start the automation once', async () => {
+  const { app, db } = await setup()
+  const sign = () =>
+    app.request('/loc_test/marketing-retainer/sign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ signer_name: 'Alex Mercer' }),
+    })
+  await Promise.all([sign(), sign()])
+
+  // Both requests got past the "already signed" check, so both sent the event.
+  const signings = await db.query("SELECT id FROM timeline_events WHERE type='proposal_signed'")
+  expect(signings).toHaveLength(2)
+  expect(await db.query('SELECT id FROM workflow_runs')).toHaveLength(1)
+})

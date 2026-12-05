@@ -4,8 +4,11 @@ import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Textarea } from '../../components/ui/textarea'
-import { type ContactTask, api } from '../../lib/api'
+import { type ContactTask, type TaskPriority, type TaskRepeat, type TeamMember, api } from '../../lib/api'
 import { cn } from '../../lib/utils'
+import { useAuth } from '../../state/auth'
+import { TaskOwnerFields } from '../tasks/TaskOwnerFields'
+import { ownerLine, priorityBadge, repeatText } from '../tasks/task-owner'
 import { dateInputToISO, isoToDateInput, taskDueBadge } from '../tasks/tasks-meta'
 
 /**
@@ -15,10 +18,28 @@ import { dateInputToISO, isoToDateInput, taskDueBadge } from '../tasks/tasks-met
  * after every change. Tasks are internal only: completing one never sends a
  * message or moves money.
  */
-export function Tasks({ locationId, contactId }: { locationId: string; contactId: string }) {
+export function Tasks({
+  locationId,
+  contactId,
+  onChange,
+}: {
+  locationId: string
+  contactId: string
+  /** Gets the fresh list after every save, so the page around it can follow along. */
+  onChange?: (tasks: ContactTask[]) => void
+}) {
   const [tasks, setTasks] = useState<ContactTask[] | null>(null)
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
+  // Owner and priority, picked by a person (workflows/task-owner/CONTEXT.md).
+  const [owner, setOwner] = useState('')
+  const [priority, setPriority] = useState<TaskPriority>('normal')
+  const [editOwner, setEditOwner] = useState('')
+  const [editPriority, setEditPriority] = useState<TaskPriority>('normal')
+  const [repeat, setRepeat] = useState<TaskRepeat>('none')
+  const [editRepeat, setEditRepeat] = useState<TaskRepeat>('none')
+  const [team, setTeam] = useState<TeamMember[] | null>(null)
+  const me = useAuth().operator?.id ?? null
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -31,6 +52,7 @@ export function Tasks({ locationId, contactId }: { locationId: string; contactId
   async function load() {
     const r = await api.contactTasks(locationId, contactId)
     setTasks(r.tasks)
+    onChange?.(r.tasks)
   }
 
   useEffect(() => {
@@ -45,18 +67,38 @@ export function Tasks({ locationId, contactId }: { locationId: string; contactId
     }
   }, [locationId, contactId])
 
+  useEffect(() => {
+    let active = true
+    api
+      .team(locationId)
+      .then((r) => active && setTeam(r.team))
+      .catch(() => active && setTeam(null))
+    return () => {
+      active = false
+    }
+  }, [locationId])
+
   async function add() {
     const t = title.trim()
     if (!t || saving) return
     setSaving(true)
     setError(null)
     try {
-      await api.createContactTask(locationId, contactId, { title: t, dueAt: dateInputToISO(due) })
+      await api.createContactTask(locationId, contactId, {
+        title: t,
+        dueAt: dateInputToISO(due),
+        assigneeId: owner || null,
+        priority,
+        repeat,
+      })
       setTitle('')
       setDue('')
+      setOwner('')
+      setPriority('normal')
+      setRepeat('none')
       await load()
-    } catch {
-      setError('Could not save the task.')
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Could not save the task.')
     } finally {
       setSaving(false)
     }
@@ -82,6 +124,9 @@ export function Tasks({ locationId, contactId }: { locationId: string; contactId
     setEditTitle(task.title)
     setEditDue(isoToDateInput(task.due_at))
     setEditBody(task.body ?? '')
+    setEditOwner(task.assignee ?? '')
+    setEditPriority(task.priority ?? 'normal')
+    setEditRepeat(task.repeat ?? 'none')
     setConfirmId(null)
   }
 
@@ -95,11 +140,14 @@ export function Tasks({ locationId, contactId }: { locationId: string; contactId
         title: t,
         dueAt: dateInputToISO(editDue),
         body: editBody.trim() || null,
+        assigneeId: editOwner || null,
+        priority: editPriority,
+        repeat: editRepeat,
       })
       setEditingId(null)
       await load()
-    } catch {
-      setError('Could not update the task.')
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Could not update the task.')
     } finally {
       setBusyId(null)
     }
@@ -160,6 +208,18 @@ export function Tasks({ locationId, contactId }: { locationId: string; contactId
             {saving ? 'Saving…' : 'Add task'}
           </Button>
         </div>
+        <div className="mt-2" data-testid="new-task-owner">
+          <TaskOwnerFields
+            owner={owner}
+            priority={priority}
+            team={team}
+            me={me}
+            onOwner={setOwner}
+            onPriority={setPriority}
+            repeat={repeat}
+            onRepeat={setRepeat}
+          />
+        </div>
       </div>
 
       {error ? <p className="mt-2 text-xs font-medium text-rose-600">{error}</p> : null}
@@ -214,6 +274,18 @@ export function Tasks({ locationId, contactId }: { locationId: string; contactId
                           value={editBody}
                           onChange={(e) => setEditBody(e.target.value)}
                         />
+                        <div className="mt-2">
+                          <TaskOwnerFields
+                            owner={editOwner}
+                            priority={editPriority}
+                            team={team}
+                            me={me}
+                            onOwner={setEditOwner}
+                            onPriority={setEditPriority}
+                            repeat={editRepeat}
+                            onRepeat={setEditRepeat}
+                          />
+                        </div>
                         <div className="mt-2 flex items-center justify-between gap-2">
                           <label className="flex items-center gap-1.5 text-xs text-slate-400">
                             Due
@@ -255,11 +327,18 @@ export function Tasks({ locationId, contactId }: { locationId: string; contactId
                                 {task.body}
                               </p>
                             ) : null}
-                            {dueBadge ? (
-                              <Badge variant={dueBadge.variant} className="mt-1.5">
-                                {dueBadge.label}
-                              </Badge>
+                            {ownerLine(task.assignee, team, me) ? (
+                              <p className="mt-0.5 text-xs text-slate-500" data-testid="task-owner">
+                                {ownerLine(task.assignee, team, me)}
+                              </p>
                             ) : null}
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {dueBadge ? <Badge variant={dueBadge.variant}>{dueBadge.label}</Badge> : null}
+                              {!done && priorityBadge(task.priority) ? (
+                                <Badge variant={priorityBadge(task.priority)!.variant}>{priorityBadge(task.priority)!.label}</Badge>
+                              ) : null}
+                              {repeatText(task.repeat) ? <Badge variant="slate">{repeatText(task.repeat)}</Badge> : null}
+                            </div>
                           </div>
                           <div className="flex items-center gap-0.5">
                             <IconBtn

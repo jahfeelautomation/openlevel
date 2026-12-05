@@ -41,7 +41,8 @@ export function createSquareAdapter(config: SquareAdapterConfig): PaymentProvide
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          // A retried request (job re-run, double click) must not mint two links.
+          // Random, so each request makes its own link. Two requests can make two
+          // links. Every one is saved, so a payment through either is matched.
           idempotency_key: `ol-${req.invoiceId}-${nanoid(8)}`,
           quick_pay: {
             name: `Invoice ${req.invoiceNumber}`,
@@ -77,15 +78,27 @@ export function createSquareAdapter(config: SquareAdapterConfig): PaymentProvide
       }
       const event = payload as {
         type?: string
-        data?: { object?: { payment?: { status?: string; order_id?: string; amount_money?: { amount?: number } } } }
+        data?: {
+          object?: {
+            payment?: {
+              id?: string
+              status?: string
+              order_id?: string
+              amount_money?: { amount?: number; currency?: string }
+            }
+          }
+        }
       }
       if (event.type !== 'payment.updated') return { type: 'ignored' }
       const payment = event.data?.object?.payment
-      if (!payment || payment.status !== 'COMPLETED' || !payment.order_id) return { type: 'ignored' }
+      if (!payment?.id || payment.status !== 'COMPLETED' || !payment.order_id) return { type: 'ignored' }
+      // amount_money leaves out the tip, which isn't part of the invoice.
       return {
         type: 'payment_completed',
         externalId: payment.order_id,
+        paymentId: payment.id,
         amountCents: typeof payment.amount_money?.amount === 'number' ? payment.amount_money.amount : null,
+        currency: typeof payment.amount_money?.currency === 'string' ? payment.amount_money.currency : null,
         method: 'square',
       }
     },

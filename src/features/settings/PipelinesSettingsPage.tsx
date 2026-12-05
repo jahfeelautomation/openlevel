@@ -106,7 +106,7 @@ export function PipelinesSettingsPage() {
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
         <div>
-          <h1 className="text-base font-semibold text-slate-900">Pipelines</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-ink">Pipelines</h1>
           <p className="text-xs text-slate-500">
             The stages a deal moves through. Opportunities sit on these stages in the board.
           </p>

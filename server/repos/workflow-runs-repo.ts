@@ -61,7 +61,11 @@ export interface RunClaim {
 /** What a step changes, saved in the same statement as the step's result. */
 export type StepEffect =
   | { kind: 'add_tag'; contactId: string; tag: string }
+  | { kind: 'remove_tag'; contactId: string; tag: string }
+  | { kind: 'move_deal'; dealId: string; stageId: string }
+  | { kind: 'assign_owner'; contactId: string; operatorId: string }
   | { kind: 'log_activity'; contactId: string; payload: Record<string, unknown> }
+  | { kind: 'create_task'; contactId: string; title: string; dueAt: string | null }
 
 // The fields the app sees. The engine's own columns are deliberately left out.
 const RUN_COLUMNS =
@@ -173,12 +177,52 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
         SET tags = CASE WHEN $7::text = ANY(tags) THEN tags ELSE array_append(tags, $7::text) END,
             updated_at = now()
         WHERE location_id = $1 AND id = $8 AND EXISTS (SELECT 1 FROM advanced))`
+    } else if (effect?.kind === 'remove_tag') {
+      // Only touches a contact in this location that still has the tag.
+      params.push(effect.tag, effect.contactId)
+      effectSql = `, effect AS (
+        UPDATE contacts
+        SET tags = array_remove(tags, $7::text), updated_at = now()
+        WHERE location_id = $1 AND id = $8 AND $7::text = ANY(tags) AND EXISTS (SELECT 1 FROM advanced))`
+    } else if (effect?.kind === 'move_deal') {
+      // Only an open deal in this location, into a stage of its own pipeline that it is not
+      // already in. The move is kept in the deal's history like any other, marked as made by
+      // an automation. Writing it here, not through the deals route, starts no automation.
+      params.push(effect.stageId, effect.dealId, nanoid())
+      effectSql = `, moved AS (
+        UPDATE opportunities o SET stage_id = $7::text, updated_at = now()
+        WHERE o.location_id = $1 AND o.id = $8::text AND o.status = 'open' AND o.stage_id IS DISTINCT FROM $7::text
+          AND EXISTS (SELECT 1 FROM pipeline_stages s
+                      WHERE s.id = $7::text AND s.location_id = $1 AND s.pipeline_id = o.pipeline_id)
+          AND EXISTS (SELECT 1 FROM advanced)
+        RETURNING o.id
+      ), effect AS (
+        INSERT INTO opportunity_stage_moves (id, location_id, opportunity_id, stage_id, source)
+        SELECT $9::text, $1::text, id, $7::text, 'automation' FROM moved)`
+    } else if (effect?.kind === 'assign_owner') {
+      // Only a contact in this location, only to a person with access to this location at
+      // this moment, and only if that person is not already the owner.
+      params.push(effect.operatorId, effect.contactId)
+      effectSql = `, effect AS (
+        UPDATE contacts SET owner_id = $7::text, updated_at = now()
+        WHERE location_id = $1 AND id = $8::text AND owner_id IS DISTINCT FROM $7::text
+          AND EXISTS (SELECT 1 FROM operator_locations ol WHERE ol.operator_id = $7::text AND ol.location_id = $1)
+          AND EXISTS (SELECT 1 FROM advanced))`
     } else if (effect?.kind === 'log_activity') {
       params.push(nanoid(), effect.contactId, JSON.stringify(effect.payload))
       effectSql = `, effect AS (
-        INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, payload)
-        SELECT $7::text, $1::text, $8::text, 'automation_action', 'workflows', $9::jsonb
-        WHERE EXISTS (SELECT 1 FROM advanced))`
+        INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, payload, actor_type, actor_id)
+        SELECT $7::text, $1::text, $8::text, 'automation_action', 'workflows', $9::jsonb, 'automation', a.workflow_id
+        FROM advanced a)`
+    } else if (effect?.kind === 'create_task') {
+      // An open task for the run's contact, only if that contact is in this location.
+      // It goes in with the step, so a crash or a lost claim can't make it twice.
+      params.push(nanoid(), effect.contactId, effect.title, effect.dueAt)
+      effectSql = `, effect AS (
+        INSERT INTO contact_tasks (id, location_id, contact_id, title, due_at)
+        SELECT $7::text, $1::text, c.id, $9::text, $10::timestamptz
+        FROM contacts c
+        WHERE c.location_id = $1 AND c.id = $8 AND EXISTS (SELECT 1 FROM advanced))`
     }
     const rows = await this.scopedWrite<WorkflowRun>(
       `WITH advanced AS (
