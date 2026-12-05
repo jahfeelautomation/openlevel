@@ -93,7 +93,7 @@ export function TagsPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="border-b border-slate-200 bg-white px-5 py-3">
-        <h1 className="text-base font-semibold text-slate-900">Tags</h1>
+        <h1 className="text-xl font-semibold tracking-tight text-ink">Tags</h1>
         <p className="text-xs text-slate-500">
           Every label across your contacts. Rename to merge two together, or delete to
           clear one from everyone.

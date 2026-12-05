@@ -345,17 +345,17 @@ function NextAction({
   return (
     <section
       aria-label="Next action"
-      className="rounded-2xl bg-emerald-950 p-5 text-white sm:flex sm:items-center sm:justify-between sm:gap-6 sm:p-7"
+      className="rounded-2xl bg-ink p-5 text-white sm:flex sm:items-center sm:justify-between sm:gap-6 sm:p-7"
       data-testid="next-action"
     >
       <div className="min-w-0">
-        <p className="text-xs font-semibold uppercase tracking-wide text-lime-200">
+        <p className="text-xs font-semibold uppercase tracking-wide text-lime">
           Next action{when ? ` · ${when}` : ''}
         </p>
         <h2 className="mt-1 text-2xl font-semibold leading-tight sm:text-4xl">
           {task ? task.title : tasksLoaded ? 'No next action yet' : 'Could not load the tasks'}
         </h2>
-        <p className="mt-2 text-sm text-emerald-50 sm:text-base">
+        <p className="mt-2 text-sm text-white/80 sm:text-base">
           {task
             ? task.body?.trim() || 'No reason written on this task.'
             : tasksLoaded
@@ -367,7 +367,7 @@ function NextAction({
         <button
           type="button"
           onClick={() => onGo(!task)}
-          className="mt-4 inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-lime-200 px-4 py-2 text-sm font-semibold text-emerald-950 hover:bg-lime-100 sm:mt-0"
+          className="mt-4 inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-lime px-4 py-2 text-sm font-semibold text-ink hover:bg-lime-soft sm:mt-0"
         >
           {task ? 'Go to tasks' : 'Add a task'} <ArrowDownRight className="h-4 w-4" />
         </button>

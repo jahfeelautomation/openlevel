@@ -361,6 +361,14 @@ export interface ReplyDraft {
   created_at: string
 }
 
+/** A waiting AI reply with who it is for and the message it answers (Needs review). */
+export interface WaitingDraft extends ReplyDraft {
+  conversation_id: string
+  contact_id: string | null
+  contact_name: string | null
+  customer_message: string | null
+}
+
 /** One turn of the operator↔assistant chat (OpenLevel's "AI front door").
  *  'operator' is the human staff member; 'assistant' is the AI. The page sends the
  *  running history plus the new message and gets back the assistant's reply. */
@@ -422,11 +430,14 @@ export interface ContactTask {
   /** The team member who owns it, or null. Contract: workflows/task-owner/CONTEXT.md */
   assignee?: string | null
   priority?: TaskPriority
+  /** How often it comes back once done. Contract: workflows/task-repeat/CONTEXT.md */
+  repeat?: TaskRepeat
   created_at: string
   updated_at: string
 }
 
 export type TaskPriority = 'low' | 'normal' | 'high'
+export type TaskRepeat = 'none' | 'daily' | 'weekly' | 'monthly'
 
 /** A task in the global worklist, carrying the name of the contact it hangs off. */
 export interface ContactTaskWithContact extends ContactTask {
@@ -2009,7 +2020,14 @@ export const api = {
   createContactTask: (
     loc: string,
     contactId: string,
-    input: { title: string; body?: string | null; dueAt?: string | null; assigneeId?: string | null; priority?: TaskPriority },
+    input: {
+      title: string
+      body?: string | null
+      dueAt?: string | null
+      assigneeId?: string | null
+      priority?: TaskPriority
+      repeat?: TaskRepeat
+    },
   ) =>
     req<{ ok: true; task: ContactTask }>(`/loc/${loc}/contacts/${contactId}/tasks`, {
       method: 'POST',
@@ -2026,6 +2044,7 @@ export const api = {
       completed?: boolean
       assigneeId?: string | null
       priority?: TaskPriority
+      repeat?: TaskRepeat
     },
   ) =>
     req<{ ok: true; task: ContactTask }>(`/loc/${loc}/contacts/${contactId}/tasks/${taskId}`, {
@@ -2208,6 +2227,8 @@ export const api = {
     ),
   draft: (loc: string, id: string) =>
     req<{ text: string; draft: ReplyDraft }>(`/loc/${loc}/conversations/${id}/draft`, { method: 'POST' }),
+  /** Every AI reply still waiting for a person, newest first. Contract: design/CONTEXT.md */
+  waitingDrafts: (loc: string) => req<{ drafts: WaitingDraft[] }>(`/loc/${loc}/conversations/reply-drafts/waiting`),
   replyDrafts: (loc: string, id: string) =>
     req<{ drafts: ReplyDraft[] }>(`/loc/${loc}/conversations/${id}/reply-drafts`),
   approveDraft: (loc: string, id: string, draftId: string, text: string) =>

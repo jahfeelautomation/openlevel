@@ -1,0 +1,31 @@
+import type { ContactTaskWithContact } from '../../lib/api'
+import { taskDueStatus } from '../tasks/tasks-meta'
+
+/**
+ * Picks what Today shows. Code only, no AI: open tasks that are mine or have no
+ * owner, most urgent first. Contract: design/CONTEXT.md.
+ */
+const rank = { overdue: 0, today: 1, upcoming: 2, none: 3, done: 9 } as const
+
+function mineOrOpen(tasks: ContactTaskWithContact[], me: string | null, now: Date) {
+  return tasks
+    .filter((t) => taskDueStatus(t, now) !== 'done' && (!t.assignee || t.assignee === me))
+    .sort((a, b) => {
+      const r = rank[taskDueStatus(a, now)] - rank[taskDueStatus(b, now)]
+      if (r !== 0) return r
+      return (a.due_at ?? '').localeCompare(b.due_at ?? '') || a.created_at.localeCompare(b.created_at)
+    })
+}
+
+/** The one task to do next, or null when nothing is open. */
+export function nextStep(tasks: ContactTaskWithContact[], me: string | null, now: Date) {
+  return mineOrOpen(tasks, me, now)[0] ?? null
+}
+
+/** Open tasks that are overdue or due today, oldest first. */
+export function dueToday(tasks: ContactTaskWithContact[], me: string | null, now: Date) {
+  return mineOrOpen(tasks, me, now).filter((t) => {
+    const s = taskDueStatus(t, now)
+    return s === 'overdue' || s === 'today'
+  })
+}

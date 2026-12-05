@@ -4,11 +4,11 @@ import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Textarea } from '../../components/ui/textarea'
-import { type ContactTask, type TaskPriority, type TeamMember, api } from '../../lib/api'
+import { type ContactTask, type TaskPriority, type TaskRepeat, type TeamMember, api } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import { useAuth } from '../../state/auth'
 import { TaskOwnerFields } from '../tasks/TaskOwnerFields'
-import { ownerLine, priorityBadge } from '../tasks/task-owner'
+import { ownerLine, priorityBadge, repeatText } from '../tasks/task-owner'
 import { dateInputToISO, isoToDateInput, taskDueBadge } from '../tasks/tasks-meta'
 
 /**
@@ -36,6 +36,8 @@ export function Tasks({
   const [priority, setPriority] = useState<TaskPriority>('normal')
   const [editOwner, setEditOwner] = useState('')
   const [editPriority, setEditPriority] = useState<TaskPriority>('normal')
+  const [repeat, setRepeat] = useState<TaskRepeat>('none')
+  const [editRepeat, setEditRepeat] = useState<TaskRepeat>('none')
   const [team, setTeam] = useState<TeamMember[] | null>(null)
   const me = useAuth().operator?.id ?? null
   const [saving, setSaving] = useState(false)
@@ -87,11 +89,13 @@ export function Tasks({
         dueAt: dateInputToISO(due),
         assigneeId: owner || null,
         priority,
+        repeat,
       })
       setTitle('')
       setDue('')
       setOwner('')
       setPriority('normal')
+      setRepeat('none')
       await load()
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : 'Could not save the task.')
@@ -122,6 +126,7 @@ export function Tasks({
     setEditBody(task.body ?? '')
     setEditOwner(task.assignee ?? '')
     setEditPriority(task.priority ?? 'normal')
+    setEditRepeat(task.repeat ?? 'none')
     setConfirmId(null)
   }
 
@@ -137,6 +142,7 @@ export function Tasks({
         body: editBody.trim() || null,
         assigneeId: editOwner || null,
         priority: editPriority,
+        repeat: editRepeat,
       })
       setEditingId(null)
       await load()
@@ -203,7 +209,16 @@ export function Tasks({
           </Button>
         </div>
         <div className="mt-2" data-testid="new-task-owner">
-          <TaskOwnerFields owner={owner} priority={priority} team={team} me={me} onOwner={setOwner} onPriority={setPriority} />
+          <TaskOwnerFields
+            owner={owner}
+            priority={priority}
+            team={team}
+            me={me}
+            onOwner={setOwner}
+            onPriority={setPriority}
+            repeat={repeat}
+            onRepeat={setRepeat}
+          />
         </div>
       </div>
 
@@ -267,6 +282,8 @@ export function Tasks({
                             me={me}
                             onOwner={setEditOwner}
                             onPriority={setEditPriority}
+                            repeat={editRepeat}
+                            onRepeat={setEditRepeat}
                           />
                         </div>
                         <div className="mt-2 flex items-center justify-between gap-2">
@@ -320,6 +337,7 @@ export function Tasks({
                               {!done && priorityBadge(task.priority) ? (
                                 <Badge variant={priorityBadge(task.priority)!.variant}>{priorityBadge(task.priority)!.label}</Badge>
                               ) : null}
+                              {repeatText(task.repeat) ? <Badge variant="slate">{repeatText(task.repeat)}</Badge> : null}
                             </div>
                           </div>
                           <div className="flex items-center gap-0.5">

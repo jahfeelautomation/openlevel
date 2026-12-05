@@ -1,22 +1,45 @@
 @import 'tailwindcss';
 
-/* OpenLevel design tokens — a polished GHL-grade look.
-   `brand` is the indigo accent; the shell chrome uses slate. Defining the
-   colors under @theme makes `bg-brand-600`, `text-brand-700`, etc. available
-   as normal Tailwind utilities. */
+/* OpenLevel design tokens (design/CONTEXT.md). Taken from the owner's design: dark green ink, a lime accent, soft
+   green-white page. `brand` maps to the ink greens and `slate` to green-grays, so every screen follows the design.
+   rose, amber and emerald stay for warnings, due dates and done. */
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  --color-brand-50: #eef2ff;
-  --color-brand-100: #e0e7ff;
-  --color-brand-200: #c7d2fe;
-  --color-brand-300: #a5b4fc;
-  --color-brand-400: #818cf8;
-  --color-brand-500: #6366f1;
-  --color-brand-600: #4f46e5;
-  --color-brand-700: #4338ca;
-  --color-brand-800: #3730a3;
-  --color-brand-900: #312e81;
+  --color-ink: #18352a;
+  --color-ink-soft: #2b493b;
+  --color-lime: #d5eca2;
+  --color-lime-soft: #e6f3c4;
+  --color-canvas: #f4f6f1;
+  --color-surface: #fffffc;
+  --color-panel: #e8efe5;
+  --color-suggest: #f5f1d5;
+  --color-suggest-line: #e4dcae;
+  --color-suggest-button: #e9e3bf;
+  --color-suggest-ink: #6b5d1e;
+
+  --color-brand-50: #f1f6e8;
+  --color-brand-100: #e4efd2;
+  --color-brand-200: #d5eca2;
+  --color-brand-300: #b9d98a;
+  --color-brand-400: #6f9a6e;
+  --color-brand-500: #3f6b53;
+  --color-brand-600: #18352a;
+  --color-brand-700: #122b21;
+  --color-brand-800: #0f241b;
+  --color-brand-900: #0b1b14;
+
+  --color-slate-50: #f6f8f4;
+  --color-slate-100: #edf1ea;
+  --color-slate-200: #dde4da;
+  --color-slate-300: #c6d0c3;
+  --color-slate-400: #94a399;
+  --color-slate-500: #66766d;
+  --color-slate-600: #4d5d54;
+  --color-slate-700: #374840;
+  --color-slate-800: #253830;
+  --color-slate-900: #1a2f26;
+  --color-slate-950: #10221a;
 }
 
 html,
@@ -28,8 +51,8 @@ body,
 body {
   margin: 0;
   font-family: var(--font-sans);
-  background: #f1f5f9;
-  color: #0f172a;
+  background: #f4f6f1;
+  color: #1a2f26;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -41,14 +64,14 @@ body {
 /* Slim, unobtrusive scrollbars inside app panes. */
 .ol-scroll {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: #c6d0c3 transparent;
 }
 .ol-scroll::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 .ol-scroll::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #c6d0c3;
   border-radius: 9999px;
 }
 .ol-scroll::-webkit-scrollbar-track {

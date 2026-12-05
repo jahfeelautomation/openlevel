@@ -52,7 +52,7 @@ export function ReviewPanel({
   return (
     <section
       aria-label="AI replies to review"
-      className="ol-scroll max-h-[45%] shrink-0 space-y-2 overflow-y-auto border-t border-brand-200 bg-brand-50 px-4 py-3"
+      className="ol-scroll max-h-[45%] shrink-0 space-y-2 overflow-y-auto border-t border-suggest-line bg-canvas px-4 py-3"
     >
       {error && !drafts.some((d) => d.id === error.draftId) ? (
         <ErrorNote text={`About an earlier draft: ${error.text}`} />
@@ -97,7 +97,7 @@ function DraftCard({
 
   if (draft.outdated) {
     return (
-      <div data-draft="outdated" className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+      <div data-draft="outdated" className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
         <p className="text-xs font-medium text-amber-900">
           The customer wrote again, so this reply can no longer be sent.
         </p>
@@ -117,8 +117,10 @@ function DraftCard({
   }
 
   return (
-    <div data-draft="current">
-      <p className="mb-1.5 flex items-center gap-1 text-xs font-medium text-brand-700">
+    // A decision waiting on a person looks like the design's suggestion card (design/CONTEXT.md).
+    <div data-draft="current" className="rounded-2xl border border-suggest-line bg-suggest p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-suggest-ink">Agent suggestion / Not sent</p>
+      <p className="mb-2 mt-0.5 flex items-center gap-1 text-sm text-slate-700">
         <Sparkles className="h-3.5 w-3.5" /> AI reply. Nothing is sent until you approve it.
       </p>
       <Textarea
@@ -130,7 +132,13 @@ function DraftCard({
       />
       {error ? <ErrorNote text={error} /> : null}
       <div className="mt-2 flex justify-end gap-2">
-        <Button variant="outline" size="sm" disabled={disabled} onClick={() => onDecide('reject', text)}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="border-transparent bg-suggest-button text-ink hover:bg-suggest-line"
+          disabled={disabled}
+          onClick={() => onDecide('reject', text)}
+        >
           Reject
         </Button>
         <Button

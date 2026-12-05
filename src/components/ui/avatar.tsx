@@ -1,21 +1,12 @@
 import { cn, initials } from '../../lib/utils'
 
-const COLORS = [
-  'bg-rose-500',
-  'bg-orange-500',
-  'bg-amber-500',
-  'bg-emerald-500',
-  'bg-teal-500',
-  'bg-sky-500',
-  'bg-brand-500',
-  'bg-violet-500',
-  'bg-fuchsia-500',
-]
+// Quiet green tiles, so names never compete with what needs doing (design/CONTEXT.md).
+const COLORS = ['bg-panel text-ink', 'bg-lime-soft text-ink', 'bg-slate-200 text-ink']
 
 function colorFor(seed: string): string {
   let h = 0
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0
-  return COLORS[h % COLORS.length] ?? 'bg-slate-500'
+  return COLORS[h % COLORS.length] ?? 'bg-panel text-ink'
 }
 
 const SIZES = {
@@ -37,7 +28,7 @@ export function Avatar({
   return (
     <div
       className={cn(
-        'flex shrink-0 items-center justify-center rounded-full font-semibold text-white',
+        'flex shrink-0 items-center justify-center rounded-full font-semibold',
         colorFor(name ?? '?'),
         SIZES[size],
         className,

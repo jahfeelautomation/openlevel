@@ -249,7 +249,7 @@ export function CommunityBuilder({
         </button>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h1 className="truncate text-base font-semibold text-slate-900">{community.name}</h1>
+            <h1 className="truncate text-xl font-semibold tracking-tight text-ink">{community.name}</h1>
             <Badge variant={published ? 'green' : 'amber'}>{statusLabel(community.status)}</Badge>
           </div>
           <p className="text-xs text-slate-500">
