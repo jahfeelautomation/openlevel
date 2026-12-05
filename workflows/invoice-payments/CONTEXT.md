@@ -23,9 +23,9 @@ about 8,000 tokens.
 - What a person can do (rules 10 to 13):
   - [server/routes/invoices.ts](../../server/routes/invoices.ts): only the routes from `PATCH /:id` down
   - [server/repos/invoices-repo.ts](../../server/repos/invoices-repo.ts): only `update` and the methods below it
-- The screen (rule 14):
+- The screen (rules 14 to 16):
   - [src/features/payments/PaymentsPage.tsx](../../src/features/payments/PaymentsPage.tsx): only the functions from
-    `choose` to `handleChecked`, and the payment banner
+    `choose` to `handleChecked`, the first load, the draft effect, and the payment and "changed" banners
   - [src/features/payments/payments-meta.ts](../../src/features/payments/payments-meta.ts): only `reviewText` and
     `failureText`
 
@@ -63,14 +63,19 @@ real screens with sample data and a stand-in for Stripe. Those checks aren't in 
 | 12 | A paid or void invoice can't be edited, sent, voided, paid by hand or given a link. The error says whether it is paid or void, and that nothing was changed. If a payment arrives just before one of those saves, the payment is kept | `a paid or void invoice cannot be changed (%s)`, `an invoice in another location is not found (%s)`, `a payment that arrives just before a person saves is kept (%s)` |
 | 13 | Marking a payment checked changes only that record, in this location and on its own invoice | `the invoice list shows payments to check, and checking one changes only that record` |
 | 14 | If an action is refused or can't be confirmed, the screen says why, naming the invoice, before the latest invoices load. If it can't be confirmed, it asks the person to check before trying again. A failed save that the server didn't refuse doesn't reload, so the edits stay. One action runs at a time, and a slow answer doesn't change another invoice or copy its link. A payment to check shows on its invoice and in the list, on a phone too | App only. On the old screen, each of the 12 browser proofs had at least one failing check. The phone-size proof was written after the screen code |
+| 15 | If the invoices or contacts can't load when the page opens, the screen says so and offers **Try again**. It never shows "No invoices yet" or zero totals instead | App only |
+| 16 | If the open invoice changes while the person has unsaved edits, the edits stay and the screen names the invoice and says it changed. **Load latest** drops the edits. **Save** keeps the person's version. If the invoice was paid or voided, the edits are dropped and the screen says why. The person's own save isn't reported as a change | App only |
 
-Checked by breaking the code on purpose, one rule at a time: 71 server breaks, then 17 screen breaks. Every break that
+Checked by breaking the code on purpose, one rule at a time: 71 server breaks, then 17 screen breaks, then 9 for rules 15
+and 16. Every break that
 the tests missed got a new test, except these second checks. No request can get past the first check, so breaking the
 second one changes nothing a person or provider sees:
 
 - The location checks inside the payment save and the link save. Both get an invoice already found in this location, and
   invoice IDs are unique.
 - The first check in **Record payment**. The save refuses a paid or void invoice anyway, with the same message.
+- The banner's own checks that the open invoice can still be edited and is the one that changed. The banner is cleared
+  whenever the invoice is paid, voided or another one is picked. The checks only stop it showing for a moment first.
 - The open-invoice check in the helper that pays sample invoices. Only sample data uses it.
 - On the screen, **Save** can be clicked during another action. The click is ignored, but no proof checks it.
 
@@ -90,6 +95,8 @@ second one changes nothing a person or provider sees:
 | Stripe says the checkout isn't paid yet | Nothing. The invoice stays unpaid | Waits. Stripe sends another event if the money arrives |
 | A save fails | Nothing from that save. The provider gets an error and should send the payment again | Checks the provider's webhook page if the invoice stays unpaid |
 | The customer paid while a person was using an older screen | The payment. The person's change isn't saved | Reads the message and checks the updated invoice |
+| The invoices can't load when the page opens | Nothing | Clicks **Try again** |
+| The open invoice changed while a person was editing it | The other change. The person's edits stay on screen, unsaved | Saves to keep their version, or clicks **Load latest** |
 | The invoice changed while a link was being made | The link, but only to match a payment. It isn't given out | Checks the invoice and makes a new link |
 
 ## Check
@@ -126,7 +133,8 @@ second one changes nothing a person or provider sees:
   payment to check and apply that payment. This comes from reading the code and wasn't tested.
 - A tab opened before a link was cleared can still copy the old link.
 - If an action fails after the person switches sub-accounts, no message is shown.
-- If the latest invoices show that the open invoice changed, its unsaved edits are replaced.
+- Picking another invoice, or clicking **New**, drops unsaved edits without asking.
+- Saving after someone else's change replaces their change. There is no merge. The banner says it changed first.
 - The screen shows the amount of a payment to check only in US dollars. For other currencies, it says to check the
   amount in Stripe or Square.
 - The server can't tell an AI using an operator login from a person. The in-app assistant and the MCP have no invoice
