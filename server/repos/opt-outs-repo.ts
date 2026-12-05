@@ -23,6 +23,9 @@ const actor = (by: OptOutBy): [string, string | null] =>
  * Text and email opt-outs (workflows/opt-outs/CONTEXT.md). An opt-out follows the normalized phone number
  * or email, not the contact. Each change and its activity row are saved in one statement, and a change
  * that changes nothing adds no row.
+ *
+ * A customer's STOP or START text is saved by MessagesRepo.insertInbound (`textOptChange`) instead, in the
+ * same statement as the message, with the same rules as optOut/optIn below. Change both together.
  */
 export class OptOutsRepo extends LocationScopedRepo {
   /**
