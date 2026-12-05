@@ -32,13 +32,20 @@ export function dueToday(tasks: ContactTaskWithContact[], me: string | null, now
 
 const WEEK_MS = 7 * 86_400_000
 
-/** Bookings still to happen in the next 7 days, soonest first. Cancelled and no-show ones are left off. */
-export function comingUp(appointments: Appointment[], now: Date) {
+/** Bookings still to happen, soonest first. Cancelled and no-show ones are left off. */
+function stillToHappen(appointments: Appointment[], now: Date) {
   const from = now.getTime()
   return appointments
-    .filter((a) => {
-      const at = Date.parse(a.starts_at)
-      return a.status !== 'cancelled' && a.status !== 'no_show' && at >= from && at < from + WEEK_MS
-    })
+    .filter((a) => a.status !== 'cancelled' && a.status !== 'no_show' && Date.parse(a.starts_at) >= from)
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+}
+
+/** Bookings still to happen in the next 7 days, soonest first. Cancelled and no-show ones are left off. */
+export function comingUp(appointments: Appointment[], now: Date) {
+  return stillToHappen(appointments, now).filter((a) => Date.parse(a.starts_at) < now.getTime() + WEEK_MS)
+}
+
+/** The Calendar's next step: the soonest booking still to happen, on any day, or null. */
+export function nextBooking(appointments: Appointment[], now: Date) {
+  return stillToHappen(appointments, now)[0] ?? null
 }

@@ -27,7 +27,7 @@ export function OpportunityCard({
         onDragStart(opp.id)
       }}
       className={cn(
-        'group cursor-grab rounded-lg border border-slate-200 bg-white p-3 shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing',
+        'group cursor-grab rounded-lg border border-slate-200 bg-surface p-3 shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing',
         closed && 'opacity-60',
       )}
     >

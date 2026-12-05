@@ -3,11 +3,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
 import { Badge } from '../../components/ui/badge'
+import { NextStepCard } from '../../components/ui/next-step-card'
 import { PageSpinner } from '../../components/ui/spinner'
 import { type ContactTaskWithContact, type TeamMember, api } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
+import { nextStep } from '../today/next-step'
 import { type TaskOwnerFilter, filterByOwner, ownerLine, priorityBadge, repeatText } from './task-owner'
 import { taskDueBadge, taskDueStatus } from './tasks-meta'
 
@@ -96,10 +98,13 @@ export function TasksPage() {
     return status === 'upcoming' || status === 'none'
   })
   const completed = shown.filter((t) => t.completed_at != null)
+  // The same next step Today shows: my most urgent open task, or an unowned one (design/CONTEXT.md).
+  const next = nextStep(tasks, me, now)
+  const status = next ? taskDueStatus(next, now) : null
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
+      <header className="flex items-center justify-between border-b border-slate-200 bg-surface px-5 py-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-ink">Tasks</h1>
           <p className="text-xs text-slate-500">Every to-do across your contacts, in one worklist.</p>
@@ -120,8 +125,9 @@ export function TasksPage() {
         </div>
       </header>
 
-      {/* KPI band — each figure is the length of the matching section below */}
-      <div className="grid grid-cols-2 gap-px border-b border-slate-200 bg-slate-200 lg:grid-cols-5">
+      {/* KPI band — each figure is the length of the matching section below. Hidden on phones so the next
+          step is the first thing seen there; each section heading still shows its count. */}
+      <div className="hidden gap-px border-b border-slate-200 bg-slate-200 lg:grid lg:grid-cols-5">
         <Kpi label="Open" value={open.length} sub="still to do" />
         <Kpi
           label="Overdue"
@@ -149,7 +155,7 @@ export function TasksPage() {
         />
       </div>
 
-      <div className="ol-scroll min-h-0 flex-1 overflow-y-auto bg-slate-50 p-5">
+      <div className="ol-scroll min-h-0 flex-1 overflow-y-auto bg-canvas p-5">
         {error ? (
           <p role="alert" className="mx-auto mb-4 max-w-2xl text-xs font-medium text-rose-600">
             {error}
@@ -167,6 +173,27 @@ export function TasksPage() {
           </div>
         ) : (
           <div className="mx-auto flex max-w-2xl flex-col gap-6">
+            <NextStepCard
+              testId="tasks-next-step"
+              label={
+                !next
+                  ? 'Next step'
+                  : status === 'overdue'
+                    ? 'Next step · Overdue'
+                    : status === 'today'
+                      ? 'Next step · Due today'
+                      : next.due_at
+                        ? 'Next step · Coming up'
+                        : 'Next step · No due date'
+              }
+              title={next ? next.title : 'Nothing for you to do right now'}
+              detail={
+                next
+                  ? `For ${next.contact_name ?? 'a contact'}.`
+                  : 'Open tasks you own or nobody owns show up here. Tasks owned by someone else stay in the list below.'
+              }
+              action={next ? { text: 'Open contact', to: `/contacts/${next.contact_id}` } : undefined}
+            />
             <Section title="Overdue" tone="rose" tasks={overdue} busyId={busyId} onToggle={toggle} now={now} ownerOf={ownerOf} />
             <Section title="Today" tone="amber" tasks={today} busyId={busyId} onToggle={toggle} now={now} ownerOf={ownerOf} />
             <Section title="Upcoming" tone="slate" tasks={upcoming} busyId={busyId} onToggle={toggle} now={now} ownerOf={ownerOf} />
@@ -208,7 +235,7 @@ function Kpi({
   tone?: 'rose' | 'amber' | 'blue' | 'emerald'
 }) {
   return (
-    <div className="bg-white px-5 py-3.5">
+    <div className="bg-surface px-5 py-3.5">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
       <p className={cn('mt-0.5 text-xl font-bold tabular-nums', tone ? TONE[tone] : 'text-slate-900')}>
         {value}
@@ -286,7 +313,7 @@ function TaskRow({
     <li
       className={cn(
         'flex items-start gap-3 rounded-xl border border-slate-200 p-3.5 shadow-sm',
-        muted ? 'bg-slate-50/60' : 'bg-white',
+        muted ? 'bg-slate-50/60' : 'bg-surface',
       )}
     >
       <button

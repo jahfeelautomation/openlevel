@@ -194,7 +194,7 @@ export function OpportunitiesPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* flex-wrap: on narrow screens the action cluster wraps below the title */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3.5 lg:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-surface px-4 py-3.5 lg:px-6">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight text-ink">Deals</h1>
           <p className="min-w-0 truncate text-xs text-slate-500">
@@ -240,7 +240,7 @@ export function OpportunitiesPage() {
       )}
 
       {lostReasons.length > 0 && (
-        <details className="border-b border-slate-200 bg-white px-4 py-2 text-sm lg:px-6" data-testid="lost-reasons">
+        <details className="border-b border-slate-200 bg-surface px-4 py-2 text-sm lg:px-6" data-testid="lost-reasons">
           <summary className="cursor-pointer font-medium text-slate-600">Why deals were lost</summary>
           <ul className="mt-2 space-y-1 pb-1">
             {lostReasons.map((r) => (
@@ -254,7 +254,7 @@ export function OpportunitiesPage() {
       )}
 
       {/* overflow-x-auto + shrink-0 lanes = kanban scrolls horizontally on all viewports */}
-      <div className="ol-scroll min-h-0 flex-1 overflow-x-auto bg-slate-50 p-4">
+      <div className="ol-scroll min-h-0 flex-1 overflow-x-auto bg-canvas p-4">
         <div className="flex h-full min-h-[400px] gap-4">
           {stages.map((stage) => {
             const cards = opps.filter((o) => o.stage_id === stage.id)
@@ -299,7 +299,7 @@ export function OpportunitiesPage() {
                   <button
                     type="button"
                     onClick={() => setDialogStageId(stage.id)}
-                    className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-white hover:text-slate-600"
+                    className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-surface hover:text-slate-600"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add

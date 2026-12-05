@@ -3,13 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
 import { Badge } from '../../components/ui/badge'
+import { NextStepCard } from '../../components/ui/next-step-card'
 import { PageSpinner } from '../../components/ui/spinner'
-import { type Contact, type Conversation, type Message, type ReplyDraft, type TeamMember, api } from '../../lib/api'
-import { cn, formatPhone, relativeTime } from '../../lib/utils'
+import { type Contact, type Conversation, type Message, type ReplyDraft, type TeamMember, type Unanswered, api } from '../../lib/api'
+import { cn, formatPhone, relativeTime, sinceText } from '../../lib/utils'
 import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
 import { ConversationControls } from './ConversationControls'
-import { type InboxFilter, countText, filterConversations } from './inbox-view'
+import { type InboxFilter, conversationsWithDrafts, countText, filterConversations, longestWaiting, shortQuote } from './inbox-view'
 import { Composer } from './Composer'
 import { ReviewPanel } from './ReviewPanel'
 import { Thread } from './Thread'
@@ -35,6 +36,9 @@ export function InboxPage() {
   const [threadError, setThreadError] = useState(false)
   const [filter, setFilter] = useState<InboxFilter>('open')
   const [team, setTeam] = useState<TeamMember[] | null>(null)
+  // For the next step and the AI-reply markers (design/CONTEXT.md). Null until loaded or if they fail.
+  const [unanswered, setUnanswered] = useState<Unanswered[] | null>(null)
+  const [draftIds, setDraftIds] = useState<Set<string>>(new Set())
   const me = useAuth().operator?.id ?? null
 
   // A late response for another conversation, or an older reload, is ignored.
@@ -48,6 +52,15 @@ export function InboxPage() {
     setConversations(convs.conversations)
     setContactsById(Object.fromEntries(contacts.contacts.map((c) => [c.id, c])))
     setListStatus('ready')
+    // Only read. If these fail the inbox still works, just without the next step and markers.
+    api
+      .unanswered(locId)
+      .then((r) => setUnanswered(r.conversations))
+      .catch(() => setUnanswered(null))
+    api
+      .waitingDrafts(locId)
+      .then((r) => setDraftIds(conversationsWithDrafts(r.drafts)))
+      .catch(() => setDraftIds(new Set()))
   }, [])
 
   const loadThread = useCallback(async (locId: string, convId: string) => {
@@ -80,6 +93,9 @@ export function InboxPage() {
   useEffect(() => {
     if (!loc) return
     setListStatus('loading')
+    // Another location's waiting list or markers must never show here, even for a moment.
+    setUnanswered(null)
+    setDraftIds(new Set())
     void loadConversations(loc).catch(() => setListStatus('ready'))
   }, [loc, loadConversations])
 
@@ -113,6 +129,29 @@ export function InboxPage() {
     if (loc) void loadConversations(loc).catch(() => {})
   }, [loc, id, loadThread, loadConversations])
 
+  // The one next step: the customer who has waited longest for a reply, the same list Today shows.
+  const waitingLongest = unanswered ? longestWaiting(unanswered) : null
+  const nextCard =
+    unanswered === null || listStatus === 'loading' ? null : (
+      <NextStepCard
+        testId="inbox-next-step"
+        label={waitingLongest ? `Next step · Wrote ${sinceText(waitingLongest.last_message_at, new Date())}` : 'Next step'}
+        title={
+          waitingLongest
+            ? `${waitingLongest.contact_name ?? 'A customer'} is waiting for a reply`
+            : 'Every customer has had a reply'
+        }
+        detail={
+          waitingLongest
+            ? waitingLongest.last_message
+              ? `“${shortQuote(waitingLongest.last_message)}”`
+              : undefined
+            : 'The customer who has waited longest for a reply shows up here first.'
+        }
+        action={waitingLongest ? { text: 'Open conversation', to: `/conversations/${waitingLongest.id}` } : undefined}
+      />
+    )
+
   if (!loc) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-slate-400">
@@ -123,7 +162,7 @@ export function InboxPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-3.5">
+      <header className="flex items-center justify-between border-b border-slate-200 bg-surface px-6 py-3.5">
         <div>
           <h1 className="text-lg font-semibold text-slate-900">Conversations</h1>
           <p className="text-xs text-slate-500">{countText(conversations, filter, me)}</p>
@@ -160,10 +199,11 @@ export function InboxPage() {
         <div
           data-testid="conversation-list"
           className={cn(
-            'ol-scroll w-full flex-col overflow-y-auto border-r border-slate-200 bg-white lg:flex lg:w-80 lg:shrink-0',
+            'ol-scroll w-full flex-col overflow-y-auto border-r border-slate-200 bg-surface lg:flex lg:w-80 lg:shrink-0',
             id ? 'hidden' : 'flex',
           )}
         >
+          {nextCard && !id ? <div className="border-b border-slate-200 p-3 lg:hidden">{nextCard}</div> : null}
           {listStatus === 'loading' ? (
             <PageSpinner />
           ) : conversations.length === 0 ? (
@@ -198,9 +238,19 @@ export function InboxPage() {
                     <p className="truncate text-xs text-slate-500">
                       {formatPhone(contact?.phones[0]) || 'Contact'}
                     </p>
-                    <Badge variant="outline" className="mt-1 capitalize">
-                      {conv.channel ?? 'chat'}
-                    </Badge>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline" className="capitalize">
+                        {conv.channel ?? 'chat'}
+                      </Badge>
+                      {draftIds.has(conv.id) ? (
+                        <span
+                          data-testid="ai-reply-waiting"
+                          className="rounded-full border border-suggest-line bg-suggest px-2 py-0.5 text-[11px] font-medium text-suggest-ink"
+                        >
+                          AI reply waiting
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                 </button>
               )
@@ -211,18 +261,21 @@ export function InboxPage() {
         {/* Thread + composer */}
         <div
           className={cn(
-            'min-w-0 flex-1 flex-col bg-slate-50 lg:flex',
+            'min-w-0 flex-1 flex-col bg-canvas lg:flex',
             id ? 'flex' : 'hidden',
           )}
         >
           {!selected ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
-              <MessageSquare className="h-8 w-8" />
-              <p className="text-sm">Select a conversation to open it.</p>
+            <div className="ol-scroll flex h-full flex-col gap-6 overflow-y-auto p-5 sm:p-8">
+              {nextCard ? <div className="mx-auto w-full max-w-2xl">{nextCard}</div> : null}
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 text-slate-400">
+                <MessageSquare className="h-8 w-8" />
+                <p className="text-sm">Select a conversation to open it.</p>
+              </div>
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 lg:px-5">
+              <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-surface px-4 py-3 lg:px-5">
                 <button
                   type="button"
                   onClick={() => navigate('/conversations')}
@@ -298,7 +351,7 @@ export function InboxPage() {
 
         {/* Contact side panel */}
         {selected ? (
-          <aside className="ol-scroll hidden w-72 shrink-0 overflow-y-auto border-l border-slate-200 bg-white p-5 lg:block">
+          <aside className="ol-scroll hidden w-72 shrink-0 overflow-y-auto border-l border-slate-200 bg-surface p-5 lg:block">
             <div className="flex flex-col items-center text-center">
               <Avatar name={nameFor(selected)} size="lg" />
               <p className="mt-3 text-sm font-semibold text-slate-900">{nameFor(selected)}</p>

@@ -1,6 +1,7 @@
 import { CalendarClock, CheckCircle2, MessageCircle, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { sinceText } from '../../lib/utils'
 import { NextStepCard } from '../../components/ui/next-step-card'
 import { PageSpinner } from '../../components/ui/spinner'
 import { type Appointment, type ContactTaskWithContact, type Unanswered, api } from '../../lib/api'
@@ -184,15 +185,6 @@ export function TodayPage() {
       </div>
     </div>
   )
-}
-
-function sinceText(at: string, now: Date) {
-  const mins = Math.max(0, Math.round((now.getTime() - Date.parse(at)) / 60_000))
-  if (mins < 60) return mins <= 1 ? 'just now' : `${mins} minutes ago`
-  const hours = Math.round(mins / 60)
-  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`
-  const days = Math.round(hours / 24)
-  return days === 1 ? 'yesterday' : `${days} days ago`
 }
 
 function bookingText(at: string) {
