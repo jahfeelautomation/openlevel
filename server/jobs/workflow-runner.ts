@@ -7,6 +7,7 @@ import { PipelinesRepo } from '../repos/pipelines-repo'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import {
   type ClaimedRun,
+  type LoggedMessage,
   type RunAction,
   type RunClaim,
   type StepEffect,
@@ -49,17 +50,18 @@ export function waitMs(config: Record<string, unknown>): number {
   return secs * 1000
 }
 
-function describeWait(config: Record<string, unknown>): string {
+/** A wait's length in words, such as "2 days 1 hour". Empty if no time is set. */
+function waitLength(config: Record<string, unknown>): string {
   const units: [string, unknown][] = [
     ['day', config.days],
     ['hour', config.hours],
     ['minute', config.minutes],
     ['second', config.seconds],
   ]
-  const parts = units
+  return units
     .filter(([, v]) => typeof v === 'number' && v > 0)
     .map(([label, v]) => `${v as number} ${label}${(v as number) === 1 ? '' : 's'}`)
-  return parts.length ? `Waiting ${parts.join(' ')}` : 'Waiting'
+    .join(' ')
 }
 
 /**
@@ -171,7 +173,13 @@ function planAction(
         effect: {
           kind: 'log_activity',
           contactId: contact.id,
-          payload: { action: action.type, channel: channel.toLowerCase(), subject, body, status: 'logged' },
+          payload: {
+            action: action.type,
+            channel: action.type === 'send_sms' ? 'sms' : 'email',
+            subject,
+            body,
+            status: 'logged',
+          },
         },
       }
     }
@@ -324,7 +332,7 @@ async function executeRun(
           position,
           type: 'wait',
           status: 'waiting',
-          detail: describeWait(action.config),
+          detail: `Waiting ${waitLength(action.config)}`.trim(),
         }
         const resumeAt = new Date(now().getTime() + waitMs(action.config))
         const waiting = await runsRepo.startWait(claim(), step, resumeAt)
@@ -403,6 +411,98 @@ export async function runWorkflow(
     return existing
   }
   return executeRun(deps, { run, actions, position: 0, attempts: 1 }, token)
+}
+
+/** What one step would do, worked out without doing it. */
+export interface WorkflowPreviewStep {
+  position: number
+  type: string
+  outcome: 'run' | 'wait' | 'skip'
+  detail: string
+  /** The whole message, for steps that would log one. */
+  message?: Pick<LoggedMessage, 'channel' | 'subject' | 'body'>
+}
+
+/**
+ * Dry run: list what each saved step would do for a contact. It only reads, and
+ * it plans steps with the same code as a real run. The caller checks that the
+ * workflow exists and loads the contact, both in this location.
+ */
+export async function previewWorkflow(
+  db: Database,
+  input: { locationId: string; workflowId: string; contact: Contact | null },
+): Promise<WorkflowPreviewStep[]> {
+  const { locationId, workflowId } = input
+  const actions = await new WorkflowActionsRepo(db, locationId).listByWorkflow(workflowId)
+  const customValues = await new CustomValuesRepo(db, locationId).map()
+  const at = new Date()
+
+  // What earlier steps in this dry run would have changed, kept in memory only, so a later step is
+  // planned the way a real run would see it. Nothing is saved.
+  let contact = input.contact
+  const movedDeals = new Map<string, string>() // deal id -> stage id
+  let owner: TeamPerson | null | undefined // undefined until a step would assign someone
+
+  const steps: WorkflowPreviewStep[] = []
+  for (const [position, action] of actions.entries()) {
+    const base = { position, type: action.type }
+    if (action.type === 'wait') {
+      const length = waitLength(action.config)
+      const detail = length ? `Would wait ${length}` : 'No wait time set, so it would continue soon after'
+      steps.push({ ...base, outcome: 'wait', detail })
+      continue
+    }
+
+    // The same facts a real run reads just before the step, adjusted by this dry run's earlier steps.
+    let deal = action.type === 'move_deal' ? await readDealFacts(db, locationId, action.config, contact?.id ?? null) : null
+    if (deal?.kind === 'found' && movedDeals.size) {
+      deal = { ...deal, open: deal.open.map((d) => ({ ...d, stage_id: movedDeals.get(d.id) ?? d.stage_id })) }
+    }
+    let facts = action.type === 'assign_owner' ? await readOwnerFacts(db, locationId, action.config, contact?.id ?? null) : null
+    if (facts?.kind === 'found' && owner !== undefined) facts = { ...facts, previous: owner }
+
+    const { step, effect } = planAction(action, contact, position, customValues, at, deal, facts)
+    if (step.status === 'skipped') {
+      steps.push({ ...base, outcome: 'skip', detail: step.detail })
+      continue
+    }
+    contact = withTagChange(contact, effect)
+    if (!effect) {
+      // Done with nothing to change, such as a deal already in that stage.
+      steps.push({ ...base, outcome: 'run', detail: `${step.detail}, so nothing would change` })
+      continue
+    }
+    switch (effect.kind) {
+      case 'add_tag':
+        steps.push({ ...base, outcome: 'run', detail: `Would add the tag "${effect.tag}"` })
+        break
+      case 'remove_tag':
+        steps.push({ ...base, outcome: 'run', detail: step.detail.startsWith('No ') ? `${step.detail}, so nothing would change` : `Would remove the tag "${effect.tag}"` })
+        break
+      case 'create_task':
+        steps.push({ ...base, outcome: 'run', detail: step.detail.replace(/^Created/, 'Would create') })
+        break
+      case 'move_deal':
+        movedDeals.set(effect.dealId, effect.stageId)
+        steps.push({ ...base, outcome: 'run', detail: step.detail.replace(/^Moved/, 'Would move') })
+        break
+      case 'assign_owner':
+        if (facts?.kind === 'found') owner = facts.person
+        steps.push({ ...base, outcome: 'run', detail: step.detail.replace(/^Assigned/, 'Would assign') })
+        break
+      case 'log_activity': {
+        const { channel, subject, body } = effect.payload
+        steps.push({
+          ...base,
+          outcome: 'run',
+          detail: `Would log this ${channel === 'sms' ? 'SMS' : 'email'} without sending it`,
+          message: { channel, subject, body },
+        })
+        break
+      }
+    }
+  }
+  return steps
 }
 
 /**

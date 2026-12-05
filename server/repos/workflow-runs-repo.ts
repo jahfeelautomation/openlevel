@@ -58,13 +58,22 @@ export interface RunClaim {
   position: number
 }
 
+/** A message an automation writes to the timeline. Nothing is sent. */
+export interface LoggedMessage {
+  action: 'send_sms' | 'send_email'
+  channel: 'sms' | 'email'
+  subject: string | null
+  body: string
+  status: 'logged'
+}
+
 /** What a step changes, saved in the same statement as the step's result. */
 export type StepEffect =
   | { kind: 'add_tag'; contactId: string; tag: string }
   | { kind: 'remove_tag'; contactId: string; tag: string }
   | { kind: 'move_deal'; dealId: string; stageId: string }
   | { kind: 'assign_owner'; contactId: string; operatorId: string }
-  | { kind: 'log_activity'; contactId: string; payload: Record<string, unknown> }
+  | { kind: 'log_activity'; contactId: string; payload: LoggedMessage }
   | { kind: 'create_task'; contactId: string; title: string; dueAt: string | null }
 
 // The fields the app sees. The engine's own columns are deliberately left out.

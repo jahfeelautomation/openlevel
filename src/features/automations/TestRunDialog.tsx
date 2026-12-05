@@ -1,8 +1,9 @@
 import { Search, User } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../components/ui/button'
-import type { Contact } from '../../lib/api'
+import type { Contact, WorkflowPreviewStep } from '../../lib/api'
 import { cn } from '../../lib/utils'
+import { actionMeta } from './automation-meta'
 
 const contactLabel = (c: Contact): string =>
   c.name?.trim() ||
@@ -11,26 +12,80 @@ const contactLabel = (c: Contact): string =>
   c.emails[0] ||
   'Unnamed contact'
 
+type Plan =
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'ready'; steps: WorkflowPreviewStep[] }
+
 /**
- * Pick a contact to push through the workflow now (a manual test run). Lists the
- * location's contacts with a quick filter; clicking one enrolls it immediately.
- * This runs the workflow regardless of its draft/live status — it's a test.
+ * Pick a contact to see what the saved steps would do for them. Picking one only
+ * starts a dry run, which changes nothing. A real run needs its own click on Run
+ * for real, after the dry run. It works on drafts too.
  */
 export function TestRunDialog({
   contacts,
   workflowName,
-  busy,
-  onCancel,
+  onClose,
+  onPreview,
   onRun,
 }: {
   contacts: Contact[]
   workflowName: string
-  busy: boolean
-  onCancel: () => void
-  onRun: (contactId: string) => void
+  onClose: () => void
+  onPreview: (contactId: string) => Promise<WorkflowPreviewStep[]>
+  /** Rejects if the run can't be confirmed. It may still have happened. */
+  onRun: (contactId: string) => Promise<void>
 }) {
   const [q, setQ] = useState('')
-  const [pickedId, setPickedId] = useState<string | null>(null)
+  const [picked, setPicked] = useState<Contact | null>(null)
+  const [plan, setPlan] = useState<Plan>({ status: 'loading' })
+  const [real, setReal] = useState<'idle' | 'running' | 'unconfirmed'>('idle')
+
+  // Only the newest request may change the dialog. Closing it ends them all.
+  const request = useRef(0)
+  useEffect(
+    () => () => {
+      request.current++
+    },
+    [],
+  )
+  // Blocks a double-click before React can disable the button. It's never reset,
+  // so each time the dialog is opened, it can start one real run at most.
+  const started = useRef(false)
+
+  async function dryRun(contact: Contact) {
+    const mine = ++request.current
+    setPicked(contact)
+    setPlan({ status: 'loading' })
+    try {
+      const steps = await onPreview(contact.id)
+      if (mine === request.current) setPlan({ status: 'ready', steps })
+    } catch {
+      if (mine === request.current) setPlan({ status: 'failed' })
+    }
+  }
+
+  function back() {
+    request.current++
+    setPicked(null)
+  }
+
+  async function runForReal() {
+    if (!picked || started.current) return
+    started.current = true
+    const mine = request.current
+    setReal('running')
+    try {
+      await onRun(picked.id)
+      if (mine === request.current) onClose()
+    } catch {
+      if (mine === request.current) setReal('unconfirmed')
+    }
+  }
+
+  const close = () => {
+    if (real !== 'running') onClose()
+  }
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -41,77 +96,155 @@ export function TestRunDialog({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
-      onClick={onCancel}
+      onClick={close}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-[80vh] w-full max-w-md flex-col rounded-xl border border-slate-200 bg-white shadow-xl"
       >
         <div className="border-b border-slate-100 px-5 py-4">
-          <h2 className="text-base font-semibold text-slate-900">Test run</h2>
+          <h2 className="text-base font-semibold text-slate-900">Dry run</h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Pick a contact to run <span className="font-medium text-slate-700">{workflowName}</span>{' '}
-            now. Steps execute for real — tags are applied and messages are logged.
+            {picked ? 'What ' : 'Pick a contact to see what '}
+            <span className="font-medium text-slate-700">{workflowName}</span> would do
+            {picked && (
+              <>
+                {' '}
+                for <span className="font-medium text-slate-700">{contactLabel(picked)}</span>
+              </>
+            )}
+            . A dry run changes nothing and sends nothing.
           </p>
         </div>
 
-        <div className="px-5 pt-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search contacts…"
-              autoFocus
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 shadow-sm transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-            />
+        {picked ? (
+          <div className="ol-scroll min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            {plan.status === 'loading' && (
+              <p className="py-8 text-center text-xs text-slate-400">Working out the steps…</p>
+            )}
+            {plan.status === 'failed' && (
+              <div className="space-y-3 py-6 text-center" role="alert">
+                <p className="text-sm text-slate-700">
+                  {"The dry run didn't work. Nothing changed."}
+                </p>
+                <Button type="button" variant="outline" size="sm" onClick={() => dryRun(picked)}>
+                  Try again
+                </Button>
+              </div>
+            )}
+            {plan.status === 'ready' && <PlanSteps steps={plan.steps} />}
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="px-5 pt-4">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Search contacts…"
+                  autoFocus
+                  className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 shadow-sm transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+                />
+              </div>
+            </div>
 
-        <div className="ol-scroll mt-2 min-h-0 flex-1 overflow-y-auto px-2 py-2">
-          {filtered.length === 0 ? (
-            <p className="px-3 py-8 text-center text-xs text-slate-400">No matching contacts.</p>
-          ) : (
-            filtered.map((c) => {
-              const picked = c.id === pickedId
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setPickedId(c.id)
-                    onRun(c.id)
-                  }}
-                  className={cn(
-                    'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors disabled:cursor-not-allowed',
-                    picked ? 'bg-brand-50' : 'hover:bg-slate-50',
-                  )}
-                >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
-                    <User className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-slate-800">{contactLabel(c)}</p>
-                    {(c.phones[0] || c.emails[0]) && (
-                      <p className="truncate text-[11px] text-slate-500">
-                        {c.phones[0] ?? c.emails[0]}
-                      </p>
-                    )}
-                  </div>
-                  {picked && busy && <span className="text-[11px] text-brand-600">Running…</span>}
-                </button>
-              )
-            })
+            <div className="ol-scroll mt-2 min-h-0 flex-1 overflow-y-auto px-2 py-2">
+              {filtered.length === 0 ? (
+                <p className="px-3 py-8 text-center text-xs text-slate-400">No matching contacts.</p>
+              ) : (
+                filtered.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => dryRun(c)}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-slate-50"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+                      <User className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-slate-800">{contactLabel(c)}</p>
+                      {(c.phones[0] || c.emails[0]) && (
+                        <p className="truncate text-[11px] text-slate-500">
+                          {c.phones[0] ?? c.emails[0]}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </>
+        )}
+
+        {picked && real === 'unconfirmed' && (
+          <p role="alert" className="border-t border-amber-200 bg-amber-50 px-5 py-3 text-xs text-amber-800">
+            {"We couldn't confirm the run. It may have started. Check Recent runs before you run it again. If it isn't there, refresh the page and look again."}
+          </p>
+        )}
+        {picked && plan.status === 'ready' && plan.steps.length > 0 && real !== 'unconfirmed' && (
+          <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+            <span className="font-medium text-slate-700">Run for real</span> uses the saved steps. It
+            adds tags and logs messages on the timeline, without sending them. After a wait, it
+            keeps going, even if the automation is a draft.
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3.5">
+          {picked && real === 'idle' && (
+            <Button type="button" variant="ghost" size="sm" onClick={back}>
+              Back
+            </Button>
           )}
-        </div>
-
-        <div className="flex justify-end border-t border-slate-100 px-5 py-3.5">
-          <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={busy}>
+          <Button type="button" variant="outline" size="sm" onClick={close} disabled={real === 'running'}>
             Close
           </Button>
+          {picked && plan.status === 'ready' && plan.steps.length > 0 && real !== 'unconfirmed' && (
+            <Button type="button" variant="danger" size="sm" onClick={runForReal} disabled={real === 'running'}>
+              {real === 'running' ? 'Running…' : 'Run for real'}
+            </Button>
+          )}
         </div>
       </div>
     </div>
+  )
+}
+
+const OUTCOME = {
+  run: { label: 'Would run', cls: 'bg-emerald-50 text-emerald-700' },
+  wait: { label: 'Wait', cls: 'bg-amber-50 text-amber-700' },
+  skip: { label: 'Would skip', cls: 'bg-slate-100 text-slate-600' },
+} as const
+
+function PlanSteps({ steps }: { steps: WorkflowPreviewStep[] }) {
+  if (steps.length === 0) {
+    return <p className="py-8 text-center text-xs text-slate-400">There are no saved steps.</p>
+  }
+  return (
+    <ol className="space-y-3">
+      {steps.map((step) => {
+        const outcome = OUTCOME[step.outcome]
+        return (
+          <li key={step.position} className="rounded-lg border border-slate-200 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-medium text-slate-800">
+                {step.position + 1}. {actionMeta(step.type).label}
+              </p>
+              <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold', outcome.cls)}>
+                {outcome.label}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-600">{step.detail}</p>
+            {step.message && (
+              <div className="mt-2 whitespace-pre-wrap break-words rounded-md bg-slate-50 p-2.5 text-xs text-slate-700">
+                {step.message.subject && <p className="mb-1 font-medium">{step.message.subject}</p>}
+                {step.message.body}
+              </div>
+            )}
+          </li>
+        )
+      })}
+    </ol>
   )
 }

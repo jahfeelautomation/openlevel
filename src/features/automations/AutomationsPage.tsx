@@ -1,5 +1,5 @@
 import { ArrowLeft, Play, Plus, Workflow as WorkflowIcon, X, Zap } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { PageSpinner } from '../../components/ui/spinner'
 import {
@@ -43,7 +43,11 @@ export function AutomationsPage() {
   const [runs, setRuns] = useState<WorkflowRun[]>([])
   const [runsLoading, setRunsLoading] = useState(false)
   const [showTestRun, setShowTestRun] = useState(false)
-  const [testRunBusy, setTestRunBusy] = useState(false)
+
+  // Which workflow is open now, so a late answer can't change another one's runs.
+  const openKey = `${loc}:${selectedId}`
+  const openKeyRef = useRef(openKey)
+  openKeyRef.current = openKey
 
   // Load the workflow list once per location, then open the first one.
   useEffect(() => {
@@ -125,7 +129,7 @@ export function AutomationsPage() {
     }
   }, [loc, showAddStep])
 
-  // Contacts power the test-run picker and the run cards' name lookup.
+  // Contacts power the dry run picker and the run cards' name lookup.
   useEffect(() => {
     if (!loc) return
     let active = true
@@ -173,15 +177,21 @@ export function AutomationsPage() {
     [contacts],
   )
 
-  async function testRun(contactId: string) {
-    if (!loc || !selectedId) return
-    setTestRunBusy(true)
+  /** A real run. Only the dialog's Run for real button calls this. */
+  async function runForReal(workflowId: string, contactId: string) {
+    if (!loc) throw new Error('No sub-account selected')
+    const isOpen = () => openKeyRef.current === `${loc}:${workflowId}`
     try {
-      const r = await api.testRunWorkflow(loc, selectedId, contactId)
-      setRuns((prev) => [r.run, ...prev]) // newest first, matches the server order
-      setShowTestRun(false)
-    } finally {
-      setTestRunBusy(false)
+      const r = await api.testRunWorkflow(loc, workflowId, contactId)
+      // Newest first, matches the server order.
+      if (isOpen()) setRuns((prev) => [r.run, ...prev])
+    } catch (err) {
+      // The run may have started anyway, so show what was saved.
+      api
+        .workflowRuns(loc, workflowId)
+        .then((r) => isOpen() && setRuns(r.runs))
+        .catch(() => {})
+      throw err
     }
   }
 
@@ -318,14 +328,14 @@ export function AutomationsPage() {
                   disabled={steps.length === 0 || dirty}
                   title={
                     dirty
-                      ? 'Save your steps before test-running'
+                      ? 'Save your steps before a dry run'
                       : steps.length === 0
                         ? 'Add a step first'
-                        : 'Run this workflow for a contact now'
+                        : 'See what this workflow would do for a contact'
                   }
                 >
                   <Play className="h-4 w-4" />
-                  Test run
+                  Dry run
                 </Button>
                 <StatusToggle status={selected.status} onToggle={toggleStatus} />
               </div>
@@ -414,11 +424,14 @@ export function AutomationsPage() {
       )}
       {showTestRun && selected && (
         <TestRunDialog
+          key={openKey}
           contacts={contacts}
           workflowName={selected.name}
-          busy={testRunBusy}
-          onCancel={() => setShowTestRun(false)}
-          onRun={testRun}
+          onClose={() => setShowTestRun(false)}
+          onPreview={async (contactId) =>
+            (await api.previewWorkflow(loc, selected.id, contactId)).steps
+          }
+          onRun={(contactId) => runForReal(selected.id, contactId)}
         />
       )}
     </div>
