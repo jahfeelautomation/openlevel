@@ -33,6 +33,7 @@ import { calendarsRoute } from './routes/calendars'
 import { callsRoute } from './routes/calls'
 import { campaignsRoute } from './routes/campaigns'
 import { communitiesRoute } from './routes/communities'
+import { contactListsRoute } from './routes/contact-lists'
 import { contactsRoute } from './routes/contacts'
 import { conversationsRoute } from './routes/conversations'
 import { coursesRoute } from './routes/courses'
@@ -243,6 +244,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // add/remove lives on the nested /contacts/:id/tags routes; this is the
   // distinct-set view plus rename/delete across every contact.
   app.route('/api/loc/:loc/tags', tagsRoute({ db: deps.db }))
+  // Saved contact lists: named filters on tags, owner, deal stage and activity, used by campaigns
+  // and automations. Contract: workflows/contact-lists/CONTEXT.md
+  app.route('/api/loc/:loc/contact-lists', contactListsRoute({ db: deps.db }))
   // Custom-field *definitions* (the "Custom Fields" settings area). Per-contact
   // values are written through the nested /contacts/:id/custom-fields/:key route;
   // this manages the field definitions themselves.

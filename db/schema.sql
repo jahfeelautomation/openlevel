@@ -1311,3 +1311,19 @@ CREATE TABLE IF NOT EXISTS automation_sends (
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS automation_sends_once ON automation_sends(location_id, run_id, position);
+
+-- Saved contact lists (workflows/contact-lists/CONTEXT.md). A list is a saved filter: who is in it is
+-- worked out each time it is used. Names are unique per location, ignoring case.
+CREATE TABLE IF NOT EXISTS contact_lists (
+  id          text PRIMARY KEY,
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  name        text NOT NULL,
+  filter      jsonb NOT NULL,
+  created_by  text REFERENCES operators(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS contact_lists_name ON contact_lists(location_id, lower(name));
+-- A campaign's audience may be a saved list. No foreign key on purpose: a missing list must make
+-- the send refuse, never fall back to everyone (ON DELETE SET NULL would do exactly that).
+ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS audience_list_id text;

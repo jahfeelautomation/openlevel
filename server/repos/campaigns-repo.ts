@@ -13,6 +13,8 @@ export interface Campaign {
   subject: string | null
   body: string
   audience_tag: string | null
+  /** A saved contact list as the audience (workflows/contact-lists). Never with audience_tag. */
+  audience_list_id: string | null
   status: string
   recipient_count: number
   sent_count: number
@@ -29,6 +31,7 @@ export interface CampaignInput {
   subject?: string | null
   body: string
   audienceTag?: string | null
+  audienceListId?: string | null
 }
 
 export class CampaignsRepo extends LocationScopedRepo {
@@ -49,9 +52,9 @@ export class CampaignsRepo extends LocationScopedRepo {
   async create(input: CampaignInput): Promise<Campaign> {
     const id = nanoid()
     const rows = await this.scopedWrite<Campaign>(
-      `INSERT INTO campaigns (id, location_id, name, channel, subject, body, audience_tag)
-       VALUES ($2,$1,$3,$4,$5,$6,$7) RETURNING *`,
-      [id, input.name, input.channel ?? 'sms', input.subject ?? null, input.body, input.audienceTag ?? null],
+      `INSERT INTO campaigns (id, location_id, name, channel, subject, body, audience_tag, audience_list_id)
+       VALUES ($2,$1,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [id, input.name, input.channel ?? 'sms', input.subject ?? null, input.body, input.audienceTag ?? null, input.audienceListId ?? null],
     )
     return rows[0]!
   }

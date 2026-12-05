@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { previewWorkflow, runWorkflow as realRunWorkflow } from '../jobs/workflow-runner'
 import { ACTION_TYPES, TRIGGER_TYPES } from '../lib/automation-vocab'
+import { ContactListsRepo } from '../repos/contact-lists-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
@@ -22,6 +23,7 @@ const createWorkflowSchema = z.object({
 
 const NEEDS_TAG = 'Pick the tag that starts this automation.'
 const NEEDS_STAGE = 'Pick the stage that starts this automation.'
+const NEEDS_LIST = 'That saved list is not in this location.'
 const NEEDS_STATUS = 'Pick the deal status that starts this automation.'
 const DEAL_STATUSES = ['open', 'won', 'lost', 'abandoned']
 const NEEDS_STEP_STAGE = 'Pick a stage for each Move a deal step.'
@@ -58,8 +60,16 @@ async function checkTriggerConfig(
   db: Database,
   loc: string,
   triggerType: string,
-  config: Record<string, unknown> | undefined,
+  rawConfig: Record<string, unknown> | undefined,
 ): Promise<{ config: Record<string, unknown> } | { error: string }> {
+  // Any trigger may be limited to the contacts in a saved list (workflows/contact-lists). The list
+  // must be in this location; an empty value means no limit and is not saved.
+  let config = rawConfig
+  if (config && 'listId' in config) {
+    const { listId, ...rest } = config
+    if (listId === null || listId === '' || listId === undefined) config = rest
+    else if (typeof listId !== 'string' || !(await new ContactListsRepo(db, loc).get(listId))) return { error: NEEDS_LIST }
+  }
   if (triggerType === 'tag_added') {
     const tag = typeof config?.tag === 'string' ? config.tag.trim() : ''
     return tag ? { config: { ...config, tag } } : { error: NEEDS_TAG }
@@ -74,6 +84,30 @@ async function checkTriggerConfig(
     return DEAL_STATUSES.includes(status) ? { config: { ...config, status } } : { error: NEEDS_STATUS }
   }
   return { config: config ?? {} }
+}
+
+/**
+ * For a dry run: whether an automation limited to a saved list would start for this contact, the
+ * same check the dispatcher makes. null when the automation has no list.
+ */
+async function listNotice(
+  db: Database,
+  loc: string,
+  config: Record<string, unknown> | undefined,
+  contactId: string | null,
+): Promise<string | null> {
+  const listId = config?.listId
+  if (listId === undefined || listId === null) return null
+  if (typeof listId !== 'string') return 'Its saved list cannot be read, so this automation would not start for anyone.'
+  const repo = new ContactListsRepo(db, loc)
+  const list = await repo.get(listId)
+  if (!list) return 'Its saved list no longer exists, so this automation would not start for anyone.'
+  if (!contactId) return `It starts only for contacts in the list "${list.name}".`
+  const out = await repo.hasMember(listId, contactId, new Date())
+  if (!out.ok) return `${out.reason} This automation would not start for anyone.`
+  return out.member
+    ? `They are in the list "${list.name}", so it would start for them.`
+    : `They are not in the list "${list.name}" right now, so this automation would not start for them.`
 }
 
 const patchWorkflowSchema = z
@@ -187,7 +221,7 @@ export function workflowsRoute(deps: {
     if (contact === undefined) return c.json({ error: 'contact not found' }, 404)
 
     const steps = await previewWorkflow(deps.db, { locationId: loc, workflowId: id, contact })
-    return c.json({ steps })
+    return c.json({ steps, listNotice: await listNotice(deps.db, loc, workflow.trigger_config, contact?.id ?? null) })
   })
 
   // Manual test run: enroll a contact through the engine now, with real changes,
