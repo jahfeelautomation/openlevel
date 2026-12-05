@@ -1,5 +1,6 @@
 import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
+import { cors } from 'hono/cors'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
@@ -36,8 +37,20 @@ export function publicFormsRoute(deps: {
   db: Database
   /** Fired after a capture so live workflows enroll the new lead. */
   dispatch?: WorkflowDispatch
+  /** Other sites allowed to post to these forms from a browser. Defaults to PUBLIC_FORM_ORIGINS. */
+  allowedOrigins?: string[]
 }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
+
+  // A form embedded on another site (for example your marketing site) posts here from the browser, which needs
+  // CORS. Only the origins you list are allowed; with none listed, no other site can post from a browser.
+  const origins = deps.allowedOrigins ?? formOrigins(process.env.PUBLIC_FORM_ORIGINS)
+  if (origins.length) {
+    app.use(
+      '*',
+      cors({ origin: origins, allowMethods: ['GET', 'POST', 'OPTIONS'], allowHeaders: ['Content-Type'], maxAge: 86400 }),
+    )
+  }
 
   /** The location's branding color (for the CTA + accents), or undefined. */
   async function brandColor(loc: string): Promise<string | undefined> {
@@ -120,4 +133,12 @@ export function publicFormsRoute(deps: {
   })
 
   return app
+}
+
+/** PUBLIC_FORM_ORIGINS: comma-separated origins such as `https://example.com,https://www.example.com`. */
+export function formOrigins(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter((o) => /^https?:\/\/[^/\s]+$/.test(o))
 }
