@@ -33,12 +33,18 @@ export function assigneeText(assignee: string | null, team: TeamMember[] | null,
 
 /**
  * The Conversations next step (design/CONTEXT.md): the customer who has waited longest for a reply. The server
- * sends the Waiting-for-a-reply list longest wait first (the same list Today shows), so this takes the first
- * one that is still open in this inbox. Null when everyone has had a reply.
+ * sends the Waiting-for-a-reply list (the same one Today shows) with open conversations only, longest wait first,
+ * so this is its first entry. It is not checked against the inbox list, which holds only the newest 100: someone
+ * waiting a long time must never be dropped for that. Null when everyone has had a reply.
  */
-export function longestWaiting<T extends { id: string }>(unanswered: T[], open: { id: string }[]): T | null {
-  const ids = new Set(open.map((c) => c.id))
-  return unanswered.find((u) => ids.has(u.id)) ?? null
+export function longestWaiting<T>(unanswered: T[]): T | null {
+  return unanswered[0] ?? null
+}
+
+/** A customer's message cut to fit the next-step card. */
+export function shortQuote(text: string, max = 160): string {
+  const t = text.trim().replace(/\s+/g, ' ')
+  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`
 }
 
 /** Conversations with an AI reply waiting for a person to approve, edit or reject it. */

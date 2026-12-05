@@ -69,7 +69,7 @@ Set once in `src/index.css` under `@theme`. Screens use the token names, never r
 | 5 | Waiting for a reply lists open conversations where the customer wrote last; only a sent reply takes one off (not sent, failed, unconfirmed or sending do not); closed ones and other locations never show | `server/routes/today-unanswered.test.ts`. App |
 | 6 | Coming up lists bookings in the next 7 days, soonest first, never cancelled, no-show or past ones, each with the booked person's name (never a name from another location) | `src/features/today/next-step.test.ts`, `server/routes/appointments-contact-name.test.ts`. App |
 | 7 | Tasks shows Today's next step; at most one card per screen | `src/features/today/next-step.test.ts`. App |
-| 8 | The Conversations next step is the longest-waiting customer still open here, in the server's order; nothing when everyone has had a reply. Conversations with an AI reply waiting are marked | `src/features/conversations/inbox-view.test.ts`. App |
+| 8 | The Conversations next step is the first of Today's Waiting-for-a-reply list (open conversations, longest wait first); nothing when everyone has had a reply. A long message is cut to fit. Conversations with an AI reply waiting are marked | `src/features/conversations/inbox-view.test.ts`. App |
 | 9 | The Calendar next step is the soonest booking still to happen, never cancelled, no-show or past | `src/features/today/next-step.test.ts`. App |
 
 "App" means checked in the web app with sample data (`ui-proof/design` in the private project notes).

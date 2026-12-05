@@ -10,7 +10,7 @@ import { cn, formatPhone, relativeTime, sinceText } from '../../lib/utils'
 import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
 import { ConversationControls } from './ConversationControls'
-import { type InboxFilter, conversationsWithDrafts, countText, filterConversations, longestWaiting } from './inbox-view'
+import { type InboxFilter, conversationsWithDrafts, countText, filterConversations, longestWaiting, shortQuote } from './inbox-view'
 import { Composer } from './Composer'
 import { ReviewPanel } from './ReviewPanel'
 import { Thread } from './Thread'
@@ -93,6 +93,9 @@ export function InboxPage() {
   useEffect(() => {
     if (!loc) return
     setListStatus('loading')
+    // Another location's waiting list or markers must never show here, even for a moment.
+    setUnanswered(null)
+    setDraftIds(new Set())
     void loadConversations(loc).catch(() => setListStatus('ready'))
   }, [loc, loadConversations])
 
@@ -127,7 +130,7 @@ export function InboxPage() {
   }, [loc, id, loadThread, loadConversations])
 
   // The one next step: the customer who has waited longest for a reply, the same list Today shows.
-  const waitingLongest = unanswered ? longestWaiting(unanswered, filterConversations(conversations, 'open', me)) : null
+  const waitingLongest = unanswered ? longestWaiting(unanswered) : null
   const nextCard =
     unanswered === null || listStatus === 'loading' ? null : (
       <NextStepCard
@@ -141,7 +144,7 @@ export function InboxPage() {
         detail={
           waitingLongest
             ? waitingLongest.last_message
-              ? `“${waitingLongest.last_message}”`
+              ? `“${shortQuote(waitingLongest.last_message)}”`
               : undefined
             : 'The customer who has waited longest for a reply shows up here first.'
         }
