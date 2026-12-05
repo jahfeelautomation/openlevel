@@ -118,6 +118,24 @@ const ACTION_META: Record<ActionType, ActionMeta> = {
 }
 export const actionMeta = (t: string): ActionMeta => ACTION_META[t as ActionType] ?? DEFAULT_ACTION
 
+/**
+ * How long a wait step waits, worded like the run's own step detail. Like the
+ * runner, only positive numbers count and the units add up, so a wait the run
+ * would skip says so instead of showing a length it won't wait.
+ */
+export function waitLength(config: Record<string, unknown>): string {
+  const units: [string, unknown][] = [
+    ['day', config.days],
+    ['hour', config.hours],
+    ['minute', config.minutes],
+    ['second', config.seconds],
+  ]
+  const parts = units
+    .filter((u): u is [string, number] => typeof u[1] === 'number' && Number.isFinite(u[1]) && u[1] > 0)
+    .map(([label, v]) => `${v} ${label}${v === 1 ? '' : 's'}`)
+  return parts.length ? parts.join(' ') : 'No wait time set'
+}
+
 /** A one-line human summary of a step's config for the builder canvas. `stages` names the
  *  stage a "Move a deal" step moves to, and `people` the person an "Assign someone" step
  *  picks (null while the team is still loading). */
@@ -160,10 +178,8 @@ export function actionSummary(
       const name = people[id]
       return name === undefined ? 'Assign to someone no longer on this team' : `Assign to “${name}”`
     }
-    case 'wait': {
-      const m = num(config.minutes)
-      return `${m} ${m === 1 ? 'minute' : 'minutes'}`
-    }
+    case 'wait':
+      return waitLength(config)
     default:
       return ''
   }

@@ -288,19 +288,23 @@ async function executeRun(
   const claim = (): RunClaim => ({ runId: run.id, token, position })
   // An empty save means the run is no longer ours, so report it as it is now.
   const orCurrent = async (saved: WorkflowRun | undefined) => saved ?? (await runsRepo.get(run.id)) ?? run
+  // Past the last step, the only thing left is marking the run complete. That
+  // gets the same attempt limit as a step, recorded as a "finish" step.
+  const allRan = () => position >= actions.length
+  const notCompleted = `All steps ran, but the run couldn't be marked complete after ${MAX_ATTEMPTS} attempts`
   const fail = async (detail: string) =>
     orCurrent(
       await runsRepo.fail(claim(), {
         position,
-        type: actions[position]!.type,
+        type: actions[position]?.type ?? 'finish',
         status: 'failed',
-        detail,
+        detail: allRan() ? notCompleted : detail,
       }),
     )
 
   // Errors are counted below, so going over the limit means workers kept dying on
   // this step. Stop before running it again.
-  if (attempts > MAX_ATTEMPTS && position < actions.length) {
+  if (attempts > MAX_ATTEMPTS) {
     return fail(`Stopped after ${MAX_ATTEMPTS} attempts that never finished`)
   }
 
@@ -349,7 +353,7 @@ async function executeRun(
     return await orCurrent(await runsRepo.complete(claim()))
   } catch (err) {
     console.error(`workflow run ${run.id} hit an error at step ${position}`, err)
-    if (attempts >= MAX_ATTEMPTS && position < actions.length) {
+    if (attempts >= MAX_ATTEMPTS) {
       return fail(`Failed after ${MAX_ATTEMPTS} attempts`)
     }
     const delay = Math.min(RETRY_BASE_MS * 2 ** (attempts - 1), RETRY_MAX_MS)
