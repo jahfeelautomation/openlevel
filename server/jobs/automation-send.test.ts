@@ -180,6 +180,25 @@ test('a run that stops after the provider call is never sent again; the send is 
   expect((await t.timeline()).map((r) => r.payload.status)).toEqual(['uncertain'])
 })
 
+test('a send saved before sending was turned off is still recorded as that send, never as logged only', async () => {
+  const t = await setup(BOTH.slice(0, 1))
+  await t.sending('locA', true)
+  let broken = true
+  const flaky: Database = {
+    query: (sql, params) =>
+      broken && /UPDATE automation_sends/.test(sql) ? Promise.reject(new Error('database went away')) : t.db.query(sql, params),
+  }
+  await t.run(flaky)
+  expect(t.texts).toHaveLength(1)
+
+  broken = false
+  await t.sending('locA', false)
+  await t.resume(new Date('2026-06-01T19:00:00Z'))
+  expect(t.texts).toHaveLength(1)
+  expect((await t.sends())[0]!.status).toBe('uncertain')
+  expect((await t.timeline()).map((r) => r.payload.status)).toEqual(['uncertain'])
+})
+
 test('a provider that never answers is uncertain and never retried; a refusal is failed and the run goes on', async () => {
   const t = await setup(BOTH)
   await t.sending('locA', true)

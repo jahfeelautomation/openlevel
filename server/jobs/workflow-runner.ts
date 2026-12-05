@@ -468,8 +468,12 @@ async function executeRun(
       }
 
       // With the location's automation sending on, a text or email step really sends
-      // (workflows/automation-send/CONTEXT.md). Off, the default, it is only logged, as before.
-      if ((action.type === 'send_sms' || action.type === 'send_email') && (await automationSending(db, run.location_id)).on) {
+      // (workflows/automation-send/CONTEXT.md). Off, the default, it is only logged, as before. A step that
+      // already has a saved send is always recorded as that send, even if sending was turned off since.
+      if (
+        (action.type === 'send_sms' || action.type === 'send_email') &&
+        ((await automationSending(db, run.location_id)).on || (await runsRepo.getSend(run.id, position)))
+      ) {
         const out = await sendStep(deps, runsRepo, claim(), run, action, position, customValues, now())
         if (out.kind === 'hold') return orCurrent(await runsRepo.hold(claim(), out.until))
         const saved = await runsRepo.advance(claim(), out.step, out.effect, new Date(now().getTime() + CLAIM_MS))

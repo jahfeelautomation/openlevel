@@ -56,6 +56,7 @@ No AI takes part. An automation's text is what a person wrote in the step, with 
 | 12 | Every email ends with the business name, its postal address and its own unsubscribe link, with one-click unsubscribe headers. The link only works with its own location; opening it only asks; the button opts the address out, and later emails skip it | `on: each step sends once...`, `an automation email's unsubscribe link...` |
 | 13 | The dry run says what would really be sent, with the same checks, and changes nothing | `the dry run says what would really be sent...` |
 | 14 | Only an owner can change the switch; saving the Sending page never changes it | `only an owner can turn automation sending on or off...` |
+| 15 | A step whose send was saved before sending was turned off is still recorded as that send (uncertain if unconfirmed), never as logged only, and is not sent again | `a send saved before sending was turned off...` |
 
 Tests use stand-in providers only, block every network call, and use made-up numbers (555-01xx) and `example.test`
 addresses.
