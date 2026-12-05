@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Appointment, ContactTaskWithContact } from '../../lib/api'
-import { comingUp, dueToday, nextStep } from './next-step'
+import { comingUp, dueToday, nextBooking, nextStep } from './next-step'
 
 const now = new Date('2026-06-10T15:00:00.000Z')
 function task(id: string, over: Partial<ContactTaskWithContact> = {}): ContactTaskWithContact {
@@ -75,5 +75,16 @@ describe('coming up on Today', () => {
       appt('in-9-days', '2026-06-19T15:00:00.000Z'),
     ]
     expect(comingUp(list, now).map((a) => a.id)).toEqual(['in-an-hour', 'in-3-days'])
+  })
+  it('the Calendar next step is the soonest booking still to happen, even weeks out', () => {
+    const list = [
+      appt('in-9-days', '2026-06-19T15:00:00.000Z'),
+      appt('cancelled-tomorrow', '2026-06-11T15:00:00.000Z', 'cancelled'),
+      appt('no-show-tomorrow', '2026-06-11T16:00:00.000Z', 'no_show'),
+      appt('this-morning', '2026-06-10T09:00:00.000Z'),
+      appt('in-20-days', '2026-06-30T15:00:00.000Z'),
+    ]
+    expect(nextBooking(list, now)?.id).toBe('in-9-days')
+    expect(nextBooking([appt('past', '2026-06-01T09:00:00.000Z')], now)).toBeNull()
   })
 })

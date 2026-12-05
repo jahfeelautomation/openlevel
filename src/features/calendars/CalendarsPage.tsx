@@ -2,6 +2,7 @@ import { ArrowLeft, CalendarDays, ChevronDown, Clock, ExternalLink, Globe, MapPi
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
+import { NextStepCard } from '../../components/ui/next-step-card'
 import { PageSpinner } from '../../components/ui/spinner'
 import {
   type Appointment,
@@ -18,6 +19,7 @@ import { BookingSettingsDialog } from './BookingSettingsDialog'
 import { ChangeTimeDialog } from './ChangeTimeDialog'
 import { NewAppointmentDialog } from './NewAppointmentDialog'
 import { MonthView } from './MonthView'
+import { nextBooking } from '../today/next-step'
 import { hostedUrl } from '../trigger-links/link-ui'
 
 // Full static class strings (no interpolation) so Tailwind keeps them on purge.
@@ -126,6 +128,8 @@ export function CalendarsPage() {
     [appts, selectedCalId],
   )
   const groups = useMemo(() => groupByDay(filtered), [filtered])
+  // The Calendar's next step: the soonest booking still to happen in the calendar shown (design/CONTEXT.md).
+  const upNext = nextBooking(filtered, new Date())
   const selectedCal = selectedCalId ? calById[selectedCalId] : undefined
   const bookingCal = bookingCalId ? calById[bookingCalId] : undefined
 
@@ -226,7 +230,7 @@ export function CalendarsPage() {
       {/* Calendar rail — list pane (full-width on mobile, fixed sidebar on desktop) */}
       <div
         className={cn(
-          'w-full flex-col border-r border-slate-200 bg-white lg:flex lg:w-64 lg:shrink-0',
+          'w-full flex-col border-r border-slate-200 bg-surface lg:flex lg:w-64 lg:shrink-0',
           agendaOpen ? 'hidden' : 'flex',
         )}
       >
@@ -309,13 +313,13 @@ export function CalendarsPage() {
         <button
           type="button"
           onClick={() => setAgendaOpen(false)}
-          className="flex items-center gap-1.5 border-b border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 lg:hidden"
+          className="flex items-center gap-1.5 border-b border-slate-200 bg-surface px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 lg:hidden"
         >
           <ArrowLeft className="h-4 w-4" />
           All Calendars
         </button>
 
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3.5 lg:px-6">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-surface px-4 py-3.5 lg:px-6">
           <div className="min-w-0">
             <h1 className="truncate text-lg font-semibold text-slate-900">
               {selectedCal?.name ?? 'Calendars'}
@@ -344,14 +348,14 @@ export function CalendarsPage() {
               <button
                 type="button"
                 onClick={() => setView('month')}
-                className={cn('rounded px-2.5 py-1 text-xs font-medium transition-colors', view === 'month' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-700')}
+                className={cn('rounded px-2.5 py-1 text-xs font-medium transition-colors', view === 'month' ? 'bg-surface shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-700')}
               >
                 Month
               </button>
               <button
                 type="button"
                 onClick={() => setView('agenda')}
-                className={cn('rounded px-2.5 py-1 text-xs font-medium transition-colors', view === 'agenda' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-700')}
+                className={cn('rounded px-2.5 py-1 text-xs font-medium transition-colors', view === 'agenda' ? 'bg-surface shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-700')}
               >
                 Agenda
               </button>
@@ -392,8 +396,26 @@ export function CalendarsPage() {
           </div>
         )}
 
+        {calendars.length > 0 && (
+          <div className="shrink-0 bg-canvas px-3 py-4 lg:px-6 lg:py-5">
+            <NextStepCard
+              testId="calendar-next-step"
+              label={upNext ? `Next booking · ${formatDayLabel(upNext.starts_at)}, ${formatTime(upNext.starts_at)}` : 'Next booking'}
+              title={upNext ? upNext.title : 'Nothing booked yet'}
+              detail={
+                upNext
+                  ? `With ${contactName(upNext) ?? (upNext.contact_id ? 'a contact' : 'nobody linked yet')}${
+                      upNext.status === 'confirmed' ? ', confirmed.' : upNext.status === 'scheduled' ? ', not confirmed yet.' : '.'
+                    }`
+                  : 'Bookings still to happen show up here. Cancelled and no-show bookings never do.'
+              }
+              action={upNext?.contact_id ? { text: 'Open contact', to: `/contacts/${upNext.contact_id}` } : undefined}
+            />
+          </div>
+        )}
+
         {calendars.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-4 text-slate-500 bg-slate-50">
+          <div className="flex h-full flex-col items-center justify-center gap-4 bg-canvas text-slate-500">
             <CalendarDays className="h-12 w-12 text-slate-300" />
             <div className="text-center">
               <h3 className="text-sm font-medium text-slate-900">No calendars yet</h3>
@@ -407,7 +429,7 @@ export function CalendarsPage() {
         ) : view === 'month' ? (
           <MonthView appts={filtered} calendars={calById} onStatus={setStatusOf} contactName={contactName} />
         ) : (
-          <div className="ol-scroll min-h-0 flex-1 overflow-y-auto bg-slate-50 px-3 py-4 lg:px-6 lg:py-5">
+          <div className="ol-scroll min-h-0 flex-1 overflow-y-auto bg-canvas px-3 py-4 lg:px-6 lg:py-5">
             {filtered.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
                 <CalendarDays className="h-8 w-8" />
@@ -539,7 +561,7 @@ function AppointmentRow({
   return (
     <div
       className={cn(
-        'group rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition-shadow hover:shadow-md',
+        'group rounded-xl border border-slate-200 bg-surface p-3 shadow-sm transition-shadow hover:shadow-md',
         dimmed && 'opacity-60',
       )}
     >

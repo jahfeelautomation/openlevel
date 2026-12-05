@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { Conversation } from '../../lib/api'
-import { assigneeText, countText, filterConversations } from './inbox-view'
+import { assigneeText, conversationsWithDrafts, countText, filterConversations, longestWaiting } from './inbox-view'
 
 const conv = (id: string, over: Partial<Conversation> = {}): Conversation => ({
   id,
@@ -46,5 +46,19 @@ describe('inbox list', () => {
     expect(assigneeText('op_al', team, 'op_me')).toBe('Al Diaz')
     expect(assigneeText('op_gone', team, 'op_me')).toBe('Someone no longer on this team')
     expect(assigneeText('op_al', null, 'op_me')).toBe('Someone on the team')
+  })
+})
+
+describe('the Conversations next step', () => {
+  const waiting = (id: string) => ({ id, contact_id: null, contact_name: id, last_message: 'hi', last_message_at: '2026-06-10T09:00:00Z' })
+  it('is the longest-waiting customer still open here, in the order the server sends', () => {
+    const unanswered = [waiting('closed-since'), waiting('oldest-open'), waiting('newer')]
+    expect(longestWaiting(unanswered, [{ id: 'newer' }, { id: 'oldest-open' }])?.id).toBe('oldest-open')
+  })
+  it('is nothing when everyone has had a reply', () => {
+    expect(longestWaiting([], [{ id: 'a' }])).toBeNull()
+  })
+  it('marks every conversation with an AI reply waiting', () => {
+    expect([...conversationsWithDrafts([{ conversation_id: 'a' }, { conversation_id: 'a' }, { conversation_id: 'b' }])]).toEqual(['a', 'b'])
   })
 })

@@ -30,3 +30,18 @@ export function assigneeText(assignee: string | null, team: TeamMember[] | null,
   if (!person) return 'Someone no longer on this team'
   return person.name?.trim() || 'Team member with no name'
 }
+
+/**
+ * The Conversations next step (design/CONTEXT.md): the customer who has waited longest for a reply. The server
+ * sends the Waiting-for-a-reply list longest wait first (the same list Today shows), so this takes the first
+ * one that is still open in this inbox. Null when everyone has had a reply.
+ */
+export function longestWaiting<T extends { id: string }>(unanswered: T[], open: { id: string }[]): T | null {
+  const ids = new Set(open.map((c) => c.id))
+  return unanswered.find((u) => ids.has(u.id)) ?? null
+}
+
+/** Conversations with an AI reply waiting for a person to approve, edit or reject it. */
+export function conversationsWithDrafts(drafts: { conversation_id: string }[]): Set<string> {
+  return new Set(drafts.map((d) => d.conversation_id))
+}

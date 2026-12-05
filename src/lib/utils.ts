@@ -117,3 +117,13 @@ export function formatPhone(raw?: string | null): string {
   if (ten.length === 10) return `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}`
   return raw
 }
+
+/** How long ago, in words: "just now", "5 minutes ago", "yesterday", "3 days ago". */
+export function sinceText(at: string, now: Date) {
+  const mins = Math.max(0, Math.round((now.getTime() - Date.parse(at)) / 60_000))
+  if (mins < 60) return mins <= 1 ? 'just now' : `${mins} minutes ago`
+  const hours = Math.round(mins / 60)
+  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`
+  const days = Math.round(hours / 24)
+  return days === 1 ? 'yesterday' : `${days} days ago`
+}
