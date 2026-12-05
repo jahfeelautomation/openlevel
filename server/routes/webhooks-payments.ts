@@ -2,10 +2,25 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { paymentReceivedEvent } from '../lib/event-key'
 import { invoiceTotalCents } from '../lib/invoice-math'
+import type { PaymentEvent } from '../lib/payments/provider'
 import { resolvePaymentProvider } from '../lib/payments/resolve'
-import { InvoicesRepo } from '../repos/invoices-repo'
-import { TimelineRepo } from '../repos/timeline-repo'
+import { InvoicesRepo, isOpenInvoice } from '../repos/invoices-repo'
+import type { Invoice, PaymentReviewReason } from '../repos/invoices-repo'
+
+type CompletedPayment = Extract<PaymentEvent, { type: 'payment_completed' }>
+
+/** Why this payment can't be applied to this invoice, or null if it can. A
+ *  missing amount or currency doesn't match. */
+function paymentProblem(invoice: Invoice, payment: CompletedPayment): PaymentReviewReason | null {
+  if (invoice.status === 'void') return 'void'
+  if (!isOpenInvoice(invoice)) return 'already_paid'
+  if (payment.currency?.toLowerCase() !== invoice.currency.toLowerCase()) return 'currency'
+  if (payment.amountCents !== invoiceTotalCents(invoice.items)) return 'amount'
+  return null
+}
 
 /**
  * The URL the processor actually signed over. Square signs the PUBLIC https URL
@@ -29,13 +44,17 @@ function deliveredUrl(c: Context<AppEnv>): string {
  *   POST /webhook/:provider/:locationId   processor event delivery
  *   GET  /success                         where the customer lands after paying
  *
- * A verified payment_completed marks the invoice paid via the same bookkeeping
- * path as a manual record-payment (recordPayment + payment_received timeline).
- * Deliveries are idempotent: processors retry, so an already-paid invoice
- * answers 200 deduped without a second write.
+ * A verified payment marks its invoice paid only if the invoice is open and the
+ * amount and currency match exactly. It uses the same save as a manual payment
+ * (savePayment). Any other payment for an invoice here is saved for a person to
+ * check, and code never applies it later. Processors retry, so the same payment
+ * again answers 200 deduped. We answer 200 only once the result is saved. The
+ * rules are in workflows/invoice-payments/CONTEXT.md.
  */
 export function paymentsWebhookRoute(deps: {
   db: Database
+  /** Starts the "Payment received" automations when a payment is applied. */
+  dispatch?: WorkflowDispatch
   /** Injectable for tests — defaults to the real settings+vault resolver. */
   resolvePayments?: typeof resolvePaymentProvider
 }): Hono<AppEnv> {
@@ -61,28 +80,47 @@ export function paymentsWebhookRoute(deps: {
     const event = resolved.provider.parseEvent(rawBody)
     if (event.type !== 'payment_completed') return c.json({ ok: true, ignored: true })
 
-    // Stripe round-trips our invoice id in signed metadata; Square only echoes
-    // its order id, which we stored on the invoice when the link was minted.
     const repo = new InvoicesRepo(deps.db, locationId)
-    const invoice = event.invoiceId
-      ? await repo.get(event.invoiceId)
-      : await repo.findByCheckoutExternalId(event.externalId)
-    // Unknown invoice: 200 so the processor stops retrying a delivery we will
-    // never be able to apply (e.g. the invoice was deleted after link creation).
-    if (!invoice) return c.json({ ok: true, ignored: true })
-    if (invoice.paid_at) return c.json({ ok: true, deduped: true })
+    // Check, then save. If the invoice changed in between, nothing is saved, so
+    // check it again. If that happens twice, ask the processor to retry.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // Stripe round-trips our invoice id in signed metadata; Square only echoes
+      // its order id, so that one is matched through the links we saved.
+      const invoice = event.invoiceId
+        ? await repo.get(event.invoiceId)
+        : await repo.findByCheckoutLink(providerName, event.externalId)
+      // It doesn't match an invoice here. Answer 200, so the processor stops
+      // sending a payment we can't apply.
+      if (!invoice) return c.json({ ok: true, ignored: true })
+      // Already applied. Start the automations again: if the first delivery failed to
+      // start them, this retry does, and the event key stops a second run.
+      if (invoice.provider_payment_id === event.paymentId) {
+        await deps.dispatch?.(paymentReceivedEvent(locationId, invoice))
+        return c.json({ ok: true, deduped: true })
+      }
 
-    const paid = await repo.recordPayment(invoice.id, event.method)
-    if (paid?.contact_id) {
-      await new TimelineRepo(deps.db, locationId).add({
-        contactId: paid.contact_id,
-        type: 'payment_received',
-        refTable: 'invoices',
-        refId: paid.id,
-        payload: { number: paid.number, total_cents: invoiceTotalCents(paid.items), method: event.method },
-      })
+      const reason = paymentProblem(invoice, event)
+      if (reason) {
+        const added = await repo.addPaymentReview({
+          invoiceId: invoice.id,
+          provider: providerName,
+          paymentId: event.paymentId,
+          amountCents: event.amountCents,
+          currency: event.currency,
+          reason,
+        })
+        return c.json(added ? { ok: true, review: reason } : { ok: true, deduped: true })
+      }
+
+      const paid = await repo.savePayment(invoice, providerName, event.paymentId)
+      if (paid) {
+        await deps.dispatch?.(paymentReceivedEvent(locationId, paid))
+        return c.json({ ok: true })
+      }
+      if (await repo.hasPaymentReview(providerName, event.paymentId))
+        return c.json({ ok: true, deduped: true })
     }
-    return c.json({ ok: true })
+    return c.json({ error: 'the invoice kept changing, please retry' }, 500)
   })
 
   // Where the processor's hosted page sends the customer afterwards. Honest

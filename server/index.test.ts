@@ -52,7 +52,9 @@ test('createApp threads the gateway text rail into the assistant /confirm send_t
   const CONTACT = { id: 'c1', location_id: 'locA', name: 'Jane Doe', phones: ['+16025551234'], emails: [], tags: [] }
   db.enqueue([{ id: 'locA' }]) // locationAccess: hasAccess -> granted
   db.enqueue([CONTACT]) // resolve(confirm) -> prepareText -> contacts.get
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([CONTACT]) // perform -> prepareText -> contacts.get
+  db.enqueue([]) // not opted out of texts (STOP check)
   const calls: Array<{ e164: string; body: string; nonce: string }> = []
   const sendText: SendTextFn = async (e164, body, nonce) => {
     calls.push({ e164, body, nonce })

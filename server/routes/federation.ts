@@ -15,6 +15,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { Hono } from 'hono'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import type { ClaudeClient } from '../lib/anthropic'
 import {
   OPENLEVEL_CARD,
@@ -44,6 +45,8 @@ export interface FederationRouteDeps {
   sendText?: SendTextFn
   /** Injectable clock (tests pin it; production passes nothing). */
   now?: () => Date
+  /** Starts the live automations for a confirmed booking. */
+  dispatch?: WorkflowDispatch
 }
 
 /** Constant-time string compare via fixed-length sha256 digests (timingSafeEqual
@@ -210,7 +213,10 @@ export function federationRoute(deps: FederationRouteDeps) {
     } else {
       action = { verb: parsed.data.verb, params: parsed.data.params }
     }
-    const r = await confirmOperatorWrite({ db: deps.db, locationId: loc, sendText: deps.sendText, now }, action)
+    const r = await confirmOperatorWrite(
+      { db: deps.db, locationId: loc, sendText: deps.sendText, now, workflowDispatch: deps.dispatch },
+      action,
+    )
     if (!r.ok) return c.json({ ok: false, reason: 'rejected', detail: r.message } satisfies ConfirmResult, 200)
     return c.json({ ok: true, detail: r.message } satisfies ConfirmResult, 200)
   })

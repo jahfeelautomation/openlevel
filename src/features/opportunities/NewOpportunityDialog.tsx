@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useRef, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
@@ -8,7 +8,10 @@ import { formatPhone } from '../../lib/utils'
 const selectClass =
   'h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-sm transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30'
 
-/** Modal to create a deal. Pre-selects the column the "+" was clicked from. */
+/**
+ * Modal to create a deal. Pre-selects the column the "+" was clicked from.
+ * A refusal keeps the form open with what was typed and shows why. Create sends once, however fast it is clicked.
+ */
 export function NewOpportunityDialog({
   stages,
   contacts,
@@ -20,22 +23,32 @@ export function NewOpportunityDialog({
   contacts: Contact[]
   defaultStageId: string
   onCancel: () => void
-  onCreate: (input: Omit<NewOpportunity, 'pipelineId'>) => Promise<void>
+  /** Resolves to the reason to show when the server refused, or null when done. */
+  onCreate: (input: Omit<NewOpportunity, 'pipelineId'>) => Promise<string | null>
 }) {
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
   const [stageId, setStageId] = useState(defaultStageId)
   const [contactId, setContactId] = useState('')
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // A ref, not state: two clicks in the same instant both see state from before either one.
+  const sending = useRef(false)
+  // A stage deleted while the form was open is no longer offered; the person picks one again.
+  const stageOk = stages.some((s) => s.id === stageId)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!name.trim() || saving) return
+    if (!name.trim() || !stageOk || sending.current) return
+    sending.current = true
     setSaving(true)
+    setError(null)
     const valueCents = Math.round((Number.parseFloat(value) || 0) * 100)
     try {
-      await onCreate({ name: name.trim(), stageId, valueCents, contactId: contactId || null })
+      const said = await onCreate({ name: name.trim(), stageId, valueCents, contactId: contactId || null })
+      if (said) setError(said)
     } finally {
+      sending.current = false
       setSaving(false)
     }
   }
@@ -81,10 +94,15 @@ export function NewOpportunityDialog({
               <Label htmlFor="opp-stage">Stage</Label>
               <select
                 id="opp-stage"
-                value={stageId}
+                value={stageOk ? stageId : ''}
                 onChange={(e) => setStageId(e.target.value)}
                 className={selectClass}
               >
+                {!stageOk && (
+                  <option value="" disabled>
+                    Choose a stage
+                  </option>
+                )}
                 {stages.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -110,13 +128,19 @@ export function NewOpportunityDialog({
               ))}
             </select>
           </div>
+
+          {error && (
+            <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              {error}
+            </p>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3.5">
           <Button type="button" variant="outline" size="sm" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" disabled={!name.trim() || saving}>
+          <Button type="submit" size="sm" disabled={!name.trim() || !stageOk || saving}>
             {saving ? 'Creating…' : 'Create opportunity'}
           </Button>
         </div>

@@ -111,7 +111,7 @@ export function CallsPage() {
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
         <div>
-          <h1 className="text-base font-semibold text-slate-900">Calls</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-ink">Calls</h1>
           <p className="text-xs text-slate-500">
             Click-to-call and the AI voice agent, on this sub-account's own provider.
           </p>

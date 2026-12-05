@@ -77,7 +77,7 @@ export function SettingsLayout() {
     <div className="flex h-full min-h-0 flex-col lg:flex-row">
       <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white lg:w-64 lg:border-b-0 lg:border-r">
         <div className="border-b border-slate-200 px-4 py-3 lg:px-5 lg:py-4">
-          <h1 className="text-base font-semibold text-slate-900">Settings</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-ink">Settings</h1>
           <p className="text-xs text-slate-500">Configure this sub-account</p>
         </div>
         <nav className="ol-scroll flex gap-1 overflow-x-auto p-2 lg:flex-1 lg:flex-col lg:overflow-x-visible lg:overflow-y-auto lg:p-3">

@@ -1,3 +1,4 @@
+import { renderTemplate as renderInEditor } from '../../src/features/templates/templates-meta'
 import { MERGE_FIELDS, renderTemplate } from './merge-fields'
 
 const derek = { first_name: 'Derek', last_name: 'Sull', name: 'Jordan Doe' }
@@ -80,5 +81,49 @@ test('a 2-arg call leaves every custom_values token verbatim (back-compat)', () 
   expect(renderTemplate('Hi {{first_name}} {{custom_values.x}}', derek)).toBe(
     'Hi Derek {{custom_values.x}}',
   )
+})
+
+// Nothing in the app saves a first or last name yet, so most contacts have only a full name.
+const nameOnly = (name: string | null) => ({ first_name: null, last_name: null, name })
+
+test('with only a full name saved, first_name is its first word and last_name the rest', () => {
+  expect(renderTemplate('Hi {{first_name}}!', nameOnly('Nina Proofstep'))).toBe('Hi Nina!')
+  expect(renderTemplate('{{last_name}} family', nameOnly('Nina Proofstep'))).toBe('Proofstep family')
+  expect(renderTemplate('{{first_name}} / {{last_name}}', nameOnly('Mary Ann Smith'))).toBe('Mary / Ann Smith')
+})
+
+test('a one-word full name gives a first name and an empty last name', () => {
+  expect(renderTemplate('Hi {{first_name}} {{last_name}}!', nameOnly('Cher'))).toBe('Hi Cher!')
+})
+
+test('extra spaces in the full name are ignored', () => {
+  expect(renderTemplate('{{first_name}}|{{last_name}}', nameOnly('  Nina   Proofstep  '))).toBe('Nina|Proofstep')
+})
+
+test('a saved first or last name wins over the full name', () => {
+  expect(renderTemplate('{{first_name}} {{last_name}}', derek)).toBe('Derek Sull')
+  expect(
+    renderTemplate('{{first_name}} {{last_name}}', { first_name: 'Derek', last_name: null, name: 'Derek Lane' }),
+  ).toBe('Derek Lane')
+  expect(renderTemplate('{{first_name}}', { first_name: '  ', last_name: null, name: 'Nina Proofstep' })).toBe('Nina')
+})
+
+test('with no name at all, first_name and last_name still come out empty', () => {
+  expect(renderTemplate('Hi {{first_name}} {{last_name}}, there', nameOnly(null))).toBe('Hi, there')
+  expect(renderTemplate('Hi {{first_name}}, there', nameOnly('   '))).toBe('Hi, there')
+})
+
+test('the editor preview renders names the same way as the server', () => {
+  const contacts = [
+    derek,
+    nameOnly('Nina Proofstep'),
+    nameOnly('Mary Ann Smith'),
+    nameOnly('Cher'),
+    nameOnly(null),
+    { first_name: 'Derek', last_name: null, name: 'Derek Lane' },
+    { first_name: '  ', last_name: null, name: 'Nina Proofstep' },
+  ]
+  const body = 'Hi {{first_name}} {{last_name}} ({{name}}), {{custom_values.x}}'
+  for (const c of contacts) expect(renderInEditor(body, c, { x: 'y' })).toBe(renderTemplate(body, c, { x: 'y' }))
 })
 

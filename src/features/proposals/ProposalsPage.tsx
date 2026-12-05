@@ -233,7 +233,7 @@ export function ProposalsPage() {
               <>
                 <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
                   <div className="flex min-w-0 items-center gap-2">
-                    <h1 className="truncate text-base font-semibold text-slate-900">
+                    <h1 className="truncate text-xl font-semibold tracking-tight text-ink">
                       {draft.title.trim() || 'Untitled proposal'}
                     </h1>
                     <Badge variant={statusMeta(selected.status).badge}>

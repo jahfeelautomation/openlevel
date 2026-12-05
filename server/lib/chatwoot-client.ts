@@ -4,9 +4,11 @@
  * so the caller can tell a clear refusal from an uncertain result.
  */
 
-export class ChatwootSendError extends Error {
-  constructor(readonly status: number) {
-    super(`chatwoot send failed: ${status}`)
+import { ProviderError } from './provider-call'
+
+export class ChatwootSendError extends ProviderError {
+  constructor(status: number) {
+    super('chatwoot', status)
   }
 }
 

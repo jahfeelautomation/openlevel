@@ -1,6 +1,7 @@
 import type { sendChatwootMessage } from '../lib/chatwoot-client'
 import { generateAgentText } from '../lib/agent-engine'
 import { sendOutboundMessage } from '../lib/outbound'
+import { textsBlocked } from '../lib/text-opt-out'
 import { resolveSecret as defaultResolveSecret } from '../lib/vault'
 import type { Database } from '../db/database'
 import { ConversationsRepo } from '../repos/conversations-repo'
@@ -75,6 +76,11 @@ export async function handleAgentReply(
   const slug = location.client_slug ?? location.slug
   const apiKey = getSecret(`${slug}:anthropic:api_key`)
   if (!apiKey) return { mode, text: '', skipped: 'no anthropic api key for this client' }
+
+  // Someone who texted STOP gets no reply, so the assistant writes none (workflows/opt-outs/CONTEXT.md).
+  if (await textsBlocked(db, payload.locationId, payload.contactId)) {
+    return { mode, text: '', skipped: 'this person texted STOP' }
+  }
 
   const sendKey = payload.messageId ? `auto:${payload.messageId}` : null
   let inboundId: string | null = null

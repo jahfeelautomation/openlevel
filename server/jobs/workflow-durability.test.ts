@@ -7,7 +7,7 @@ import { PgliteDatabase } from '../db/pglite-database'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import { WorkflowRunsRepo, claimDueRun } from '../repos/workflow-runs-repo'
 import { type WorkflowActionInput, WorkflowsRepo } from '../repos/workflows-repo'
-import { registerWorkflowDispatchWorker } from './boss'
+import { enqueueWorkflowEvent, registerWorkflowDispatchWorker } from './boss'
 import { dispatchWorkflowEvent } from './workflow-dispatcher'
 import { MAX_ATTEMPTS, resumeDueRuns, runWorkflow } from './workflow-runner'
 
@@ -77,6 +77,41 @@ class DiesAfter implements Database {
     }
     return rows
   }
+}
+
+class FailedJob extends Error {
+  constructor(readonly job: { id: string; data: object }) {
+    super('job failed')
+  }
+}
+
+/** Stands in for pg-boss. Every job sent gets a new ID, as in the real queue. */
+async function fakeQueue(db: Database) {
+  let jobs: { id: string; data: object }[] = []
+  let sent = 0
+  let handler: (jobs: { id: string; data: object }[]) => Promise<void> = async () => {}
+  const queue = {
+    send: async (_queue: string, data: object) => {
+      jobs.push({ id: `job-${++sent}`, data: structuredClone(data) })
+      return `job-${sent}`
+    },
+    work: async (_queue: string, _opts: unknown, h: typeof handler) => {
+      handler = h
+      return 'worker'
+    },
+  } as unknown as PgBoss
+  await registerWorkflowDispatchWorker(queue, { db, now: at(0) })
+  const deliver = async () => {
+    const batch = jobs
+    jobs = []
+    for (const job of batch) {
+      await handler([job]).catch(() => {
+        throw new FailedJob(job)
+      })
+    }
+    return batch
+  }
+  return { queue, deliver }
 }
 
 /** Rejects matching statements without running them, for the first `times` hits. */
@@ -235,6 +270,40 @@ describe('retries', () => {
     expect(await activityCount(db)).toBe(1)
 
     await deliver([{ id: 'job-2', data: event }])
+    expect(await activityCount(db)).toBe(2)
+  })
+
+  test('the same event queued twice starts the automation once', async () => {
+    const { db, addWorkflow } = await setup()
+    await addWorkflow([sms('hi')])
+    const { queue, deliver } = await fakeQueue(db)
+    const first = { ...event, eventKey: 'contact_created:form_submission:s1' }
+
+    await enqueueWorkflowEvent(queue, first)
+    await enqueueWorkflowEvent(queue, first)
+    await deliver()
+    expect(await activityCount(db)).toBe(1)
+
+    // Another submission from the same contact is a new event.
+    await enqueueWorkflowEvent(queue, { ...event, eventKey: 'contact_created:form_submission:s2' })
+    await deliver()
+    expect(await activityCount(db)).toBe(2)
+  })
+
+  test('queueing a dead-letter copy again starts only the automations that never got a run', async () => {
+    const { db, addWorkflow } = await setup()
+    await addWorkflow([sms('one')])
+    await addWorkflow([sms('two')])
+    const flaky = new Rejects(db, /INSERT INTO workflow_runs/, 1)
+    const { queue, deliver } = await fakeQueue(flaky)
+
+    await enqueueWorkflowEvent(queue, { ...event, eventKey: 'contact_created:form_submission:s1' })
+    const [failed] = await deliver().catch((e: FailedJob) => [e.job])
+    expect(await activityCount(db)).toBe(1)
+
+    // pg-boss copies only the data to the dead-letter queue, so the job ID is new.
+    await queue.send('workflow.dispatch', structuredClone(failed?.data ?? {}))
+    await deliver()
     expect(await activityCount(db)).toBe(2)
   })
 

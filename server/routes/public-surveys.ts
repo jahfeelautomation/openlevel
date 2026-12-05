@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { eventKey, tagAddedEvent } from '../lib/event-key'
 import { readAllFields } from '../lib/page-html'
 import { renderSurveyNotFound, renderSurveyPage } from '../lib/survey-page'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -85,10 +86,13 @@ export function publicSurveysRoute(deps: {
     )
 
     const tag = typeof survey.content.tag === 'string' ? survey.content.tag : undefined
-    if (tag) await contactsRepo.addTag(contact.id, tag)
+    if (tag) {
+      const { addId } = await contactsRepo.addTagReporting(contact.id, tag, `survey:${slug}`)
+      if (addId) await deps.dispatch?.(tagAddedEvent(loc, contact.id, tag, addId))
+    }
 
     // STORE the raw answers — the operator submissions viewer reads these back.
-    await new SurveySubmissionsRepo(deps.db, loc).create({
+    const submission = await new SurveySubmissionsRepo(deps.db, loc).create({
       surveyId: survey.id,
       contactId: contact.id,
       values,
@@ -96,6 +100,7 @@ export function publicSurveysRoute(deps: {
 
     await surveysRepo.incrementSubmissions(survey.id)
     await new TimelineRepo(deps.db, loc).add({
+      actor: { type: 'public' },
       contactId: contact.id,
       type: 'survey_submission',
       refTable: 'surveys',
@@ -105,8 +110,18 @@ export function publicSurveysRoute(deps: {
 
     // Drive the capture → automation loop: a completed survey can start its own
     // dedicated workflow AND the generic new-contact ones.
-    await deps.dispatch?.({ locationId: loc, triggerType: 'survey_submitted', contactId: contact.id })
-    await deps.dispatch?.({ locationId: loc, triggerType: 'contact_created', contactId: contact.id })
+    await deps.dispatch?.({
+      locationId: loc,
+      triggerType: 'survey_submitted',
+      contactId: contact.id,
+      eventKey: eventKey('survey_submitted', 'survey_submission', submission.id),
+    })
+    await deps.dispatch?.({
+      locationId: loc,
+      triggerType: 'contact_created',
+      contactId: contact.id,
+      eventKey: eventKey('contact_created', 'survey_submission', submission.id),
+    })
 
     return c.json({ ok: true, contactId: contact.id })
   })

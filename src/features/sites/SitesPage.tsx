@@ -243,7 +243,7 @@ export function SitesPage() {
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="truncate text-base font-semibold text-slate-900">
+                  <h1 className="truncate text-xl font-semibold tracking-tight text-ink">
                     {selectedFunnel.name}
                   </h1>
                   <Badge variant={isPublished ? 'green' : 'slate'}>

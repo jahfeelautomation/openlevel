@@ -1,10 +1,10 @@
 import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
-import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { callStats } from '../lib/call-math'
+import { publicOrigin } from '../lib/public-origin'
 import { resolveVoiceProvider } from '../lib/voice/resolve'
 import { CallsRepo } from '../repos/calls-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -13,15 +13,6 @@ const placeCallSchema = z.object({
   contactId: z.string().min(1),
 })
 
-/** The public origin as the outside world sees it — behind Traefik the node
- *  server sees http://, so restore the scheme from X-Forwarded-Proto. Twilio
- *  signs its status callbacks over this exact URL. */
-function publicOrigin(c: Context<AppEnv>): string {
-  const url = new URL(c.req.url)
-  const proto = c.req.header('x-forwarded-proto')
-  if (proto) url.protocol = `${proto}:`
-  return url.origin
-}
 
 /**
  * The call log + click-to-call (Module 52). Mounted behind operatorAuth +

@@ -12,10 +12,13 @@
 // Every tool here reads, adds or edits. Taking off a tag and clearing a custom
 // field count as edits.
 //
-// Creating an opportunity fires the opportunity_created trigger, the same as in
-// the web app, so any live workflow on that trigger will run. Workflow SMS and
-// email steps are recorded on the timeline, not delivered. Check this note
-// before connecting a carrier to the workflow runner.
+// These tools start automations the same way the web app does, so any live
+// workflow on that trigger will run: create_contact (new contact), add_tag (tag
+// added), create_opportunity (deal created), update_opportunity (deal moved to a
+// stage, or deal status changed) and update_task with completed (task
+// completed). A new contact that matches an existing phone or email starts
+// nothing. Workflow SMS and email steps are recorded on the timeline, not
+// delivered. Check this note before connecting a carrier to the workflow runner.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
@@ -207,8 +210,8 @@ export function buildServer(client) {
       const given = (...keys) => keys.some((k) => patch[k] !== undefined)
       const kinds = [given('stageId'), given('status'), given('name', 'valueCents', 'contactId')].filter(Boolean).length
       if (kinds === 0) throw new Error('give at least one field to change')
-      // The API applies only one of these per request and still answers ok, so a
-      // mixed call would report changes that were never saved.
+      // The API refuses a mixed change too. Checking here as well keeps this safe
+      // with an older API, which saved only one kind of change and still said ok.
       if (kinds > 1) {
         throw new Error(
           'one kind of change per call: stageId, or status, or details (name, valueCents, contactId). Nothing was changed. Send each as its own call.',

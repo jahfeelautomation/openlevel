@@ -8,6 +8,12 @@ export interface Operator {
   password_hash: string
 }
 
+/** What the team list shows about a person: nothing that could sign in as them. */
+export interface TeamMember {
+  id: string
+  name: string | null
+}
+
 export interface Location {
   id: string
   name: string
@@ -47,6 +53,19 @@ export class OperatorsRepo {
       [operatorId, locationId],
     )
     return rows.length > 0
+  }
+
+  /** The people with access to one location, for picking a contact owner. Only id
+   *  and name leave this method: never email, role or password hash. */
+  listTeam(locationId: string): Promise<TeamMember[]> {
+    return this.db.query<TeamMember>(
+      `SELECT o.id, o.name
+         FROM operators o
+         JOIN operator_locations ol ON ol.operator_id = o.id
+        WHERE ol.location_id = $1
+        ORDER BY lower(o.name) NULLS LAST, o.id`,
+      [locationId],
+    )
   }
 
   listLocations(operatorId: string): Promise<Location[]> {

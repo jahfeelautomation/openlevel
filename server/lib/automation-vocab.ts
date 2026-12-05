@@ -11,9 +11,14 @@ export const TRIGGER_TYPES = [
   'trigger_link_clicked',
   'survey_submitted',
   'proposal_signed',
+  'tag_added',
+  'deal_stage_changed',
+  'deal_status_changed',
+  'payment_received',
+  'task_completed',
 ] as const
 
-export const ACTION_TYPES = ['send_sms', 'send_email', 'add_tag', 'wait'] as const
+export const ACTION_TYPES = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'assign_owner', 'wait'] as const
 
 export type TriggerType = (typeof TRIGGER_TYPES)[number]
 export type ActionType = (typeof ACTION_TYPES)[number]
@@ -26,11 +31,20 @@ export const TRIGGER_LABELS: Record<TriggerType, string> = {
   trigger_link_clicked: 'Trigger link clicked',
   survey_submitted: 'Survey submitted',
   proposal_signed: 'Proposal signed',
+  tag_added: 'Tag added',
+  deal_stage_changed: 'Deal moved to a stage',
+  deal_status_changed: 'Deal status changed',
+  payment_received: 'Payment received',
+  task_completed: 'Task completed',
 }
 
 export const ACTION_LABELS: Record<ActionType, string> = {
   send_sms: 'Send SMS',
   send_email: 'Send email',
   add_tag: 'Add tag',
+  remove_tag: 'Remove tag',
+  create_task: 'Create a task',
+  move_deal: 'Move a deal',
+  assign_owner: 'Assign someone',
   wait: 'Wait',
 }

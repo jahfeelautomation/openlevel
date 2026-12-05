@@ -51,12 +51,43 @@ export class AppointmentsRepo extends LocationScopedRepo {
     return rows[0]
   }
 
-  async create(input: AppointmentInput): Promise<Appointment> {
+  /**
+   * The first live appointment on this calendar that overlaps [startsAt, endsAt),
+   * leaving out `exceptId`. Touching ends (one ends as the next starts) don't count.
+   * Used to say which appointment blocked a save.
+   */
+  async findOverlap(
+    calendarId: string,
+    startsAt: string,
+    endsAt: string,
+    exceptId = '',
+  ): Promise<Appointment | undefined> {
+    const rows = await this.scopedSelect<Appointment>(
+      `SELECT * FROM appointments
+        WHERE calendar_id=$2 AND id <> $5 AND status <> 'cancelled'
+          AND starts_at < $4::timestamptz AND ends_at > $3::timestamptz
+        ORDER BY starts_at LIMIT 1`,
+      [calendarId, startsAt, endsAt, exceptId],
+    )
+    return rows[0]
+  }
+
+  /**
+   * Book an appointment, unless it would overlap another live appointment on the
+   * same calendar. The check is part of the insert, so it is one SQL statement.
+   * Returns undefined when it overlaps; `findOverlap` says with what.
+   */
+  async create(input: AppointmentInput): Promise<Appointment | undefined> {
     const id = nanoid()
     const rows = await this.scopedWrite<Appointment>(
       `INSERT INTO appointments
         (id, location_id, calendar_id, contact_id, title, starts_at, ends_at, location_text, notes)
-       VALUES ($2,$1,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+       SELECT $2::text, $1::text, $3::text, $4::text, $5::text, $6::timestamptz, $7::timestamptz, $8::text, $9::text
+        WHERE NOT EXISTS (
+          SELECT 1 FROM appointments o
+           WHERE o.location_id=$1 AND o.calendar_id=$3 AND o.status <> 'cancelled'
+             AND o.starts_at < $7::timestamptz AND o.ends_at > $6::timestamptz)
+       RETURNING *`,
       [
         id,
         input.calendarId,
@@ -68,25 +99,48 @@ export class AppointmentsRepo extends LocationScopedRepo {
         input.notes ?? null,
       ],
     )
-    return rows[0]!
+    return rows[0]
   }
 
-  /** Move an appointment to a new time (drag or edit). */
-  async reschedule(id: string, startsAt: string, endsAt: string): Promise<Appointment | undefined> {
+  /**
+   * Change an appointment's times, status, or both, in one SQL statement, so a
+   * change saves all of its parts or none. The overlap check runs only when the
+   * result holds time (not cancelled) and either the times change or the
+   * appointment was cancelled. So marking two appointments that already overlap
+   * as done, or cancelling one, is never blocked. Returns undefined when the
+   * appointment isn't in this location or the change would overlap.
+   */
+  async edit(
+    id: string,
+    change: { startsAt?: string; endsAt?: string; status?: string },
+  ): Promise<Appointment | undefined> {
     const rows = await this.scopedWrite<Appointment>(
-      `UPDATE appointments SET starts_at=$2, ends_at=$3, updated_at=now()
-       WHERE location_id=$1 AND id=$4 RETURNING *`,
-      [startsAt, endsAt, id],
+      `UPDATE appointments a SET
+          starts_at = COALESCE($2::timestamptz, a.starts_at),
+          ends_at = COALESCE($3::timestamptz, a.ends_at),
+          status = COALESCE($4::text, a.status),
+          updated_at = now()
+        WHERE a.location_id=$1 AND a.id=$5
+          AND COALESCE($3::timestamptz, a.ends_at) > COALESCE($2::timestamptz, a.starts_at)
+          AND (
+            COALESCE($4::text, a.status) = 'cancelled'
+            OR (a.status <> 'cancelled'
+                AND COALESCE($2::timestamptz, a.starts_at) = a.starts_at
+                AND COALESCE($3::timestamptz, a.ends_at) = a.ends_at)
+            OR NOT EXISTS (
+              SELECT 1 FROM appointments o
+               WHERE o.location_id=$1 AND o.calendar_id=a.calendar_id AND o.id <> a.id
+                 AND o.status <> 'cancelled'
+                 AND o.starts_at < COALESCE($3::timestamptz, a.ends_at)
+                 AND o.ends_at > COALESCE($2::timestamptz, a.starts_at)))
+        RETURNING *`,
+      [change.startsAt ?? null, change.endsAt ?? null, change.status ?? null, id],
     )
     return rows[0]
   }
 
-  async setStatus(id: string, status: string): Promise<Appointment | undefined> {
-    const rows = await this.scopedWrite<Appointment>(
-      `UPDATE appointments SET status=$2, updated_at=now()
-       WHERE location_id=$1 AND id=$3 RETURNING *`,
-      [status, id],
-    )
-    return rows[0]
+  /** Set only the status. Same checks as `edit`. */
+  setStatus(id: string, status: string): Promise<Appointment | undefined> {
+    return this.edit(id, { status })
   }
 }

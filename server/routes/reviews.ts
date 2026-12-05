@@ -74,6 +74,7 @@ export function reviewsRoute(deps: {
 
     if (request.contact_id) {
       await new TimelineRepo(deps.db, loc).add({
+        actor: { type: 'person', operatorId: c.get('operatorId') },
         contactId: request.contact_id,
         type: 'review_request',
         refTable: 'review_requests',

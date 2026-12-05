@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { eventKey, tagAddedEvent } from '../lib/event-key'
 import { renderFormNotFound, renderFormPage } from '../lib/form-page'
 import { readFields } from '../lib/page-html'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -84,11 +85,14 @@ export function publicFormsRoute(deps: {
     )
 
     const tag = typeof form.content.tag === 'string' ? form.content.tag : undefined
-    if (tag) await contactsRepo.addTag(contact.id, tag)
+    if (tag) {
+      const { addId } = await contactsRepo.addTagReporting(contact.id, tag, `form:${slug}`)
+      if (addId) await deps.dispatch?.(tagAddedEvent(loc, contact.id, tag, addId))
+    }
 
     // STORE the submission — the form's distinguishing capability. The operator
     // submissions viewer reads these raw values back per form.
-    await new FormSubmissionsRepo(deps.db, loc).create({
+    const submission = await new FormSubmissionsRepo(deps.db, loc).create({
       formId: form.id,
       contactId: contact.id,
       values,
@@ -96,6 +100,7 @@ export function publicFormsRoute(deps: {
 
     await formsRepo.incrementSubmissions(form.id)
     await new TimelineRepo(deps.db, loc).add({
+      actor: { type: 'public' },
       contactId: contact.id,
       type: 'form_submission',
       refTable: 'forms',
@@ -104,7 +109,12 @@ export function publicFormsRoute(deps: {
     })
 
     // Drive the capture → automation loop: a live contact_created workflow runs.
-    await deps.dispatch?.({ locationId: loc, triggerType: 'contact_created', contactId: contact.id })
+    await deps.dispatch?.({
+      locationId: loc,
+      triggerType: 'contact_created',
+      contactId: contact.id,
+      eventKey: eventKey('contact_created', 'form_submission', submission.id),
+    })
 
     return c.json({ ok: true, contactId: contact.id })
   })

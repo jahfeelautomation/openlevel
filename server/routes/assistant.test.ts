@@ -153,7 +153,9 @@ test('/confirm refuses a verb that is not a known write tool, touching nothing',
 test('/confirm with send_text reaches the injected rail with the DERIVED e164 + echoed nonce, and reports its result', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT]) // resolve(confirm) -> prepareText -> contacts.get
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([TEXT_CONTACT]) // perform -> prepareText -> contacts.get
+  db.enqueue([]) // not opted out of texts (STOP check)
   const { fn, calls } = fakeSendText({ ok: true, messageId: 'gw1' })
   const res = await postJson(harness(db, { sendText: fn }), '/confirm', {
     // a forged e164 in the payload must be ignored — destination comes from the contact
@@ -170,7 +172,9 @@ test('/confirm with send_text reaches the injected rail with the DERIVED e164 + 
 test('/confirm with send_text on a server with no rail reports it is not set up, never a false send', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT])
+  db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([TEXT_CONTACT])
+  db.enqueue([]) // not opted out of texts (STOP check)
   const res = await postJson(harness(db, {}), '/confirm', {
     verb: 'send_text',
     params: { contactId: 'c1', body: 'Hi', nonce: 'n1' },

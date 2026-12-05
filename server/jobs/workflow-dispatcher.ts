@@ -11,7 +11,18 @@ export interface WorkflowEvent {
   locationId: string
   triggerType: TriggerType
   contactId: string | null
+  /** Identifies the event however many times it is queued. Build it with `eventKey()`. */
+  eventKey: string
+  /** For `tag_added`: the tag that was added. Only automations listening for it start. */
+  tag?: string
+  /** For `deal_stage_changed`: the stage the deal moved into. Only automations for it start. */
+  stageId?: string
+  /** For `deal_status_changed`: the deal's new status. Only automations for it start. */
+  dealStatus?: string
 }
+
+/** An event as read from the queue. Jobs queued before events had keys have none. */
+export type QueuedWorkflowEvent = Omit<WorkflowEvent, 'eventKey'> & { eventKey?: string }
 
 /**
  * What a route calls when something happens that workflows can trigger on. In
@@ -33,17 +44,29 @@ export type WorkflowDispatch = (event: WorkflowEvent) => void | Promise<void>
  * here.
  *
  * One workflow that can't start doesn't hold up the others: the rest are tried
- * first, then this throws so the event is retried. `eventKey` identifies the
- * event across those retries, so a workflow it already started isn't run twice.
+ * first, then this throws so the event is retried. The event's key means a
+ * workflow it already started isn't run twice. `opts.eventKey` is used only when
+ * the event has no key of its own.
  */
 export async function dispatchWorkflowEvent(
   deps: WorkflowRunnerDeps,
-  event: WorkflowEvent,
+  event: QueuedWorkflowEvent,
   opts: { eventKey?: string } = {},
 ): Promise<WorkflowRun[]> {
-  const live = await new WorkflowsRepo(deps.db, event.locationId).listLiveByTrigger(
+  const listening = await new WorkflowsRepo(deps.db, event.locationId).listLiveByTrigger(
     event.triggerType,
   )
+  // A "Tag added" automation listens for one tag, a "Deal moved to a stage"
+  // automation for one stage, and a "Deal status changed" automation for one status.
+  // An event without one starts none of them.
+  const live =
+    event.triggerType === 'tag_added'
+      ? listening.filter((w) => w.trigger_config?.tag === event.tag)
+      : event.triggerType === 'deal_stage_changed'
+        ? listening.filter((w) => w.trigger_config?.stageId === event.stageId)
+        : event.triggerType === 'deal_status_changed'
+          ? listening.filter((w) => w.trigger_config?.status === event.dealStatus)
+          : listening
 
   const runs: WorkflowRun[] = []
   const errors: unknown[] = []
@@ -58,7 +81,7 @@ export async function dispatchWorkflowEvent(
             contactId: event.contactId,
             triggerType: event.triggerType,
           },
-          { requiresLive: true, eventKey: opts.eventKey },
+          { requiresLive: true, eventKey: event.eventKey ?? opts.eventKey },
         ),
       )
     } catch (err) {

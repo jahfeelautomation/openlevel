@@ -58,6 +58,13 @@ CREATE INDEX IF NOT EXISTS contacts_live ON contacts(location_id) WHERE archived
 -- unknown_state rather than guessing a timezone (an Arizona guess would wave a
 -- too-late North-Carolina text through). Bryan's leads are AZ + NC today.
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS state text;
+-- Contact owner: the one person on the team who looks after this contact. NULL =
+-- no owner. Only someone with access to the contact's location can be set
+-- (ContactsRepo.setOwner checks operator_locations in the same statement). If
+-- the person is removed from the system the contact keeps no dangling owner.
+-- Losing access to one location does not clear it here; the panel shows that
+-- person as no longer on the team. See workflows/contact-owner/CONTEXT.md.
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_id text REFERENCES operators(id) ON DELETE SET NULL;
 
 -- Operator-defined custom field *definitions* (the GHL "Custom Fields" settings
 -- area). Each row is a field the operator added to their contact records: a
@@ -204,6 +211,13 @@ CREATE TABLE IF NOT EXISTS timeline_events (
 );
 CREATE INDEX IF NOT EXISTS timeline_by_contact
   ON timeline_events(location_id, contact_id, occurred_at DESC);
+-- Who made each timeline entry (workflows/who-made-it/CONTEXT.md). Older rows stay NULL and
+-- name nobody. actor_id is a person's operator id or an automation's workflow id;
+-- approved_by is the person who approved something the assistant drafted.
+ALTER TABLE timeline_events ADD COLUMN IF NOT EXISTS actor_type text
+  CHECK (actor_type IN ('person','assistant','automation','contact','public'));
+ALTER TABLE timeline_events ADD COLUMN IF NOT EXISTS actor_id text;
+ALTER TABLE timeline_events ADD COLUMN IF NOT EXISTS approved_by text;
 
 -- Contact notes (slice 21): free-text notes an operator pins to a contact
 -- record. Pinned notes float to the top; within a pin group, newest first.
@@ -371,6 +385,13 @@ CREATE TABLE IF NOT EXISTS campaign_recipients (
 );
 CREATE INDEX IF NOT EXISTS recipients_by_campaign
   ON campaign_recipients(location_id, campaign_id);
+-- Each address or number gets at most one message per campaign. Rows saved
+-- before this rule have no send_key, so they never conflict.
+ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS address text;
+ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS detail text;
+ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS send_key text;
+CREATE UNIQUE INDEX IF NOT EXISTS recipients_send_once
+  ON campaign_recipients(campaign_id, send_key);
 
 -- Templates (slice 23): the reusable email/SMS message library. Named, channel-
 -- typed snippets with merge fields, dropped into campaigns and automation steps.
@@ -540,9 +561,10 @@ CREATE INDEX IF NOT EXISTS invoices_by_location
   ON invoices(location_id, created_at DESC);
 
 -- Module 48: hosted checkout (pay-by-link). The location connects its OWN
--- Stripe/Square account; we mint a checkout link inside that account and store
--- the processor-side correlation id here so the payment webhook can find the
--- invoice (Stripe round-trips our metadata; Square only gives us its order id).
+-- Stripe/Square account; we mint a checkout link inside that account. These
+-- columns hold the current link. The payment webhook finds the invoice through
+-- invoice_checkout_links below (Stripe round-trips our metadata; Square only
+-- gives us its order id).
 -- ALTER + IF NOT EXISTS so existing databases upgrade in place — migrate.ts
 -- just replays this file.
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS checkout_provider text;
@@ -550,6 +572,46 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS checkout_external_id text;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS checkout_url text;
 CREATE INDEX IF NOT EXISTS invoices_by_checkout_external
   ON invoices(location_id, checkout_external_id);
+
+-- The processor's own ID for the payment that paid this invoice (a Stripe
+-- session or a Square payment). It tells a repeat of that payment apart from a
+-- second payment. Empty for payments a person recorded, and for older ones.
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS provider_payment_id text;
+
+-- Every checkout link made for an invoice. The invoice row holds only the
+-- current link, but an older link can still be paid, so it has to stay findable.
+CREATE TABLE IF NOT EXISTS invoice_checkout_links (
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  provider    text NOT NULL,
+  external_id text NOT NULL,
+  invoice_id  text NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (location_id, provider, external_id)
+);
+-- Keep the links made before this table existed. Safe to repeat.
+INSERT INTO invoice_checkout_links (location_id, provider, external_id, invoice_id)
+SELECT location_id, checkout_provider, checkout_external_id, id
+  FROM invoices
+ WHERE checkout_provider IS NOT NULL AND checkout_external_id IS NOT NULL
+ON CONFLICT DO NOTHING;
+
+-- Payments for an invoice here that could not be applied to it, for a person to
+-- check. Code never applies one later. `checked_at` only hides it from the
+-- screen: the row stays, so the same payment can't be applied if it comes again.
+CREATE TABLE IF NOT EXISTS invoice_payment_reviews (
+  id           text PRIMARY KEY,
+  location_id  text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  invoice_id   text NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+  provider     text NOT NULL,
+  payment_id   text NOT NULL,
+  amount_cents bigint,
+  currency     text,
+  reason       text NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  checked_at   timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS invoice_payment_reviews_once
+  ON invoice_payment_reviews(location_id, provider, payment_id);
 
 -- Reputation / Reviews (slice 11): the review-collection loop. An operator issues
 -- a review_request to a contact — a tokenized public link — and the customer opens
@@ -1151,3 +1213,80 @@ CREATE UNIQUE INDEX IF NOT EXISTS push_tokens_token_unique
   ON push_tokens(token);
 CREATE INDEX IF NOT EXISTS push_tokens_by_operator
   ON push_tokens(operator_id);
+
+-- Each time a tag is newly added to a contact. The "Tag added" automation trigger is
+-- keyed by this row, so adding a tag the contact already has starts nothing, and
+-- removing a tag and adding it again is a new event. `source` says how it was added.
+CREATE TABLE IF NOT EXISTS contact_tag_adds (
+  id          text PRIMARY KEY,
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  contact_id  text NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  tag         text NOT NULL,
+  source      text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS contact_tag_adds_by_contact
+  ON contact_tag_adds(location_id, contact_id, created_at DESC);
+
+-- Each time a deal is moved into a different stage. The "Deal moved to a stage" automation
+-- trigger is keyed by this row, so a move to the stage the deal is already in starts
+-- nothing, and moving a deal away and back is a new event. `source` says who moved it.
+CREATE TABLE IF NOT EXISTS opportunity_stage_moves (
+  id             text PRIMARY KEY,
+  location_id    text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  opportunity_id text NOT NULL REFERENCES opportunities(id) ON DELETE CASCADE,
+  stage_id       text NOT NULL REFERENCES pipeline_stages(id) ON DELETE CASCADE,
+  source         text NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS opportunity_stage_moves_by_deal
+  ON opportunity_stage_moves(location_id, opportunity_id, created_at DESC);
+
+-- One row per real change of a deal's status (won, lost, abandoned, or open again).
+-- Its ID keys the "Deal status changed" automation trigger, so each change starts
+-- the automations for that status once.
+CREATE TABLE IF NOT EXISTS opportunity_status_changes (
+  id             text PRIMARY KEY,
+  location_id    text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  opportunity_id text NOT NULL REFERENCES opportunities(id) ON DELETE CASCADE,
+  status         text NOT NULL,
+  source         text NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS opportunity_status_changes_by_deal
+  ON opportunity_status_changes(location_id, opportunity_id, created_at DESC);
+
+-- Text and email opt-outs (workflows/opt-outs/CONTEXT.md). One row per phone number or email
+-- address that must not get marketing messages from this location. It follows the address,
+-- not the contact. Opting back in deletes the row; the contact's activity keeps the history.
+-- source: 'keyword' = the customer texted STOP; 'link' = the customer used an email's
+-- unsubscribe link; 'person' = someone on the team marked it.
+CREATE TABLE IF NOT EXISTS opt_outs (
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  channel     text NOT NULL CHECK (channel IN ('sms','email')),
+  address     text NOT NULL,
+  source      text NOT NULL CHECK (source IN ('keyword','link','person')),
+  operator_id text REFERENCES operators(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (location_id, channel, address)
+);
+
+-- Why a deal was lost (workflows/deal-lost-reason/CONTEXT.md). Optional, written by a person when they mark
+-- it lost. The deal keeps only its current reason (cleared when it leaves Lost); each status change keeps the
+-- reason it was saved with.
+ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS lost_reason text;
+ALTER TABLE opportunity_status_changes ADD COLUMN IF NOT EXISTS reason text;
+
+-- Task owner and priority (workflows/task-owner/CONTEXT.md). A person picks both. The owner is someone on the
+-- location's team, or nobody; the priority is low, normal or high.
+ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS assignee text;
+ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS priority text NOT NULL DEFAULT 'normal'
+  CHECK (priority IN ('low', 'normal', 'high'));
+
+-- Repeating tasks (workflows/task-repeat/CONTEXT.md). A person picks how often. Marking a repeating task done makes
+-- the next one once: repeated_from points at the task it came from, and the unique index stops a second copy.
+ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS repeat text NOT NULL DEFAULT 'none'
+  CHECK (repeat IN ('none', 'daily', 'weekly', 'monthly'));
+ALTER TABLE contact_tasks ADD COLUMN IF NOT EXISTS repeated_from text;
+CREATE UNIQUE INDEX IF NOT EXISTS contact_tasks_repeated_from
+  ON contact_tasks(repeated_from) WHERE repeated_from IS NOT NULL;
