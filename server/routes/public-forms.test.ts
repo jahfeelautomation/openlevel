@@ -8,13 +8,13 @@ import { dispatchWorkflowEvent } from '../jobs/workflow-dispatcher'
 import { FormsRepo } from '../repos/forms-repo'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import { WorkflowsRepo } from '../repos/workflows-repo'
-import { publicFormsRoute } from './public-forms'
+import { formOrigins, publicFormsRoute } from './public-forms'
 
 const SCHEMA = readFileSync(fileURLToPath(new URL('../../db/schema.sql', import.meta.url)), 'utf8')
 
 // A published standalone form, plus a LIVE contact_created workflow — so a public
 // submit proves the whole capture → store → automation loop in one go.
-async function setup() {
+async function setup(allowedOrigins: string[] = []) {
   const pg = new PGlite()
   await pg.exec(SCHEMA)
   const db = new PgliteDatabase(pg)
@@ -49,7 +49,7 @@ async function setup() {
     await dispatchWorkflowEvent({ db }, e)
   }
   const app = new Hono<AppEnv>()
-  app.route('/', publicFormsRoute({ db, dispatch }))
+  app.route('/', publicFormsRoute({ db, dispatch, allowedOrigins }))
   return { db, loc, app, formId: form.id }
 }
 
@@ -184,4 +184,39 @@ test('each form submission is its own event, even from the same contact', async 
   expect(runs.map((r) => r.event_key).sort()).toEqual(
     saved.map((s) => `contact_created:form_submission:${s.id}`).sort(),
   )
+})
+
+const preflight = (app: Awaited<ReturnType<typeof setup>>['app'], origin: string) =>
+  app.request('/loc_test/cash-offer/submit', {
+    method: 'OPTIONS',
+    headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
+  })
+
+test('a listed site may post a form from the browser', async () => {
+  const { app } = await setup(['https://site.example'])
+  const res = await preflight(app, 'https://site.example')
+  expect(res.status).toBe(204)
+  expect(res.headers.get('access-control-allow-origin')).toBe('https://site.example')
+  expect(res.headers.get('access-control-allow-methods')).toContain('POST')
+  expect(res.headers.get('access-control-allow-headers')?.toLowerCase()).toContain('content-type')
+})
+
+test('a site that is not listed gets no permission', async () => {
+  const { app } = await setup(['https://site.example'])
+  const res = await preflight(app, 'https://other.example')
+  expect(res.headers.get('access-control-allow-origin')).toBeNull()
+})
+
+test('with no sites listed, no other site may post from the browser', async () => {
+  const { app } = await setup()
+  const res = await preflight(app, 'https://site.example')
+  expect(res.headers.get('access-control-allow-origin')).toBeNull()
+})
+
+test('PUBLIC_FORM_ORIGINS is read as a comma-separated list of origins; anything else is dropped', () => {
+  expect(formOrigins(' https://a.example , https://www.a.example/ ,, not-a-url, https://b.example/path ')).toEqual([
+    'https://a.example',
+    'https://www.a.example',
+  ])
+  expect(formOrigins(undefined)).toEqual([])
 })
