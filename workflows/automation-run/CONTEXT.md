@@ -75,6 +75,6 @@ says [workflow-runner.test.ts](../../server/jobs/workflow-runner.test.ts).
 - Tested on an in-memory Postgres (PGlite), one query at a time. Two servers on real Postgres at the same moment are not
   tested.
 - A run that couldn't be marked complete shows as failed, even though its steps ran. Its last step says why.
-- Steps are limited to the ones the runner knows: tags, logged messages and waits. Real sending is not part of a run.
+- Steps are limited to the ones the runner knows: tags, logged messages and waits. Real sending happens only when the location's automation sending switch is on (workflows/automation-send).
 - The step builder only saves waits in minutes. Days, hours and seconds come only from steps saved another way, such as
   through the API.

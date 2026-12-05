@@ -5,7 +5,9 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { resolvePaymentProvider } from '../lib/payments/resolve'
 import { resolveReviewSource } from '../lib/reviews/resolve'
+import { automationSending } from '../lib/sending/automation-send'
 import { resolveEmailSender, resolveSmsSender } from '../lib/sending/resolve'
+import { OperatorsRepo } from '../repos/operators-repo'
 import { resolveSocialPublisher } from '../lib/social/resolve'
 import { resolveVoiceProvider } from '../lib/voice/resolve'
 import { LocationSettingsRepo } from '../repos/location-settings-repo'
@@ -64,7 +66,10 @@ const sendingPatchSchema = z.object({
   fromName: z.string().trim().max(200).nullish(),
   smsProvider: z.enum(['twilio', 'none']).optional(),
   smsFrom: z.string().trim().max(32).nullish(),
+  postalAddress: z.string().trim().max(500).nullish(),
 })
+
+const automationSendingSchema = z.object({ on: z.boolean() })
 
 /**
  * The Social settings patch (Module 50/51). The operator stores WHICH channels
@@ -170,6 +175,29 @@ export function settingsRoute(deps: {
     const input = c.req.valid('json')
     const view = await new LocationSettingsRepo(deps.db, loc).updateSendingSettings(input)
     return c.json({ ok: true, ...view, ...(await sendingStatus(loc)) })
+  })
+
+  // Automation sending (workflows/automation-send/CONTEXT.md): off unless an owner turns it on. With it off,
+  // automation text and email steps are only logged. Agents and the assistant have no tool for it, and an
+  // operator whose role is not owner (such as the agents login) is refused.
+  app.get('/automation-sending', async (c) => {
+    const loc = c.get('locationId')
+    const setting = await automationSending(deps.db, loc)
+    let changedByName: string | null = null
+    if (setting.changedBy) changedByName = (await new OperatorsRepo(deps.db).getById(setting.changedBy))?.name ?? null
+    return c.json({ on: setting.on, changedAt: setting.changedAt, changedBy: changedByName, ...(await sendingStatus(loc)) })
+  })
+
+  app.put('/automation-sending', zValidator('json', automationSendingSchema), async (c) => {
+    const loc = c.get('locationId')
+    const operatorId = c.get('operatorId')
+    const operator = operatorId ? await new OperatorsRepo(deps.db).getById(operatorId) : undefined
+    if (operator?.role !== 'owner') {
+      return c.json({ error: 'Only an owner can turn automation sending on or off.' }, 403)
+    }
+    await new LocationSettingsRepo(deps.db, loc).setAutomationSending(c.req.valid('json').on, operator.id)
+    const setting = await automationSending(deps.db, loc)
+    return c.json({ ok: true, on: setting.on, changedAt: setting.changedAt, changedBy: operator.name ?? null })
   })
 
   /** Per-platform honest readout: connected only when the channel's ids +

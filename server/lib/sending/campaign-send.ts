@@ -52,7 +52,7 @@ export async function resolveCampaignSender(
 }
 
 /** Why this contact must not be messaged, or null. */
-function blockedReason(contact: Contact | undefined): string | null {
+export function blockedReason(contact: Contact | undefined): string | null {
   if (!contact) return 'contact not found'
   if (contact.archived_at) return 'archived'
   const tag = contact.tags.map((t) => t.toLowerCase()).find((t) => (SUPPRESSION_TAGS as readonly string[]).includes(t))

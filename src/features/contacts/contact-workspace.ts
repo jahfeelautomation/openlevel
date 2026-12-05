@@ -69,7 +69,7 @@ export function madeByText(first: string, ev: TimelineEvent): string | null {
 }
 
 function rowOf(first: string, ev: TimelineEvent): ActivityRow {
-  const p = ev.payload as { direction?: string; channel?: unknown; body?: unknown }
+  const p = ev.payload as { direction?: string; channel?: unknown; body?: unknown; status?: unknown }
   const detail = typeof p.body === 'string' && p.body.trim() ? p.body : null
   const base = { id: ev.id, detail, by: madeByText(first, ev), at: ev.occurred_at }
   if (ev.type === 'message' && p.direction === 'inbound') {
@@ -98,9 +98,19 @@ function rowOf(first: string, ev: TimelineEvent): ActivityRow {
   }
   if (ev.type === 'agent_draft') return { ...base, kind: 'draft', title: 'Old AI draft, never sent' }
   if (ev.type === 'automation_action') {
-    // An automation's "send" step only logs the text today. Say so, so it never reads as delivered.
+    // With the location's automation sending off, a "send" step only logs the text. Say exactly what happened,
+    // so a logged or unconfirmed message never reads as delivered (workflows/automation-send/CONTEXT.md).
     const what = p.channel === 'sms' ? 'text' : p.channel === 'email' ? 'email' : null
-    return { ...base, kind: 'other', title: what ? `Automation ${what}, logged only, not sent` : 'Automation step' }
+    if (!what) return { ...base, kind: 'other', title: 'Automation step' }
+    const title =
+      p.status === 'sent'
+        ? `Automation ${what} sent`
+        : p.status === 'failed'
+          ? `Automation ${what} not sent: the provider refused it`
+          : p.status === 'uncertain'
+            ? `Automation ${what} may have gone out, not confirmed`
+            : `Automation ${what}, logged only, not sent`
+    return { ...base, kind: 'other', title }
   }
   return { ...base, kind: 'other', title: humanize(ev.type) }
 }

@@ -1,11 +1,20 @@
 import { nanoid } from 'nanoid'
 import type { Database } from '../db/database'
 import { renderTemplate } from '../lib/merge-fields'
+import { callProviderOnce } from '../lib/provider-call'
+import {
+  type SendDeps,
+  automationSending,
+  emailFooter,
+  planSend,
+  unsubscribeLink,
+} from '../lib/sending/automation-send'
 import { type Contact, ContactsRepo } from '../repos/contacts-repo'
 import { CustomValuesRepo } from '../repos/custom-values-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import {
+  type AutomationSend,
   type ClaimedRun,
   type LoggedMessage,
   type RunAction,
@@ -29,6 +38,13 @@ export interface WorkflowRunnerDeps {
   db: Database
   /** The clock. Tests pass their own so a 30-minute wait takes no time. */
   now?: () => Date
+  /** Text and email providers. Default to the location's own, from settings and the vault. Tests pass fakes. */
+  resolveEmail?: SendDeps['resolveEmail']
+  resolveSms?: SendDeps['resolveSms']
+  /** The public web address for unsubscribe links. Defaults to PUBLIC_APP_URL. */
+  publicOrigin?: string
+  /** How long to wait for a provider before calling a send uncertain. */
+  sendTimeoutMs?: number
 }
 
 /** Tries a step gets, counting ones where the worker died, before its run fails. */
@@ -276,6 +292,118 @@ function withTagChange(contact: Contact | null, effect: StepEffect | null): Cont
   return contact
 }
 
+type SendOutcome =
+  | { kind: 'step'; step: WorkflowRunStep; effect: StepEffect | null }
+  /** Let go of the run until then: outside texting hours, or the claim was lost. */
+  | { kind: 'hold'; until: Date }
+
+const SEND_LABEL = { sms: 'Text', email: 'Email' } as const
+
+/** The step and timeline row for a send that was made, or tried. A send left 'sending' by a worker that
+ *  stopped is marked uncertain here, because it may have gone out, and it is never sent again. */
+async function recordSend(
+  repo: WorkflowRunsRepo,
+  send: AutomationSend,
+  action: RunAction,
+  position: number,
+): Promise<SendOutcome> {
+  let s = send
+  if (s.status === 'sending') {
+    s = (await repo.finishSend(s.id, { status: 'uncertain', detail: 'the run stopped before the provider answered' })) ??
+      (await repo.getSend(s.run_id, s.position)) ?? { ...s, status: 'uncertain' }
+  }
+  const what = SEND_LABEL[s.channel]
+  const preview = s.body.length > 60 ? `${s.body.slice(0, 60)}…` : s.body
+  const detail =
+    s.status === 'sent'
+      ? `${what} sent: "${preview}"`
+      : s.status === 'failed'
+        ? `${what} not sent: ${s.detail ?? 'the provider refused it'}`
+        : `${what} may have gone out, but it was not confirmed, so it is never sent again`
+  const payload: LoggedMessage = {
+    action: action.type === 'send_sms' ? 'send_sms' : 'send_email',
+    channel: s.channel,
+    subject: s.subject,
+    body: s.body,
+    status: s.status === 'sending' ? 'uncertain' : s.status,
+    sendId: s.id,
+  }
+  return {
+    kind: 'step',
+    step: { position, type: action.type, status: 'done', detail },
+    effect: s.contact_id ? { kind: 'log_activity', contactId: s.contact_id, payload } : null,
+  }
+}
+
+/**
+ * A text or email step with sending on. Reads the contact fresh, checks everything planSend checks, waits for
+ * texting hours, saves the send as 'sending' while holding the run, makes the one provider call, then records
+ * the answer. A retry finds the saved send and never calls the provider again.
+ */
+async function sendStep(
+  deps: WorkflowRunnerDeps,
+  repo: WorkflowRunsRepo,
+  claim: RunClaim,
+  run: WorkflowRun,
+  action: RunAction,
+  position: number,
+  customValues: Record<string, string>,
+  at: Date,
+): Promise<SendOutcome> {
+  const { db } = deps
+  const loc = run.location_id
+  const channel = action.type === 'send_sms' ? 'sms' : 'email'
+  const existing = await repo.getSend(run.id, position)
+  if (existing) return recordSend(repo, existing, action, position)
+
+  const contact = run.contact_id ? ((await new ContactsRepo(db, loc).get(run.contact_id)) ?? null) : null
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  const rendered = {
+    body: contact ? renderTemplate(text(action.config.body), contact, customValues).trim() : '',
+    subject: channel === 'email' && contact ? renderTemplate(text(action.config.subject), contact, customValues).trim() : null,
+  }
+  const plan = await planSend(deps, loc, channel, contact, rendered, at)
+  if (plan.kind === 'skip') {
+    return { kind: 'step', step: { position, type: action.type, status: 'skipped', detail: plan.detail }, effect: null }
+  }
+  if (plan.waitUntil) return { kind: 'hold', until: plan.waitUntil }
+
+  const id = nanoid()
+  const link = plan.footer ? unsubscribeLink(plan.footer.origin, loc, id) : null
+  const body = plan.footer && link ? `${plan.body}${emailFooter(plan.footer.business, plan.footer.postalAddress, link)}` : plan.body
+  const claimed = await repo.claimSend(claim, {
+    id, contactId: contact!.id, channel, address: plan.address, subject: plan.subject, body, optOutKey: plan.optOutKey,
+  })
+  if (!claimed) {
+    const raced = await repo.getSend(run.id, position)
+    if (raced) return recordSend(repo, raced, action, position)
+    // Not saved: the run is no longer ours, the workflow was paused, or an opt-out arrived this instant.
+    // Let go now; the next pass checks everything again.
+    return { kind: 'hold', until: at }
+  }
+
+  const result = await callProviderOnce(
+    (signal) =>
+      plan.send(
+        {
+          to: plan.address,
+          toName: contact!.name ?? undefined,
+          subject: plan.subject ?? '',
+          body,
+          headers: link ? { 'List-Unsubscribe': `<${link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined,
+        },
+        signal,
+      ),
+    deps.sendTimeoutMs,
+  )
+  const finished = await repo.finishSend(claimed.id, {
+    status: result.status,
+    detail: result.status === 'failed' ? `the provider refused it (${result.error.status})` : null,
+    providerId: result.status === 'sent' ? result.value.externalId : null,
+  })
+  return recordSend(repo, finished ?? { ...claimed, status: result.status }, action, position)
+}
+
 /**
  * Run a claimed run from its current step until it waits, ends, or can't go on.
  * Every save checks that this worker still holds the claim, so a worker that was
@@ -337,6 +465,19 @@ async function executeRun(
         const resumeAt = new Date(now().getTime() + waitMs(action.config))
         const waiting = await runsRepo.startWait(claim(), step, resumeAt)
         return waiting ?? orCurrent(await runsRepo.hold(claim(), now()))
+      }
+
+      // With the location's automation sending on, a text or email step really sends
+      // (workflows/automation-send/CONTEXT.md). Off, the default, it is only logged, as before.
+      if ((action.type === 'send_sms' || action.type === 'send_email') && (await automationSending(db, run.location_id)).on) {
+        const out = await sendStep(deps, runsRepo, claim(), run, action, position, customValues, now())
+        if (out.kind === 'hold') return orCurrent(await runsRepo.hold(claim(), out.until))
+        const saved = await runsRepo.advance(claim(), out.step, out.effect, new Date(now().getTime() + CLAIM_MS))
+        if (!saved) return orCurrent(await runsRepo.hold(claim(), now()))
+        run = saved
+        position += 1
+        attempts = 1
+        continue
       }
 
       const deal =
@@ -431,11 +572,14 @@ export interface WorkflowPreviewStep {
 export async function previewWorkflow(
   db: Database,
   input: { locationId: string; workflowId: string; contact: Contact | null },
+  sendDeps: Omit<SendDeps, 'db'> = {},
 ): Promise<WorkflowPreviewStep[]> {
+  const deps: SendDeps = { db, ...sendDeps }
   const { locationId, workflowId } = input
   const actions = await new WorkflowActionsRepo(db, locationId).listByWorkflow(workflowId)
   const customValues = await new CustomValuesRepo(db, locationId).map()
   const at = new Date()
+  const sendingOn = (await automationSending(db, locationId)).on
 
   // What earlier steps in this dry run would have changed, kept in memory only, so a later step is
   // planned the way a real run would see it. Nothing is saved.
@@ -450,6 +594,30 @@ export async function previewWorkflow(
       const length = waitLength(action.config)
       const detail = length ? `Would wait ${length}` : 'No wait time set, so it would continue soon after'
       steps.push({ ...base, outcome: 'wait', detail })
+      continue
+    }
+
+    // With sending on, say what would really happen: the same checks a real send makes, reading only.
+    if ((action.type === 'send_sms' || action.type === 'send_email') && sendingOn) {
+      const channel = action.type === 'send_sms' ? 'sms' : 'email'
+      const text = (v: unknown) => (typeof v === 'string' ? v : '')
+      const rendered = {
+        body: contact ? renderTemplate(text(action.config.body), contact, customValues).trim() : '',
+        subject: channel === 'email' && contact ? renderTemplate(text(action.config.subject), contact, customValues).trim() : null,
+      }
+      const plan = await planSend(deps, locationId, channel, contact, rendered, at)
+      if (plan.kind === 'skip') {
+        steps.push({ ...base, outcome: 'skip', detail: plan.detail })
+        continue
+      }
+      const body = plan.footer
+        ? `${plan.body}${emailFooter(plan.footer.business, plan.footer.postalAddress, '(their own unsubscribe link)')}`
+        : plan.body
+      const what = channel === 'sms' ? 'text' : 'email'
+      const detail = plan.waitUntil
+        ? `Would send this ${what} once texting hours begin where they are (8am to 9pm)`
+        : `Would send this ${what}`
+      steps.push({ ...base, outcome: 'run', detail, message: { channel, subject: plan.subject, body } })
       continue
     }
 

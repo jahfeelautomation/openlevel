@@ -14,6 +14,8 @@ export interface SendingSettings {
   smsProvider?: 'twilio' | 'none'
   /** The location's provisioned sending number (E.164). */
   smsFrom?: string
+  /** The business's postal address. Every automation email ends with it (CAN-SPAM). */
+  postalAddress?: string
 }
 
 export type ResolvedEmailSender = { ok: true; sender: EmailSender } | { ok: false; reason: string }

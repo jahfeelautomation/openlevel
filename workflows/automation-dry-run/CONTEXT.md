@@ -40,7 +40,7 @@ checked in the web app with sample data. The app checks are not saved in this re
 | 5 | It works on a draft | `a dry run of a draft shows every step, including the ones after a wait`. App |
 | 6 | An automation or contact that isn't in this location gets "not found" | `a dry run cannot use another location’s workflow or contact` |
 | 7 | Without a contact, steps that need one are shown as skipped | `a dry run without a contact shows the steps that need one as skipped`. The screen always picks a contact |
-| 8 | It says messages are logged, never that they are sent | `a dry run of a draft shows every step, including the ones after a wait`. App |
+| 8 | With automation sending off it says messages are logged, never that they are sent. With it on it says what would really be sent (workflows/automation-send, rule 13) | `a dry run of a draft shows every step, including the ones after a wait`. App |
 | 9 | On the screen, picking a contact only starts a dry run. A real run needs its own click | App only |
 | 10 | A double-click on **Run for real** in one tab starts one run | App only, with a double-click and with two clicks in the same instant. A refresh was checked only after the double-click |
 | 11 | If a real run can't be confirmed, the screen says so and takes the button away | App only, with an answer lost after the server saved the run. Recent runs then showed it |
