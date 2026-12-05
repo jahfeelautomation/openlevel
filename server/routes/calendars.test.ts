@@ -180,7 +180,7 @@ test('POST /appointments rejects an unknown or foreign calendar (400, no insert)
   })
 
   expect(res.status).toBe(400)
-  expect((await res.json()).error).toBe('unknown calendar')
+  expect((await res.json()).error).toBe('That calendar was not found. Nothing was booked.')
   expect(db.calls.length).toBe(1) // only the ownership lookup — no insert attempted
 })
 
@@ -200,7 +200,9 @@ test('POST /appointments is 409 when the calendar+instant is already taken', asy
   })
 
   expect(res.status).toBe(409)
-  expect((await res.json()).error).toBe('time already booked')
+  // The unique index won a same-start race. Nothing else is in the way when the
+  // route looks again, so the answer is the general sentence.
+  expect((await res.json()).error).toBe('This time was just taken. Check the calendar and try again. Nothing was changed.')
 })
 
 test('POST /appointments still surfaces a non-conflict DB error (not a false 409)', async () => {
@@ -291,6 +293,7 @@ test('PATCH /appointments/:id reschedules when both timestamps given', async () 
     'locA',
     '2026-06-05T10:00:00Z',
     '2026-06-05T10:30:00Z',
+    null,
     'a1',
   ])
 })
@@ -302,7 +305,7 @@ test('PATCH /appointments/:id sets status', async () => {
 
   expect(res.status).toBe(200)
   expect(await res.json()).toMatchObject({ ok: true, appointment: { status: 'completed' } })
-  expect(db.calls[0]?.params).toEqual(['locA', 'completed', 'a1'])
+  expect(db.calls[0]?.params).toEqual(['locA', null, null, 'completed', 'a1'])
 })
 
 test('PATCH /appointments/:id with neither reschedule nor status is 400', async () => {

@@ -58,7 +58,7 @@ test('thread is 404 when the conversation is not in this location', async () => 
   expect(res.status).toBe(404)
 })
 
-test('send posts to chatwoot, persists outbound message + timeline, touches convo', async () => {
+test('send saves the message, posts it to chatwoot, then saves the result', async () => {
   const db = new FakeDatabase()
   db.enqueue([conv]) // get
   db.enqueue([
@@ -68,9 +68,9 @@ test('send posts to chatwoot, persists outbound message + timeline, touches conv
       config: { baseUrl: 'https://chat', accountId: '1', tokenSecretName: 'Alex:chatwoot:api_token' },
     },
   ]) // getForLocation
-  db.enqueue([{ id: 'm-out', direction: 'outbound' }]) // insertOutbound
-  db.enqueue([{ id: 't-out' }]) // timeline add
-  db.enqueue([]) // touch (UPDATE)
+  db.enqueue([{ id: 'm-out', direction: 'outbound', body: 'hello back', status: 'sending' }]) // startSend
+  // finishSend also adds the timeline event and touches the conversation
+  db.enqueue([{ id: 'm-out', direction: 'outbound', body: 'hello back', status: 'sent' }])
 
   const sendCalls: unknown[] = []
   const app = harness(db, {
@@ -89,11 +89,16 @@ test('send posts to chatwoot, persists outbound message + timeline, touches conv
     conversationId: '55',
     token: 'tok',
     content: 'hello back',
+    signal: expect.any(AbortSignal),
   })
-  // get, insertOutbound, timeline add, and touch are all location-scoped
-  for (const i of [0, 2, 3, 4]) {
+  // get, startSend and finishSend are all location-scoped
+  expect(db.calls).toHaveLength(4)
+  for (const i of [0, 2, 3]) {
     expect(db.calls[i]?.params).toContain('locA')
   }
+  expect(db.calls[3]?.params).toEqual(expect.arrayContaining(['m-out', 'sent', 'cw-99']))
+  expect(db.calls[3]?.sql).toContain('INSERT INTO timeline_events')
+  expect(db.calls[3]?.sql).toContain('UPDATE conversations')
 })
 
 test('send is 404 when the conversation is missing', async () => {

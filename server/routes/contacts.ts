@@ -3,7 +3,9 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { coerceCustomFieldValue } from '../lib/custom-field-key'
+import { eventKey } from '../lib/event-key'
 import { ContactNotesRepo } from '../repos/contact-notes-repo'
 import { ContactTasksRepo } from '../repos/contact-tasks-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -92,7 +94,7 @@ const contactStateSchema = z.object({ state: z.string().trim().nullable() })
  * /:id/notes, and operator to-dos (the "Tasks" panel), nested at /:id/tasks.
  * Both are operator-only and never move money or send anything.
  */
-export function contactsRoute(deps: { db: Database }): Hono<AppEnv> {
+export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   app.get('/', async (c) => {
@@ -110,14 +112,24 @@ export function contactsRoute(deps: { db: Database }): Hono<AppEnv> {
   // Operator adds a contact by hand (the "Add contact" button). upsertByMatch is
   // the create path: a matching phone/email resolves to the existing row instead
   // of a duplicate, and a keyless contact inserts fresh. Source 'manual' marks it
-  // operator-entered (vs. a Beeper/Chatwoot inbound). Never sends or charges.
+  // operator-entered (vs. a Beeper/Chatwoot inbound). It never sends or charges by
+  // itself, but a contact that is really new starts the live new-contact
+  // automations, which may. Rules: workflows/automation-start/CONTEXT.md.
   app.post('/', zValidator('json', createContactSchema), async (c) => {
     const loc = c.get('locationId')
     const { name, phone, email } = c.req.valid('json')
-    const contact = await new ContactsRepo(deps.db, loc).upsertByMatch(
+    const { contact, created } = await new ContactsRepo(deps.db, loc).upsertByMatchReporting(
       { name: name || undefined, phone: phone || undefined, email: email || undefined },
       'manual',
     )
+    if (created) {
+      await deps.dispatch?.({
+        locationId: loc,
+        triggerType: 'contact_created',
+        contactId: contact.id,
+        eventKey: eventKey('contact_created', 'contact', contact.id),
+      })
+    }
     return c.json({ ok: true, contact }, 201)
   })
 

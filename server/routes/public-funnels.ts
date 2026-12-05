@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import { eventKey } from '../lib/event-key'
 import { renderFunnelNotFound, renderFunnelPage } from '../lib/funnel-page'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -120,7 +121,8 @@ export function publicFunnelsRoute(deps: {
     if (tag) await contactsRepo.addTag(contact.id, tag)
 
     await stepsRepo.incrementSubmissions(step.id)
-    await new TimelineRepo(deps.db, loc).add({
+    // The timeline entry is the only record saved for each submission.
+    const submission = await new TimelineRepo(deps.db, loc).add({
       contactId: contact.id,
       type: 'funnel_submission',
       refTable: 'funnel_steps',
@@ -129,7 +131,12 @@ export function publicFunnelsRoute(deps: {
     })
 
     // Drive the capture → automation loop: a live contact_created workflow runs.
-    await deps.dispatch?.({ locationId: loc, triggerType: 'contact_created', contactId: contact.id })
+    await deps.dispatch?.({
+      locationId: loc,
+      triggerType: 'contact_created',
+      contactId: contact.id,
+      eventKey: eventKey('contact_created', 'funnel_submission', submission.id),
+    })
 
     // Where the visitor goes next (the following page, if any).
     const steps = await stepsRepo.listByFunnel(funnel.id)

@@ -126,3 +126,15 @@ test('an unknown slug 404s and records no click', async () => {
   expect(rows).toHaveLength(0)
 })
 
+test('each click by a known contact is its own event', async () => {
+  const { db, app, link } = await setup()
+  await app.request('/loc_test/free-offer?c=c1')
+  await app.request('/loc_test/free-offer?c=c1')
+
+  const saved = await clicks(db, link.id)
+  expect(saved).toHaveLength(2)
+  const runs = await db.query<{ event_key: string | null }>('SELECT event_key FROM workflow_runs')
+  expect(runs.map((r) => r.event_key).sort()).toEqual(
+    saved.map((s) => `trigger_link_clicked:trigger_link_click:${s.id}`).sort(),
+  )
+})

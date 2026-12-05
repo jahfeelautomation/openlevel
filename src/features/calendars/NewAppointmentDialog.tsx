@@ -42,6 +42,8 @@ export function NewAppointmentDialog({
     () => calendars.find((c) => c.id === firstCal)?.duration_min ?? 30,
   )
   const [saving, setSaving] = useState(false)
+  // Why the last try wasn't booked. What was typed stays, so the person can fix it.
+  const [error, setError] = useState<string | null>(null)
 
   // Switching calendars resets the duration to that calendar's default slot.
   function pickCalendar(id: string) {
@@ -61,6 +63,7 @@ export function NewAppointmentDialog({
     const start = new Date(`${date}T${time}`)
     if (Number.isNaN(start.getTime())) return
     setSaving(true)
+    setError(null)
     try {
       await onCreate({
         calendarId,
@@ -70,6 +73,8 @@ export function NewAppointmentDialog({
         contactId: contactId || null,
         locationText: locationText.trim() || null,
       })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "We couldn't confirm the booking. Check the calendar before you try again.")
     } finally {
       setSaving(false)
     }
@@ -175,10 +180,15 @@ export function NewAppointmentDialog({
               placeholder="Address or meeting link"
             />
           </div>
+          {error && (
+            <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              {error}
+            </p>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3.5">
-          <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+          <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={saving}>
             Cancel
           </Button>
           <Button type="submit" size="sm" disabled={!valid || saving}>

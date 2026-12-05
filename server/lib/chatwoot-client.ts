@@ -1,8 +1,16 @@
 /**
  * Outbound Chatwoot adapter. fetch is injected (defaults to global) so the
- * adapter is unit-testable without network. Non-2xx throws so the caller can
- * mark the outbound message failed.
+ * adapter is unit-testable without network. Non-2xx throws a ChatwootSendError
+ * so the caller can tell a clear refusal from an uncertain result.
  */
+
+import { ProviderError } from './provider-call'
+
+export class ChatwootSendError extends ProviderError {
+  constructor(status: number) {
+    super('chatwoot', status)
+  }
+}
 
 export interface ChatwootSendParams {
   baseUrl: string
@@ -10,6 +18,8 @@ export interface ChatwootSendParams {
   conversationId: string
   token: string
   content: string
+  /** Cancels the request when the caller stops waiting. */
+  signal?: AbortSignal
 }
 
 export async function sendChatwootMessage(
@@ -24,8 +34,9 @@ export async function sendChatwootMessage(
       api_access_token: params.token,
     },
     body: JSON.stringify({ content: params.content, message_type: 'outgoing' }),
+    signal: params.signal,
   })
-  if (!res.ok) throw new Error(`chatwoot send failed: ${res.status}`)
+  if (!res.ok) throw new ChatwootSendError(res.status)
   const data = (await res.json()) as { id?: number | string }
   return { externalId: String(data.id ?? '') }
 }

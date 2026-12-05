@@ -46,6 +46,15 @@ export class ContactsRepo extends LocationScopedRepo {
    * a sparser later webhook never clobbers richer earlier data.
    */
   async upsertByMatch(input: ContactInput, source: string): Promise<Contact> {
+    return (await this.upsertByMatchReporting(input, source)).contact
+  }
+
+  /**
+   * upsertByMatch, and whether this call saved a new contact. `created` is false when
+   * the phone or email matched a contact already here, archived ones included, so a
+   * caller can start new-contact automations only for a contact that is really new.
+   */
+  async upsertByMatchReporting(input: ContactInput, source: string): Promise<{ contact: Contact; created: boolean }> {
     const key = matchKey(this.locationId, input)
     const id = nanoid()
     const phones = input.phone ? [normalizePhone(input.phone)] : []
@@ -58,7 +67,8 @@ export class ContactsRepo extends LocationScopedRepo {
        RETURNING *`,
       [id, this.locationId, input.name ?? null, phones, emails, key, source, input.externalIds ?? {}],
     )
-    return rows[0]!
+    const contact = rows[0]!
+    return { contact, created: contact.id === id }
   }
 
   list(limit = 50): Promise<Contact[]> {

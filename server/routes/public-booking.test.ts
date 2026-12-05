@@ -203,13 +203,22 @@ test('the appointments schema forbids two live bookings at the same calendar ins
   // A second LIVE appointment at the exact same calendar+instant must be refused
   // at the DATABASE, not merely by the slot snapshot the route happens to read —
   // that is what makes the booking race un-winnable rather than merely unlikely.
-  await expect(
-    repo.create({
+  // The insert itself now refuses any overlap and saves nothing...
+  expect(
+    await repo.create({
       calendarId: calId,
       title: 'Second',
       startsAt: FIRST_SLOT,
       endsAt: '2025-06-09T13:30:00.000Z',
     }),
+  ).toBeUndefined()
+  // ...so go around it to prove the database index still refuses the same start.
+  await expect(
+    db.query(
+      `INSERT INTO appointments (id, location_id, calendar_id, title, starts_at, ends_at)
+       VALUES ('raw-second', $1, $2, 'Second', $3, $4)`,
+      [loc, calId, FIRST_SLOT, '2025-06-09T13:30:00.000Z'],
+    ),
   ).rejects.toThrow()
 })
 
@@ -266,4 +275,22 @@ test('POST book is 404 for a calendar that is not booking-enabled', async () => 
     }),
   })
   expect(res.status).toBe(404)
+})
+
+test('POST book keys its event by the saved appointment', async () => {
+  const { app, db } = await setup()
+  const res = await app.request('/loc_test/cash-offer/book', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      start: FIRST_SLOT,
+      end: '2025-06-09T13:30:00.000Z',
+      name: 'Olivia Reed',
+      email: 'olivia@example.com',
+    }),
+  })
+  const { appointmentId } = (await res.json()) as { appointmentId: string }
+
+  const runs = await db.query<{ event_key: string | null }>('SELECT event_key FROM workflow_runs')
+  expect(runs).toEqual([{ event_key: `appointment_booked:appointment:${appointmentId}` }])
 })

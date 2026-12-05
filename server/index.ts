@@ -18,8 +18,10 @@ import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import { createAnthropicClient } from './lib/anthropic'
 import type { sendChatwootMessage } from './lib/chatwoot-client'
 import { loadConfig } from './lib/config'
+import { inboundMessageEvent } from './lib/event-key'
 import { notifyPush } from './lib/notify-push'
 import type { SendTextFn } from './lib/operator-tools'
+import type { CampaignSendDeps } from './lib/sending/campaign-send'
 import { makeHttpSendText } from './lib/send-text-rail'
 import { operatorAuth } from './middleware/auth'
 import { locationAccess } from './middleware/location-access'
@@ -88,6 +90,10 @@ export interface AppDeps {
   claude?: ClaudeClient
   /** Injectable Chatwoot sender — dev-server stubs it so Send works offline. */
   sendMessage?: typeof sendChatwootMessage
+  /** Campaign senders for the local demo. Unset uses the location's own provider. */
+  campaignSenders?: Pick<CampaignSendDeps, 'resolveEmail' | 'resolveSms'>
+  /** Injectable for tests: how long to wait for the provider. */
+  sendTimeoutMs?: number
   /** The gateway text rail for the assistant's approve-first send_text. Prod
    *  injects the real HTTP rail; absent = texting honestly reports "not set up". */
   sendText?: SendTextFn
@@ -152,6 +158,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       federationServiceToken: deps.federationServiceToken,
       claude: deps.claude,
       sendText: deps.sendText,
+      dispatch: deps.dispatch,
     }),
   )
 
@@ -163,24 +170,32 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.use('/api/loc/:loc/*', operatorAuth(deps.sessionSecret))
   app.use('/api/loc/:loc/*', locationAccess(deps.db))
-  app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch }))
   app.route(
     '/api/loc/:loc/conversations',
-    conversationsRoute({ db: deps.db, claude: deps.claude, sendMessage: deps.sendMessage }),
+    conversationsRoute({
+      db: deps.db,
+      claude: deps.claude,
+      sendMessage: deps.sendMessage,
+      sendTimeoutMs: deps.sendTimeoutMs,
+    }),
   )
   // The "AI front door" — operator chats in plain English, the assistant reads
   // across the location with its tools and answers, and (approve-first) drafts a
   // text the operator confirms. The confirm tap is the only send path; deps.sendText
   // is the gateway rail it goes through. 501 when no Claude client is configured.
-  app.route('/api/loc/:loc/assistant', assistantRoute({ db: deps.db, claude: deps.claude, sendText: deps.sendText }))
+  app.route(
+    '/api/loc/:loc/assistant',
+    assistantRoute({ db: deps.db, claude: deps.claude, sendText: deps.sendText, dispatch: deps.dispatch }),
+  )
   app.route('/api/loc/:loc/opportunities', opportunitiesRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Pipeline + stage *structure* management (the Settings -> Pipelines area). The
   // opportunities route owns the board reads/writes; this owns create/rename/
   // delete of pipelines and their stages, with guarded deletes (never a silent
   // cascade over live deals).
   app.route('/api/loc/:loc/pipelines', pipelinesRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/campaigns', campaignsRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/loc/:loc/campaigns', campaignsRoute({ ...deps.campaignSenders, db: deps.db, sendTimeoutMs: deps.sendTimeoutMs }))
   app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
   app.route('/api/loc/:loc/funnels', funnelsRoute({ db: deps.db }))
@@ -280,12 +295,9 @@ async function bootstrap() {
         locationId: e.locationId,
         conversationId: e.conversationId,
         contactId: e.contactId,
+        messageId: e.messageId,
       })
-      await enqueueWorkflowEvent(boss, {
-        locationId: e.locationId,
-        triggerType: 'inbound_message',
-        contactId: e.contactId,
-      })
+      await enqueueWorkflowEvent(boss, inboundMessageEvent(e))
       // Nudge the Hub Android app out-of-process: a fresh inbound just landed.
       // Fire-and-forget — a down/unconfigured gateway must never block ingestion.
       void notifyPush(

@@ -155,6 +155,43 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE UNIQUE INDEX IF NOT EXISTS messages_provider_external
   ON messages(location_id, provider, external_id);
 
+-- Reply approval (workflows/reply-approval/CONTEXT.md). The conversation row is
+-- the lock: saving a customer message updates latest_inbound_id, and approving a
+-- draft locks the row and rechecks it.
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS latest_inbound_id text;
+UPDATE conversations c SET latest_inbound_id = (
+  SELECT m.id FROM messages m
+  WHERE m.location_id = c.location_id AND m.conversation_id = c.id AND m.direction = 'inbound'
+  ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+) WHERE c.latest_inbound_id IS NULL;
+
+-- A repeated send_key returns the first message instead of sending another.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS send_key text;
+CREATE UNIQUE INDEX IF NOT EXISTS messages_send_key ON messages(location_id, send_key);
+
+-- Who recorded what happened to an unconfirmed send, and when.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS resolved_by text;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS resolved_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS reply_drafts (
+  id                 text PRIMARY KEY,
+  location_id        text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  conversation_id    text NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  inbound_message_id text NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  draft_text         text NOT NULL,
+  status             text NOT NULL DEFAULT 'waiting'
+                     CHECK (status IN ('waiting','approved','rejected','replaced')),
+  approved_text      text,
+  decided_by         text,
+  decided_at         timestamptz,
+  message_id         text REFERENCES messages(id) ON DELETE SET NULL,
+  created_at         timestamptz DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS reply_drafts_one_active
+  ON reply_drafts(location_id, inbound_message_id) WHERE status IN ('waiting','approved');
+CREATE INDEX IF NOT EXISTS reply_drafts_by_conversation
+  ON reply_drafts(location_id, conversation_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS timeline_events (
   id          text PRIMARY KEY,
   location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
@@ -334,6 +371,13 @@ CREATE TABLE IF NOT EXISTS campaign_recipients (
 );
 CREATE INDEX IF NOT EXISTS recipients_by_campaign
   ON campaign_recipients(location_id, campaign_id);
+-- Each address or number gets at most one message per campaign. Rows saved
+-- before this rule have no send_key, so they never conflict.
+ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS address text;
+ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS detail text;
+ALTER TABLE campaign_recipients ADD COLUMN IF NOT EXISTS send_key text;
+CREATE UNIQUE INDEX IF NOT EXISTS recipients_send_once
+  ON campaign_recipients(campaign_id, send_key);
 
 -- Templates (slice 23): the reusable email/SMS message library. Named, channel-
 -- typed snippets with merge fields, dropped into campaigns and automation steps.

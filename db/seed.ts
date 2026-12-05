@@ -179,20 +179,13 @@ export async function seedDatabase(db: Database): Promise<void> {
 
     let mid = 1
     for (const body of t.inbound) {
-      const msg = await messages.insertInbound({
+      await messages.insertInbound({
         conversationId: conversation.id,
         contactId: contact.id,
         channel: 'chatwoot',
         provider: 'chatwoot',
         externalId: `${t.cwConv}-in-${mid++}`,
         body,
-      })
-      await timeline.add({
-        contactId: contact.id,
-        type: 'message',
-        refTable: 'messages',
-        refId: msg?.id,
-        payload: { direction: 'inbound', body, channel: 'chatwoot' },
       })
     }
 
@@ -477,6 +470,7 @@ export async function seedDatabase(db: Database): Promise<void> {
       contactId: a.contact ? (contactIdByName[a.contact] ?? null) : null,
       locationText: a.locationText ?? null,
     })
+    if (!appt) throw new Error(`Sample appointment "${a.title}" overlaps another one. Change its time.`)
     if (a.status !== 'scheduled') await appointments.setStatus(appt.id, a.status)
   }
 

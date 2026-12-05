@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { eventKey } from '../lib/event-key'
 import { OpportunitiesRepo } from '../repos/opportunities-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
 
@@ -72,6 +73,7 @@ export function opportunitiesRoute(deps: {
       locationId: loc,
       triggerType: 'opportunity_created',
       contactId: opportunity.contact_id ?? null,
+      eventKey: eventKey('opportunity_created', 'opportunity', opportunity.id),
     })
     return c.json({ ok: true, opportunity }, 201)
   })

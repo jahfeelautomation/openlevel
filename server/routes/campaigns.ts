@@ -3,9 +3,15 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
-import { sendCampaign } from '../lib/sending/campaign-send'
-import { CampaignRecipientsRepo } from '../repos/campaign-recipients-repo'
-import { CampaignsRepo } from '../repos/campaigns-repo'
+import {
+  type CampaignSendDeps,
+  type CampaignSender,
+  planRecipients,
+  resolveCampaignSender,
+  sendWaitingRecipients,
+} from '../lib/sending/campaign-send'
+import { CampaignRecipientsRepo, noDelivery } from '../repos/campaign-recipients-repo'
+import { type Campaign, CampaignsRepo } from '../repos/campaigns-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { CustomValuesRepo } from '../repos/custom-values-repo'
 
@@ -22,23 +28,33 @@ const createCampaignSchema = z.object({
 // Cap a single blast so an accidental "all contacts" send can't fan out unbounded.
 const MAX_AUDIENCE = 5000
 
+const ALREADY_STARTED = 'This campaign was already started.'
+const CANNOT_CONTINUE = 'This campaign is still sending or has nothing to continue.'
+
 /**
  * Marketing campaigns for the current location. Mounted behind operatorAuth +
- * locationAccess. GET / lists; POST / drafts; GET /:id returns the campaign with
- * its recipients; POST /:id/send resolves the audience (all contacts or a tag
- * segment) and fans the blast out through the LOCATION's own provider (Brevo
- * email / Twilio SMS, Module 49). No provider connected = an honest 409, the
- * campaign stays draft, and nothing pretends to deliver. Each recipient row
- * records the real outcome (sent/skipped/failed); sent_count counts only
- * messages the provider actually accepted.
+ * locationAccess. Messages go out through the LOCATION's own provider (Brevo
+ * email / Twilio SMS). With no provider connected, sending is a 409 and nothing
+ * changes. POST /:id/send starts a draft once. POST /:id/continue is for a send
+ * that stopped partway. Rules: workflows/campaign-send/CONTEXT.md
  */
-export function campaignsRoute(deps: { db: Database; send?: typeof sendCampaign }): Hono<AppEnv> {
+export function campaignsRoute(deps: CampaignSendDeps & { db: Database }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
+
+  /** Send to everyone still waiting, then report what is saved. */
+  const run = async (loc: string, send: CampaignSender, campaign: Campaign, customValues: Record<string, string>) => {
+    await sendWaitingRecipients(deps, send, campaign, customValues)
+    const campaigns = new CampaignsRepo(deps.db, loc)
+    const updated = (await campaigns.finish(campaign.id)) ?? (await campaigns.get(campaign.id))
+    const counts = await new CampaignRecipientsRepo(deps.db, loc).countsByCampaign()
+    return { ok: true, campaign: updated, delivery: counts.get(campaign.id) ?? noDelivery() }
+  }
 
   app.get('/', async (c) => {
     const loc = c.get('locationId')
     const campaigns = await new CampaignsRepo(deps.db, loc).list()
-    return c.json({ campaigns })
+    const counts = await new CampaignRecipientsRepo(deps.db, loc).countsByCampaign()
+    return c.json({ campaigns: campaigns.map((x) => ({ ...x, delivery: counts.get(x.id) ?? noDelivery() })) })
   })
 
   app.post('/', zValidator('json', createCampaignSchema), async (c) => {
@@ -63,7 +79,7 @@ export function campaignsRoute(deps: { db: Database; send?: typeof sendCampaign 
 
     const campaign = await campaigns.get(id)
     if (!campaign) return c.json({ error: 'not found' }, 404)
-    if (campaign.status !== 'draft') return c.json({ error: 'campaign already sent' }, 409)
+    if (campaign.status !== 'draft') return c.json({ error: ALREADY_STARTED }, 409)
 
     const contactsRepo = new ContactsRepo(deps.db, loc)
     const audience = campaign.audience_tag
@@ -72,23 +88,30 @@ export function campaignsRoute(deps: { db: Database; send?: typeof sendCampaign 
     if (audience.length === 0) return c.json({ error: 'no matching contacts' }, 400)
 
     const customValues = await new CustomValuesRepo(deps.db, loc).map()
-    const result = await (deps.send ?? sendCampaign)(
-      { db: deps.db },
-      { locationId: loc, campaign, contacts: audience, customValues },
-    )
-    if (!result.ok) return c.json({ error: result.reason }, 409)
+    const sender = await resolveCampaignSender(deps, loc, campaign.channel)
+    if (!sender.ok) return c.json({ error: sender.reason }, 409)
 
-    await new CampaignRecipientsRepo(deps.db, loc).bulkInsertOutcomes(
-      id,
-      result.outcomes.map((o) => ({ contactId: o.contactId, status: o.status })),
-    )
-    const updated = await campaigns.markSent(id, audience.length, result.sentCount)
-    const delivery = {
-      sent: result.sentCount,
-      skipped: result.outcomes.filter((o) => o.status === 'skipped').length,
-      failed: result.outcomes.filter((o) => o.status === 'failed').length,
-    }
-    return c.json({ ok: true, campaign: updated, delivery })
+    const started = await campaigns.start(id, planRecipients(campaign.channel, audience))
+    if (!started) return c.json({ error: ALREADY_STARTED }, 409)
+    return c.json(await run(loc, sender.send, started, customValues))
+  })
+
+  app.post('/:id/continue', async (c) => {
+    const loc = c.get('locationId')
+    const id = c.req.param('id')
+    const campaigns = new CampaignsRepo(deps.db, loc)
+
+    const campaign = await campaigns.get(id)
+    if (!campaign) return c.json({ error: 'not found' }, 404)
+    if (!campaign.can_continue) return c.json({ error: CANNOT_CONTINUE }, 409)
+
+    const sender = await resolveCampaignSender(deps, loc, campaign.channel)
+    if (!sender.ok) return c.json({ error: sender.reason }, 409)
+
+    const customValues = await new CustomValuesRepo(deps.db, loc).map()
+    const taken = await campaigns.takeOver(id)
+    if (!taken) return c.json({ error: CANNOT_CONTINUE }, 409)
+    return c.json(await run(loc, sender.send, taken, customValues))
   })
 
   return app

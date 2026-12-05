@@ -281,12 +281,15 @@ export type ReviewSyncResult =
   | { source: string; ok: true; imported: number; updated: number }
   | { source: string; ok: false; reason: string }
 
-/** What actually happened to a blast: messages the provider accepted, contacts
- *  skipped (suppressed or unreachable), and provider failures. */
+/** How many recipients of a campaign are in each status. `failed` means the
+ *  provider refused it. `uncertain` means it may have gone out. */
 export interface CampaignDelivery {
+  waiting: number
+  sending: number
   sent: number
-  skipped: number
   failed: number
+  uncertain: number
+  skipped: number
 }
 
 /** One distinct tag in a location with the number of contacts wearing it —
@@ -318,7 +321,20 @@ export interface Message {
   body: string | null
   author_type: string | null
   author_id: string | null
+  /** Outbound: sending, sent, failed or uncertain. `draft` rows are from older versions. */
   status: string
+  /** A person must check the provider and record what happened. */
+  needs_check?: boolean
+  /** Set when a person recorded what happened to an unconfirmed send. */
+  resolved_at?: string | null
+  created_at: string
+}
+
+/** An AI reply waiting for a person. An outdated one can never be sent. */
+export interface ReplyDraft {
+  id: string
+  draft_text: string
+  outdated: boolean
   created_at: string
 }
 
@@ -515,7 +531,7 @@ export interface NewAppointment {
 }
 
 export type CampaignChannel = 'sms' | 'email'
-export type CampaignStatus = 'draft' | 'sent'
+export type CampaignStatus = 'draft' | 'sending' | 'sent'
 
 export interface Campaign {
   id: string
@@ -530,6 +546,28 @@ export interface Campaign {
   created_at: string
   updated_at: string
   sent_at: string | null
+}
+
+/** A campaign in the list, with its saved results. */
+export interface CampaignSummary extends Campaign {
+  delivery: CampaignDelivery
+  /** The send stopped partway, so a person may continue it. */
+  can_continue: boolean
+}
+
+export interface CampaignRecipient {
+  id: string
+  contact_id: string | null
+  status: keyof CampaignDelivery
+  address: string | null
+  /** Why someone was skipped, refused or not confirmed. */
+  detail: string | null
+}
+
+export interface CampaignSendResult {
+  ok: true
+  campaign: Campaign
+  delivery: CampaignDelivery
 }
 
 export interface NewCampaign {
@@ -2050,13 +2088,28 @@ export const api = {
   conversations: (loc: string) => req<{ conversations: Conversation[] }>(`/loc/${loc}/conversations`),
   thread: (loc: string, id: string) =>
     req<{ conversation: Conversation; messages: Message[] }>(`/loc/${loc}/conversations/${id}`),
-  sendMessage: (loc: string, id: string, body: string) =>
+  /** Repeating a sendKey returns the first result instead of sending again. */
+  sendMessage: (loc: string, id: string, body: string, sendKey: string) =>
     req<{ ok: true; message: Message }>(`/loc/${loc}/conversations/${id}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body, sendKey }),
     }),
+  resolveMessage: (loc: string, id: string, messageId: string, outcome: 'sent' | 'not_sent') =>
+    req<{ ok: true; message: Message }>(
+      `/loc/${loc}/conversations/${id}/messages/${messageId}/resolve`,
+      { method: 'POST', body: JSON.stringify({ outcome }) },
+    ),
   draft: (loc: string, id: string) =>
-    req<{ text: string }>(`/loc/${loc}/conversations/${id}/draft`, { method: 'POST' }),
+    req<{ text: string; draft: ReplyDraft }>(`/loc/${loc}/conversations/${id}/draft`, { method: 'POST' }),
+  replyDrafts: (loc: string, id: string) =>
+    req<{ drafts: ReplyDraft[] }>(`/loc/${loc}/conversations/${id}/reply-drafts`),
+  approveDraft: (loc: string, id: string, draftId: string, text: string) =>
+    req<{ ok: true; message: Message }>(
+      `/loc/${loc}/conversations/${id}/reply-drafts/${draftId}/approve`,
+      { method: 'POST', body: JSON.stringify({ text }) },
+    ),
+  rejectDraft: (loc: string, id: string, draftId: string) =>
+    req<{ ok: true }>(`/loc/${loc}/conversations/${id}/reply-drafts/${draftId}/reject`, { method: 'POST' }),
 
   // The "AI front door": send the running operator↔assistant history plus the new
   // message; get back the assistant's reply AND any changes it PREPARED for the
@@ -2174,17 +2227,18 @@ export const api = {
       body: JSON.stringify({ status }),
     }),
 
-  campaigns: (loc: string) => req<{ campaigns: Campaign[] }>(`/loc/${loc}/campaigns`),
+  campaigns: (loc: string) => req<{ campaigns: CampaignSummary[] }>(`/loc/${loc}/campaigns`),
+  campaign: (loc: string, id: string) =>
+    req<{ campaign: Campaign; recipients: CampaignRecipient[] }>(`/loc/${loc}/campaigns/${id}`),
   createCampaign: (loc: string, input: NewCampaign) =>
     req<{ ok: true; campaign: Campaign }>(`/loc/${loc}/campaigns`, {
       method: 'POST',
       body: JSON.stringify(input),
     }),
   sendCampaign: (loc: string, id: string) =>
-    req<{ ok: true; campaign: Campaign; delivery: CampaignDelivery }>(
-      `/loc/${loc}/campaigns/${id}/send`,
-      { method: 'POST' },
-    ),
+    req<CampaignSendResult>(`/loc/${loc}/campaigns/${id}/send`, { method: 'POST' }),
+  continueCampaign: (loc: string, id: string) =>
+    req<CampaignSendResult>(`/loc/${loc}/campaigns/${id}/continue`, { method: 'POST' }),
 
   workflows: (loc: string) => req<{ workflows: Workflow[] }>(`/loc/${loc}/workflows`),
   workflow: (loc: string, id: string) =>

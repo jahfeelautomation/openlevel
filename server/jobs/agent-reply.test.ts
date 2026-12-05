@@ -17,9 +17,10 @@ function fakeClaude(text = 'drafted reply text') {
 test('approve-first (default) persists a DRAFT and never sends', async () => {
   const db = new FakeDatabase()
   db.enqueue([{ id: 'locA', slug: 'Alex', client_slug: 'Alex', settings: {} }]) // getById
+  db.enqueue([{ id: 'conv1', location_id: 'locA', latest_inbound_id: 'm-in' }]) // conversations.get
+  db.enqueue([]) // no earlier draft for this message
   db.enqueue([{ id: 't-prev', type: 'message', payload: { direction: 'inbound', body: 'hi' } }]) // timeline list
-  db.enqueue([{ id: 'm-draft' }]) // insertOutbound (draft)
-  db.enqueue([{ id: 't-draft' }]) // timeline add
+  db.enqueue([{ id: 'd1', status: 'waiting' }]) // save the draft
 
   const claude = fakeClaude()
   const sendCalls: unknown[] = []
@@ -40,9 +41,11 @@ test('approve-first (default) persists a DRAFT and never sends', async () => {
   expect(sendCalls).toHaveLength(0) // never federated out
   // the model received the per-client key + the Haiku draft model (D-44)
   expect(claude.calls[0]).toEqual({ apiKey: 'sk-ant-test', model: DRAFT_MODEL })
-  // the persisted row is a draft, scoped to the location
-  expect(db.calls[2]?.params).toContain('draft')
-  expect(db.calls[2]?.params).toContain('locA')
+  // the only thing saved is a draft for that customer message, scoped to the location
+  const inserts = db.calls.filter((q) => /INSERT/i.test(q.sql))
+  expect(inserts).toHaveLength(1)
+  expect(inserts[0]?.sql).toContain('INSERT INTO reply_drafts')
+  expect(inserts[0]?.params).toEqual(expect.arrayContaining(['locA', 'conv1', 'm-in', 'drafted reply text']))
 })
 
 test('autonomous mode sends through the shared outbound path', async () => {
@@ -57,9 +60,8 @@ test('autonomous mode sends through the shared outbound path', async () => {
       config: { baseUrl: 'https://chat', accountId: '1', tokenSecretName: 'Alex:chatwoot:api_token' },
     },
   ]) // getForLocation
-  db.enqueue([{ id: 'm-out' }]) // insertOutbound (sent)
-  db.enqueue([{ id: 't-out' }]) // timeline add
-  db.enqueue([]) // touch
+  db.enqueue([{ id: 'm-out', body: 'drafted reply text', status: 'sending' }]) // startSend
+  db.enqueue([{ id: 'm-out', body: 'drafted reply text', status: 'sent' }]) // finishSend
 
   const claude = fakeClaude()
   const sendCalls: { content: string }[] = []

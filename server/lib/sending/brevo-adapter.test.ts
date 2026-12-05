@@ -62,7 +62,16 @@ describe('brevo adapter: sendEmail', () => {
     const fetchImpl = vi.fn(async () => new Response('{"code":"unauthorized"}', { status: 401 }))
     const brevo = createBrevoAdapter({ apiKey: API_KEY, fromEmail: 'ops@example.com', fetchImpl })
     await expect(brevo.sendEmail(msg)).rejects.toThrow(/401/)
+    await expect(brevo.sendEmail(msg)).rejects.toMatchObject({ status: 401 })
     await expect(brevo.sendEmail(msg)).rejects.not.toThrow(new RegExp(API_KEY))
+  })
+
+  it('passes the cancel signal to the request', async () => {
+    const fetchImpl = okFetch({ messageId: '<m3>' })
+    const { signal } = new AbortController()
+    await createBrevoAdapter({ apiKey: API_KEY, fromEmail: 'ops@example.com', fetchImpl }).sendEmail({ ...msg, signal })
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
+    expect(init.signal).toBe(signal)
   })
 
   it('throws when the response has no message id', async () => {
