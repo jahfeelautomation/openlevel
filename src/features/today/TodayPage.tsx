@@ -142,7 +142,7 @@ export function TodayPage() {
                     <span className="text-slate-500">{bookingText(a.starts_at)}</span>
                     {a.contact_id ? (
                       <Link to={`/contacts/${a.contact_id}`} className="font-medium text-ink underline-offset-2 hover:underline">
-                        Contact
+                        {a.contact_name || 'Contact'}
                       </Link>
                     ) : null}
                   </span>

@@ -576,6 +576,8 @@ export interface Appointment {
   status: AppointmentStatus
   location_text: string | null
   notes: string | null
+  /** The booked contact's name, when the list route attaches it. */
+  contact_name?: string | null
 }
 
 export interface NewAppointment {

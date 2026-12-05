@@ -16,6 +16,10 @@ export interface Appointment {
   updated_at: string
 }
 
+export interface AppointmentWithContact extends Appointment {
+  contact_name: string | null
+}
+
 export interface AppointmentInput {
   calendarId: string
   title: string
@@ -32,6 +36,23 @@ export class AppointmentsRepo extends LocationScopedRepo {
     return this.scopedSelect<Appointment>(
       'SELECT * FROM appointments WHERE starts_at >= $2 AND starts_at < $3 ORDER BY starts_at',
       [fromISO, toISO],
+    )
+  }
+
+  /**
+   * Like listByRange, with the booked contact's name attached (null when there is no
+   * contact). The contact join also matches on location, so a name never comes from
+   * another location. Uses a JOIN, so it goes through db.query directly (the base-repo
+   * escape hatch) while still filtering on this.locationId as $1.
+   */
+  listByRangeWithContact(fromISO: string, toISO: string): Promise<AppointmentWithContact[]> {
+    return this.db.query<AppointmentWithContact>(
+      `SELECT a.*, c.name AS contact_name
+         FROM appointments a
+         LEFT JOIN contacts c ON c.id = a.contact_id AND c.location_id = a.location_id
+        WHERE a.location_id = $1 AND a.starts_at >= $2 AND a.starts_at < $3
+        ORDER BY a.starts_at`,
+      [this.locationId, fromISO, toISO],
     )
   }
 

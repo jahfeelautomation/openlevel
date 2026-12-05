@@ -168,7 +168,7 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
     const now = new Date()
     const from = c.req.query('from') ?? now.toISOString()
     const to = c.req.query('to') ?? new Date(now.getTime() + THIRTY_DAYS_MS).toISOString()
-    const appointments = await new AppointmentsRepo(deps.db, loc).listByRange(from, to)
+    const appointments = await new AppointmentsRepo(deps.db, loc).listByRangeWithContact(from, to)
     return c.json({ appointments })
   })
 
