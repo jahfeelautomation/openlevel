@@ -34,7 +34,9 @@ remote() { ssh -o BatchMode=yes "$HOST" "$@"; }
 if [ "${1:-}" = "--rollback" ]; then
     TS=${2:?usage: deploy/deploy.sh --rollback <TS>}
     [[ $TS =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "TS looks like 20261206T001214Z"
-    remote "bash '$DIR/backups/deploys/$TS/remote.sh' rollback '$DIR' '$TS'"
+    # Always this checkout's remote.sh, never the copy saved in an old backup, so today's guards apply
+    # (a backup from before a guard existed would otherwise roll back over newer deploys).
+    remote "bash -s rollback '$DIR' '$TS'" < "$HERE/remote.sh"
     exit $?
 fi
 
@@ -98,15 +100,11 @@ tar -czf "$WORK/stage/dist.tar.gz" -C "$WORK/src/dist" .
 cp "$HERE/remote.sh" "$WORK/stage/remote.sh"
 [ -z "$MIGRATE" ] || [ "$MIGRATE" = none ] || cp "$MIGRATE" "$WORK/stage/migrate.sql"
 [ -z "$ROLLBACK_SQL" ] || cp "$ROLLBACK_SQL" "$WORK/stage/rollback.sql"
-cat > "$WORK/stage/meta.env" <<EOF
-REV=$REV
-OLD=$OLD
-TS=$TS
-PUBLIC_URL=$URL
-FORCE=$FORCE
-ACCEPT_DRIFT=$ACCEPT_DRIFT
-MIGRATE=$( [ -z "$MIGRATE" ] && echo "" || { [ "$MIGRATE" = none ] && echo none || echo migrate.sql; } )
-EOF
+MIGRATE_META=""; [ -z "$MIGRATE" ] || { [ "$MIGRATE" = none ] && MIGRATE_META=none || MIGRATE_META=migrate.sql; }
+{
+    printf 'REV=%q\nOLD=%q\nTS=%q\nPUBLIC_URL=%q\n' "$REV" "$OLD" "$TS" "$URL"
+    printf 'FORCE=%q\nACCEPT_DRIFT=%q\nMIGRATE=%q\n' "$FORCE" "$ACCEPT_DRIFT" "$MIGRATE_META"
+} > "$WORK/stage/meta.env"
 STAGE=$DIR/_staging/deploy-$TS
 (cd "$WORK/stage" && tar -cf - .) | remote "mkdir -p '$STAGE' && chmod 700 '$STAGE' && tar -xf - -C '$STAGE' --no-same-owner"
 
@@ -118,9 +116,15 @@ if [ $DRY = 1 ]; then
 fi
 
 echo "== 4. deploy"
-set +e; remote "bash '$STAGE/remote.sh' apply '$DIR' '$STAGE'"; rc=$?; set -e
+# The apply runs detached on the server, so a dropped connection or a closed laptop cannot stop it
+# halfway; this end only follows its log. Its log stays in the stage folder if it fails.
+set +e
+remote "setsid nohup bash '$STAGE/remote.sh' apply '$DIR' '$STAGE' > '$STAGE/apply.log' 2>&1 < /dev/null &
+    pid=\$!; tail --pid=\$pid -n +1 -f '$STAGE/apply.log'; wait \$pid"
+rc=$?
+set -e
 case $rc in
-    0) echo "done. Roll back with: deploy/deploy.sh --rollback $TS" ;;
+    0) echo "done. Roll back with: deploy/deploy.sh --rollback $TS"; remote "rm -rf '$STAGE'" ;;
     3) echo "nothing to deploy; the live revision is now recorded as $REV"; remote "rm -rf '$STAGE'"; exit 0 ;;
     *) echo "deploy did not complete (exit $rc); see above. The stage stays at $STAGE for a look." >&2; exit $rc ;;
 esac

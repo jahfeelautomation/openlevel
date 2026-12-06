@@ -5,6 +5,7 @@
 #   remote.sh plan     <dir> <stage>   compare the stage with the live app, print the change set, change nothing
 #   remote.sh apply    <dir> <stage>   backups, migration, files, explicit restart, probes; rolls back on failure
 #   remote.sh rollback <dir> <TS>      put back everything deploy <TS> replaced, restart, probe
+#                                      (only the deploy that is live now; roll back newer ones first)
 #
 # <dir> is the OpenLevel compose folder (app/, dist/, docker-compose.yml, .deployed-revision).
 # The stage holds rev.tar and old.tar (the shipped paths at the new and the live revision), dist.tar.gz,
@@ -63,7 +64,7 @@ replace_dist() {   # replace_dist <tar.gz>: in place, because nginx bind-mounts 
     rm -rf "$tmp"
 }
 
-rollback() {   # rollback <TS>
+rollback() {   # rollback <TS>. Run as its own process so set -e stops it at the first failed step.
     local bk=$BK_ROOT/$1 url
     [ -f "$bk/rev.txt" ] || die "no deploy backup at $bk"
     url=$(cat "$bk/public-url.txt")
@@ -152,6 +153,11 @@ PY
 
 case "$CMD" in
 rollback)
+    live_ts=$(cut -d' ' -f2 "$DIR/.deployed-revision" 2>/dev/null || true)
+    [ "$live_ts" = "$ARG" ] || die "deploy $ARG is not the live one (live is ${live_ts:-unknown}); roll back the newer deploys first"
+    rollback "$ARG"
+    ;;
+rollback-unrecorded)   # used by a failed apply: the deploy never got recorded as live
     rollback "$ARG"
     ;;
 plan|apply)
@@ -166,10 +172,14 @@ plan|apply)
     if diff -rq "$STAGE/dist" "$DIR/dist" >/dev/null 2>&1; then dist_same=1; say "web app: identical to live"; else say "web app: changes"; fi
     if [ "$n" -eq 0 ] && [ $dist_same = 1 ] && [ "${FORCE:-0}" != 1 ]; then
         say "nothing to deploy"; [ "$CMD" = plan ] && exit 3
-        echo "$REV $TS" > "$DIR/.deployed-revision"; rm -rf "$STAGE"; exit 3
+        echo "$REV $TS" > "$DIR/.deployed-revision"; exit 3
     fi
     [ "$CMD" = plan ] && { say "plan only: nothing changed"; exit 0; }
 
+    exec 9>"$DIR/.deploy.lock"
+    flock -n 9 || die "another deploy is running"
+    free_kb=$(df -Pk "$DIR" | awk 'NR==2{print $4}')
+    [ "$free_kb" -gt 1048576 ] || die "less than 1 GB free next to $DIR; free space before deploying"
     BK=$BK_ROOT/$TS
     mkdir -p "$BK"; chmod 700 "$BK_ROOT" "$BK"
     say "== backups in $BK"
@@ -186,18 +196,18 @@ plan|apply)
     say "database dump $(stat -c %s "$BK/db.dump") bytes, $(wc -l < "$BK/replaced.txt") app files, dist, revision"
 
     on_fail() {
-        trap - ERR
+        trap - ERR INT TERM
         echo "== failed; rolling back deploy $TS" >&2
-        if rollback "$TS"; then echo "ROLLED BACK: the site is on the previous revision" >&2
-        else echo "ROLLBACK FAILED: run remote.sh rollback $DIR $TS by hand and check the site" >&2; fi
+        if bash "$BK/remote.sh" rollback-unrecorded "$DIR" "$TS"; then echo "ROLLED BACK: the site is on the previous revision" >&2
+        else echo "ROLLBACK FAILED: check the site now; backups are in $BK" >&2; fi
         exit 1
     }
-    trap on_fail ERR
+    trap on_fail ERR INT TERM
 
     if [ -n "${MIGRATE:-}" ] && [ "$MIGRATE" != none ]; then
         say "== migration (one transaction)"
-        touch "$BK/migrated"
         docker exec -i $PG psql -U openlevel -d openlevel -1 -v ON_ERROR_STOP=1 -q < "$STAGE/migrate.sql"
+        touch "$BK/migrated"   # only once it committed; -1 makes it all or nothing
     fi
     say "== app files"
     (cd "$STAGE/rev" && cat "$STAGE/change.txt" "$STAGE/add.txt" | tar -cf - -T -) | tar -xf - -C "$APP" --no-same-owner
@@ -209,9 +219,8 @@ plan|apply)
     say "== live probes"
     probe "$PUBLIC_URL"
     echo "$REV $TS" > "$DIR/.deployed-revision"
-    trap - ERR
-    ls -1dt "$BK_ROOT"/*/ 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -rf
-    rm -rf "$STAGE"
+    trap - ERR INT TERM
+    ls -1dt "$BK_ROOT"/*/ 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -rf || true
     say "DEPLOYED $REV ($TS)"
     ;;
 *)
