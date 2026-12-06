@@ -1,0 +1,2 @@
+# These run under bash, here and on the server; CRLF would break them on a Windows checkout.
+*.sh text eol=lf
