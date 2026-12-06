@@ -164,6 +164,10 @@ plan|apply)
     STAGE=$ARG
     # shellcheck disable=SC1091
     . "$STAGE/meta.env"   # REV OLD TS PUBLIC_URL FORCE ACCEPT_DRIFT MIGRATE (no secrets)
+    if [ "$CMD" = apply ]; then   # held from the plan to the end, so two deploys can never interleave
+        exec 9>"$DIR/.deploy.lock"
+        flock -n 9 || die "another deploy is running"
+    fi
     plan
     [ "$STOP" = 0 ] || exit 1
     n=$(cat "$STAGE/change.txt" "$STAGE/add.txt" "$STAGE/delete.txt" | wc -l)
@@ -172,12 +176,12 @@ plan|apply)
     if diff -rq "$STAGE/dist" "$DIR/dist" >/dev/null 2>&1; then dist_same=1; say "web app: identical to live"; else say "web app: changes"; fi
     if [ "$n" -eq 0 ] && [ $dist_same = 1 ] && [ "${FORCE:-0}" != 1 ]; then
         say "nothing to deploy"; [ "$CMD" = plan ] && exit 3
-        echo "$REV $TS" > "$DIR/.deployed-revision"; exit 3
+        # Keep the last real deploy's TS: it names the backup that --rollback needs.
+        last_ts=$(cut -d' ' -f2 "$DIR/.deployed-revision" 2>/dev/null || true)
+        echo "$REV ${last_ts:-$TS}" > "$DIR/.deployed-revision"; exit 3
     fi
     [ "$CMD" = plan ] && { say "plan only: nothing changed"; exit 0; }
 
-    exec 9>"$DIR/.deploy.lock"
-    flock -n 9 || die "another deploy is running"
     free_kb=$(df -Pk "$DIR" | awk 'NR==2{print $4}')
     [ "$free_kb" -gt 1048576 ] || die "less than 1 GB free next to $DIR; free space before deploying"
     BK=$BK_ROOT/$TS
