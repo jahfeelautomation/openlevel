@@ -50,8 +50,14 @@ export function dialerWebhookRoute(deps: DialerWebhookDeps): Hono<AppEnv> {
        VALUES ($1,$2,$3,'outbound',$4,$5,'ringing','twilio',$6) ON CONFLICT (id) DO NOTHING RETURNING id`,
       [ref, a.locationId, contact?.id ?? null, who.callerId, customer, operatorId],
     )
-    const room = `ol-${ref}`
-    if (claimed.length === 0) return c.text(agentLegTwiml(room), 200, { 'content-type': 'text/xml' })
+    const room = `ol-${a.locationId}-${ref}`
+    if (claimed.length === 0) {
+      // A repeat of a reference: only the same person, same location, on a call that really started, rejoins.
+      const prior = (await deps.db.query<{ external_id: string | null; status: string }>(
+        "SELECT external_id, status FROM calls WHERE location_id=$1 AND id=$2 AND placed_by=$3 AND provider='twilio'", [a.locationId, ref, operatorId]))[0]
+      const live = prior && prior.external_id && !['failed', 'completed', 'canceled', 'cancelled', 'busy', 'no-answer'].includes(prior.status)
+      return live ? c.text(agentLegTwiml(room), 200, { 'content-type': 'text/xml' }) : refuse(c, 'That call could not be placed.')
+    }
 
     try {
       const leg = await client({ accountSid: a.accountSid, authToken: a.authToken }).startCustomerLeg({

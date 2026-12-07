@@ -58,7 +58,7 @@ export function dialerRoute(deps: DialerDeps): Hono<AppEnv> {
       [loc, ref],
     )
     if (!row || row.placed_by !== who.operatorId) return c.json({ error: 'not found' }, 404)
-    if (!row.external_id || ['completed', 'failed', 'busy', 'no-answer'].includes(row.status)) return c.json({ error: 'That call is not in progress.' }, 409)
+    if (!row.external_id || ['completed', 'failed', 'busy', 'no-answer', 'canceled', 'cancelled'].includes(row.status)) return c.json({ error: 'That call is not in progress.' }, 409)
     const account = await resolveDialerAccount(deps.db, loc)
     if (!account.ok) return c.json({ error: `The dialer is not set up: ${account.reason}.` }, 409)
     return { loc, ref, row: { ...row, external_id: row.external_id }, twilio: client({ accountSid: account.accountSid, authToken: account.authToken }) }
@@ -68,7 +68,7 @@ export function dialerRoute(deps: DialerDeps): Hono<AppEnv> {
   app.post('/calls/:ref/hold', zValidator('json', holdSchema), async (c) => {
     const own = await ownCall(c)
     if (own instanceof Response) return own
-    try { await own.twilio.hold(`ol-${own.ref}`, own.row.external_id, c.req.valid('json').on) } catch { return failed(c) }
+    try { await own.twilio.hold(`ol-${c.get('locationId')}-${own.ref}`, own.row.external_id, c.req.valid('json').on) } catch { return failed(c) }
     return c.json({ ok: true })
   })
 
@@ -76,7 +76,7 @@ export function dialerRoute(deps: DialerDeps): Hono<AppEnv> {
     const own = await ownCall(c)
     if (own instanceof Response) return own
     if (!own.row.from_number) return c.json({ error: 'No number to transfer from.' }, 409)
-    try { await own.twilio.transfer(`ol-${own.ref}`, own.row.external_id, c.req.valid('json').to, own.row.from_number) } catch { return failed(c) }
+    try { await own.twilio.transfer(`ol-${c.get('locationId')}-${own.ref}`, own.row.external_id, c.req.valid('json').to, own.row.from_number) } catch { return failed(c) }
     return c.json({ ok: true })
   })
 

@@ -68,11 +68,11 @@ export function createDialerClient(config: DialerClientConfig) {
      */
     async transfer(room: string, customerCallSid: string, to: string, from: string): Promise<{ sid: string }> {
       const conf = await conferenceSid(room)
-      const list = await call<{ participants?: { call_sid: string }[] }>(`${base}/Conferences/${conf}/Participants.json`)
-      const agent = (list.participants ?? []).find((p) => p.call_sid !== customerCallSid)
+      const list = await call<{ participants?: { call_sid: string; label?: string }[] }>(`${base}/Conferences/${conf}/Participants.json`)
+      const agent = (list.participants ?? []).find((p) => p.call_sid !== customerCallSid && p.label !== 'third')
       if (agent) await call(`${base}/Conferences/${conf}/Participants/${encodeURIComponent(agent.call_sid)}.json`, { EndConferenceOnExit: 'false' })
       const added = await call<{ call_sid?: string }>(`${base}/Conferences/${conf}/Participants.json`, {
-        From: from, To: to, EndConferenceOnExit: 'true', EarlyMedia: 'true',
+        From: from, To: to, EndConferenceOnExit: 'true', EarlyMedia: 'true', Label: 'third',
       })
       return { sid: added.call_sid ?? '' }
     },

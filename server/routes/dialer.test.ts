@@ -146,8 +146,8 @@ test('a dial from anyone but a team member allowed to call, or to a bad number, 
 test('a dial rings the customer from the person\'s number into a room, saves the call under the browser\'s reference, and joins the person to the room', async () => {
   const ctx = await setup()
   const r = await dial(ctx)
-  expect(r.text).toContain(`<Conference startConferenceOnEnter="true" endConferenceOnExit="true" beep="false">ol-${REF}</Conference>`)
-  expect(ctx.tw.startCustomerLeg).toHaveBeenCalledWith({ to: CUSTOMER, from: MINE, room: `ol-${REF}`, statusCallback: `${ORIGIN}/api/public/voice/webhook/twilio/${LOC}` })
+  expect(r.text).toContain(`<Conference startConferenceOnEnter="true" endConferenceOnExit="true" beep="false">ol-${LOC}-${REF}</Conference>`)
+  expect(ctx.tw.startCustomerLeg).toHaveBeenCalledWith({ to: CUSTOMER, from: MINE, room: `ol-${LOC}-${REF}`, statusCallback: `${ORIGIN}/api/public/voice/webhook/twilio/${LOC}` })
   expect((await calls(ctx.db))[0]).toMatchObject({ id: REF, direction: 'outbound', from_number: MINE, to_number: CUSTOMER, contact_id: 'c1', placed_by: 'tm-1', external_id: 'CA_customer', status: 'ringing' })
 })
 
@@ -155,9 +155,22 @@ test('the same reference twice rings the customer once', async () => {
   const ctx = await setup()
   await dial(ctx)
   const again = await dial(ctx)
-  expect(again.text).toContain(`ol-${REF}`)
+  expect(again.text).toContain(`ol-${LOC}-${REF}`)
   expect(ctx.tw.startCustomerLeg).toHaveBeenCalledTimes(1)
   expect(await calls(ctx.db)).toHaveLength(1)
+})
+
+test('a repeated reference does not rejoin a failed, unstarted or foreign call', async () => {
+  const ctx = await setup()
+  await dial(ctx)
+  await ctx.db.query("UPDATE calls SET external_id=NULL")
+  const unstarted = await dial(ctx)
+  expect(unstarted.text).toContain('<Say>That call could not be placed.</Say>')
+  await ctx.db.query("UPDATE calls SET external_id='CA1', placed_by=NULL")
+  const foreign = await dial(ctx)
+  expect(foreign.text).toContain('<Say>That call could not be placed.</Say>')
+  await ctx.db.query("UPDATE calls SET placed_by='tm-1', status='failed'")
+  expect((await dial(ctx)).text).toContain('<Say>That call could not be placed.</Say>')
 })
 
 test('when Twilio will not ring the customer the call is saved as failed and the person hears so', async () => {
@@ -179,9 +192,9 @@ test('the person who placed a call can hold and resume the customer, in that cal
   const ctx = await setup()
   await placed(ctx)
   expect((await post(ctx, 'tm-1', `/calls/${REF}/hold`, { on: true })).status).toBe(200)
-  expect(ctx.tw.hold).toHaveBeenLastCalledWith(`ol-${REF}`, 'CA_customer', true)
+  expect(ctx.tw.hold).toHaveBeenLastCalledWith(`ol-${LOC}-${REF}`, 'CA_customer', true)
   await post(ctx, 'tm-1', `/calls/${REF}/hold`, { on: false })
-  expect(ctx.tw.hold).toHaveBeenLastCalledWith(`ol-${REF}`, 'CA_customer', false)
+  expect(ctx.tw.hold).toHaveBeenLastCalledWith(`ol-${LOC}-${REF}`, 'CA_customer', false)
 })
 
 test('nobody else can hold or transfer it, not even an owner, and a made-up or ended call is refused', async () => {
@@ -200,7 +213,7 @@ test('a transfer brings in a valid number from the same caller id, and a bad num
   await placed(ctx)
   expect((await post(ctx, 'tm-1', `/calls/${REF}/transfer`, { to: 'not a number' })).status).toBe(400)
   expect((await post(ctx, 'tm-1', `/calls/${REF}/transfer`, { to: '+15550100777' })).status).toBe(200)
-  expect(ctx.tw.transfer).toHaveBeenCalledWith(`ol-${REF}`, 'CA_customer', '+15550100777', MINE)
+  expect(ctx.tw.transfer).toHaveBeenCalledWith(`ol-${LOC}-${REF}`, 'CA_customer', '+15550100777', MINE)
   await setPhoneFeature(ctx.db, LOC, 'dialer', false, 'own')
   expect((await post(ctx, 'tm-1', `/calls/${REF}/transfer`, { to: '+15550100777' })).status).toBe(403)
   expect(ctx.tw.transfer).toHaveBeenCalledTimes(1)
