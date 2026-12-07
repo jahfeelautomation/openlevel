@@ -45,7 +45,7 @@ export function createTwilioNumbers(config: TwilioNumbersConfig) {
 
   return {
     async listOwned(): Promise<OwnedNumber[]> {
-      const data = await call<{ incoming_phone_numbers?: Record<string, string | null>[] }>(`${base}/IncomingPhoneNumbers.json?PageSize=100`)
+      const data = await call<{ incoming_phone_numbers?: Record<string, string | null>[] }>(`${base}/IncomingPhoneNumbers.json?PageSize=1000`)
       return (data.incoming_phone_numbers ?? []).map((n) => ({
         sid: String(n.sid),
         e164: String(n.phone_number),
@@ -79,9 +79,12 @@ export function createTwilioNumbers(config: TwilioNumbersConfig) {
     },
 
     /** Points the number's incoming call and text webhooks at OpenLevel. Changes a live number. */
-    async connectWebhooks(sid: string, urls: { voiceUrl: string; smsUrl: string; smsStatusUrl: string }): Promise<void> {
+    async connectWebhooks(sid: string, urls: { voiceUrl: string; smsUrl: string; callStatusUrl: string }): Promise<void> {
       await call(`${base}/IncomingPhoneNumbers/${encodeURIComponent(sid)}.json`, form({
-        VoiceUrl: urls.voiceUrl, VoiceMethod: 'POST', SmsUrl: urls.smsUrl, SmsMethod: 'POST', StatusCallback: urls.smsStatusUrl, StatusCallbackMethod: 'POST',
+        // An app sid wins over a plain URL, so both are cleared. StatusCallback on a number is the CALL status callback.
+        VoiceApplicationSid: '', SmsApplicationSid: '',
+        VoiceUrl: urls.voiceUrl, VoiceMethod: 'POST', SmsUrl: urls.smsUrl, SmsMethod: 'POST',
+        StatusCallback: urls.callStatusUrl, StatusCallbackMethod: 'POST',
       }))
     },
 
@@ -107,10 +110,10 @@ export function createTwilioNumbers(config: TwilioNumbersConfig) {
           customer_name: req.customerName,
           customer_type: req.customerType,
           account_number: req.losingCarrierAccountNumber,
-          ...(req.losingCarrierPin ? { account_pin: req.losingCarrierPin } : {}),
+          account_telephone_number: req.numbers[0],
           ...(req.addressSid ? { address_sid: req.addressSid } : {}),
         },
-        phone_numbers: req.numbers.map((phone_number) => ({ phone_number })),
+        phone_numbers: req.numbers.map((phone_number) => ({ phone_number, ...(req.losingCarrierPin ? { pin: req.losingCarrierPin } : {}) })),
       }
       const res = await fetchImpl('https://numbers.twilio.com/v1/Porting/PortIn', {
         method: 'POST',

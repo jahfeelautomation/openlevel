@@ -9,6 +9,7 @@ import { normalizePhone } from '../lib/contact-match'
 import { phoneFeatureOn } from '../lib/phone-settings'
 import { publicOrigin } from '../lib/public-origin'
 import { resolveTwilioAccount } from '../lib/sending/twilio-account'
+import { ProviderError } from '../lib/provider-call'
 import { type TwilioNumbers, createTwilioNumbers } from '../lib/twilio-numbers'
 import { OperatorsRepo } from '../repos/operators-repo'
 
@@ -66,8 +67,9 @@ export function phoneNumbersRoute(deps: PhoneNumbersDeps): Hono<AppEnv> {
     if (!account.ok) return c.json({ error: `Twilio is not set up: ${account.reason}` }, 409)
     return { op, loc, account, twilio: client({ accountSid: account.accountSid, authToken: account.authToken }) }
   }
+  /** Never echoes the error text: a plain sentence and, when Twilio gave one, its status code. */
   const providerFailed = (c: Context<AppEnv>, err: unknown) =>
-    c.json({ error: err instanceof Error ? err.message : 'twilio failed' }, 502)
+    c.json({ error: `Twilio did not accept that${err instanceof ProviderError ? ` (status ${err.status})` : ''}.` }, 502)
 
   app.get('/', async (c) => {
     const rows = await deps.db.query<NumberRow>('SELECT id, e164, twilio_sid, label, operator_id, source, created_at FROM phone_numbers WHERE location_id=$1 ORDER BY created_at, e164', [c.get('locationId')])
@@ -105,14 +107,20 @@ export function phoneNumbersRoute(deps: PhoneNumbersDeps): Hono<AppEnv> {
   app.post('/buy', zValidator('json', buySchema), async (c) => {
     const g = await gate(c)
     if (g instanceof Response) return g
-    const { number, confirm } = c.req.valid('json')
-    if (confirm !== `BUY ${number}`) return c.json({ error: `Type BUY ${number} to confirm. This buys the number and Twilio charges for it.` }, 400)
+    const { number: raw, confirm } = c.req.valid('json')
+    const number = normalizePhone(raw)
+    if (confirm !== `BUY ${raw}`) return c.json({ error: `Type BUY ${number} to confirm. This buys the number and Twilio charges for it.` }, 400)
     const have = await deps.db.query('SELECT 1 FROM phone_numbers WHERE location_id=$1 AND e164=$2', [g.loc, number])
     if (have.length) return c.json({ error: 'This location already has that number.' }, 409)
     let bought
     try { bought = await g.twilio.buy(number) } catch (err) { return providerFailed(c, err) }
     const id = nanoid()
-    await deps.db.query("INSERT INTO phone_numbers (id, location_id, e164, twilio_sid, label, source) VALUES ($1,$2,$3,$4,$5,'bought')", [id, g.loc, number, bought.sid, bought.friendlyName])
+    // If the number was already synced, the purchase just gives it its Twilio id: a retry after a failed save is safe.
+    await deps.db.query(
+      `INSERT INTO phone_numbers (id, location_id, e164, twilio_sid, label, source) VALUES ($1,$2,$3,$4,$5,'bought')
+       ON CONFLICT (location_id, e164) DO UPDATE SET twilio_sid = EXCLUDED.twilio_sid`,
+      [id, g.loc, number, bought.sid, bought.friendlyName],
+    )
     return c.json({ ok: true, id, e164: number }, 201)
   })
 
@@ -143,8 +151,9 @@ export function phoneNumbersRoute(deps: PhoneNumbersDeps): Hono<AppEnv> {
     // Claim it before calling Twilio, so a double click or retry can never submit twice.
     const claimed = await deps.db.query("UPDATE port_requests SET status='submitted', updated_at=now() WHERE location_id=$1 AND id=$2 AND status='draft' RETURNING id", [g.loc, c.req.param('id')])
     if (!claimed.length) return c.json({ error: 'Only a draft can be submitted.' }, 409)
+    let sid: string
     try {
-      const { sid } = await g.twilio.submitPort({
+      ;({ sid } = await g.twilio.submitPort({
         numbers: row.numbers,
         customerName: row.details.customerName,
         customerType: row.details.customerType,
@@ -152,13 +161,19 @@ export function phoneNumbersRoute(deps: PhoneNumbersDeps): Hono<AppEnv> {
         targetPortInDate: row.details.targetPortInDate,
         losingCarrierAccountNumber: body.losingCarrierAccountNumber,
         losingCarrierPin: body.losingCarrierPin,
-      })
-      await deps.db.query('UPDATE port_requests SET twilio_sid=$3, updated_at=now() WHERE location_id=$1 AND id=$2', [g.loc, c.req.param('id'), sid])
-      return c.json({ ok: true, twilioSid: sid })
+      }))
     } catch (err) {
-      await deps.db.query("UPDATE port_requests SET status='draft', note=$3, updated_at=now() WHERE location_id=$1 AND id=$2", [g.loc, c.req.param('id'), 'The last submit was refused by Twilio. Nothing was started.'])
+      // Only an answer that proves Twilio did not take the request puts it back to a draft. Anything else (a timeout, a
+      // network error, a 5xx) may have started the port, so it stays submitted for a person to check, never resubmitted.
+      const refused = err instanceof ProviderError && [400, 401, 403, 404, 413, 422, 429].includes(err.status)
+      const note = refused
+        ? 'The last submit was refused by Twilio. Nothing was started.'
+        : 'Twilio did not answer clearly. Check the Twilio console before submitting again.'
+      await deps.db.query('UPDATE port_requests SET status=$3, note=$4, updated_at=now() WHERE location_id=$1 AND id=$2', [g.loc, c.req.param('id'), refused ? 'draft' : 'submitted', note])
       return providerFailed(c, err)
     }
+    await deps.db.query('UPDATE port_requests SET twilio_sid=$3, updated_at=now() WHERE location_id=$1 AND id=$2', [g.loc, c.req.param('id'), sid])
+    return c.json({ ok: true, twilioSid: sid, unverified: 'The port request format is not yet proven against a real port. Check it in the Twilio console.' })
   })
 
   // Manual tracking of a submitted port: a person records what the carrier told them.
@@ -202,7 +217,7 @@ export function phoneNumbersRoute(deps: PhoneNumbersDeps): Hono<AppEnv> {
       await g.twilio.connectWebhooks(row.twilio_sid, {
         voiceUrl: `${origin}/api/public/voice/inbound/twilio/${g.loc}`,
         smsUrl: `${origin}/api/public/sms/twilio/${g.loc}`,
-        smsStatusUrl: `${origin}/api/public/sms/twilio/${g.loc}/status`,
+        callStatusUrl: `${origin}/api/public/voice/webhook/twilio/${g.loc}`,
       })
     } catch (err) { return providerFailed(c, err) }
     return c.json({ ok: true })

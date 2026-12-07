@@ -150,7 +150,7 @@ test('connecting a number needs its exact confirmation, a synced number, and poi
   expect(tw.connectWebhooks).toHaveBeenCalledWith('PN1', {
     voiceUrl: `${ORIGIN}/api/public/voice/inbound/twilio/${LOC}`,
     smsUrl: `${ORIGIN}/api/public/sms/twilio/${LOC}`,
-    smsStatusUrl: `${ORIGIN}/api/public/sms/twilio/${LOC}/status`,
+    callStatusUrl: `${ORIGIN}/api/public/voice/webhook/twilio/${LOC}`,
   })
   expect((await call('own', 'POST', '/nope/connect', { confirm: 'CONNECT +1' })).status).toBe(404)
 })
@@ -182,13 +182,34 @@ test('a port draft is saved without calling Twilio, and a submit needs the confi
 test('a port Twilio refuses goes back to a draft with a plain note and no secret', async () => {
   const { call, tw, db } = await setup()
   const created = await json(await call('own', 'POST', '/ports', draft))
-  tw.submitPort.mockRejectedValueOnce(new Error('twilio send failed: 422'))
+  const { ProviderError } = await import('../lib/provider-call')
+  tw.submitPort.mockRejectedValueOnce(new ProviderError('twilio', 422))
   const r = await call('own', 'POST', `/ports/${created.id}/submit`, { confirm: 'SUBMIT PORT', losingCarrierAccountNumber: '12345', losingCarrierPin: '9999' })
   expect(r.status).toBe(502)
   const [row] = await db.query<{ status: string; note: string }>('SELECT status, note FROM port_requests')
   expect(row!.status).toBe('draft')
   expect(row!.note).toContain('refused by Twilio')
   expect(JSON.stringify(row)).not.toContain('9999')
+})
+
+test('only a refusal that proves nothing started returns a port to draft; a timeout or 5xx leaves it submitted', async () => {
+  const { call, tw, db } = await setup()
+  const { ProviderError } = await import('../lib/provider-call')
+  const created = await json(await call('own', 'POST', '/ports', draft))
+  tw.submitPort.mockRejectedValueOnce(new ProviderError('twilio', 503))
+  expect((await call('own', 'POST', `/ports/${created.id}/submit`, { confirm: 'SUBMIT PORT', losingCarrierAccountNumber: '1' })).status).toBe(502)
+  const [row] = await db.query<{ status: string; note: string }>('SELECT status, note FROM port_requests')
+  expect(row).toMatchObject({ status: 'submitted' })
+  expect(row!.note).toContain('Check the Twilio console')
+  // and it cannot be submitted again from there
+  expect((await call('own', 'POST', `/ports/${created.id}/submit`, { confirm: 'SUBMIT PORT', losingCarrierAccountNumber: '1' })).status).toBe(409)
+  expect(tw.submitPort).toHaveBeenCalledTimes(1)
+})
+
+test('a number the location already has cannot be bought again, even when it was only synced', async () => {
+  const { call, db } = await setup()
+  await db.query("INSERT INTO phone_numbers (id,location_id,e164,source) VALUES ('p1',$1,'+15550100002','synced')", [LOC])
+  expect((await call('own', 'POST', '/buy', { number: '+15550100002', confirm: 'BUY +15550100002' })).status).toBe(409)
 })
 
 test('a submitted port is tracked by a person recording what the carrier said, and a draft cannot be tracked that way', async () => {
@@ -223,7 +244,8 @@ test('the Twilio client sends the documented requests, authenticates with the to
   expect((await tw.submitPort({ numbers: ['+15550100005'], customerName: 'A', customerType: 'Business', losingCarrierAccountNumber: '1', notificationEmails: ['a@b.co'] })).sid).toBe('KW9')
   expect(JSON.parse(String(seen[3]!.init.body))).toMatchObject({ account_sid: SID, phone_numbers: [{ phone_number: '+15550100005' }] })
   for (const s of seen) expect((s.init.headers as Record<string, string>).authorization).toBe(`Basic ${Buffer.from(`${SID}:${TOKEN}`).toString('base64')}`)
-  const err = await tw.connectWebhooks('PNbad', { voiceUrl: 'a', smsUrl: 'b', smsStatusUrl: 'c' }).catch((e: Error) => e)
+  expect(String(seen.find((x) => x.url.includes('Porting'))!.init.body)).toContain('"account_telephone_number":"+15550100005"')
+  const err = await tw.connectWebhooks('PNbad', { voiceUrl: 'a', smsUrl: 'b', callStatusUrl: 'c' }).catch((e: Error) => e)
   expect(String(err)).toContain('401')
   expect(String(err)).not.toContain(TOKEN)
 })

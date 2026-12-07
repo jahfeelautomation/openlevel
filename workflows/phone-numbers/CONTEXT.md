@@ -35,14 +35,14 @@ Code enforces these. Each proof is a test name in [phone-numbers.test.ts](../../
 
 | # | Rule | Proof |
 |---|---|---|
-| 1 | With Numbers off every action is refused and Twilio is not called. The list still reads | `with the Numbers switch off, every action is refused` |
+| 1 | With Numbers off, every action that calls Twilio is refused and Twilio is not called. The list, port drafts, port notes and assigning a number are local and need only an owner | `with the Numbers switch off, every action is refused` |
 | 2 | Only an owner changes anything. The agents login and other team members cannot | `the agents login and other non-owners cannot change anything` |
 | 3 | Sync copies the account's numbers once each | `sync copies the account numbers into the list once` |
 | 4 | Searching buys nothing | `searching available numbers passes the filters and buys nothing` |
 | 5 | A buy needs the exact confirmation, records one number, and the same number cannot be bought twice. A Twilio refusal records nothing | `buying needs the exact confirmation text`, `a confirmed buy records the number once`, `a Twilio refusal when buying records nothing` |
 | 6 | A number is assigned only to someone on this location's team | `a number is assigned to a person on the location team` |
 | 7 | Connecting needs its exact confirmation and a synced number, and points only at this location's URLs | `connecting a number needs its exact confirmation` |
-| 8 | A port draft calls nothing. A submit needs `SUBMIT PORT` and a draft, is claimed before Twilio is called so it cannot run twice, and never saves the account number or PIN. A refusal returns it to a draft | `a port draft is saved without calling Twilio`, `a port Twilio refuses goes back to a draft` |
+| 8 | A port draft calls nothing. A submit needs `SUBMIT PORT` and a draft, is claimed before Twilio is called so it cannot run twice, and never saves the account number or PIN. A refusal that proves nothing started returns it to a draft; a timeout or 5xx leaves it submitted for a person to check, and it is never resubmitted | `a port draft is saved without calling Twilio`, `a port Twilio refuses goes back to a draft`, `only a refusal that proves nothing started` |
 | 9 | A submitted port is tracked by a person recording what the carrier said. A draft cannot be | `a submitted port is tracked by a person` |
 | 10 | The Twilio client sends the documented requests with the account's own token and never puts it in an error | `the Twilio client sends the documented requests` |
 
