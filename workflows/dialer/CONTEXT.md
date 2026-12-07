@@ -1,0 +1,50 @@
+# Dialer: a team member places a call from the browser or phone app
+
+One job: let a team member call a contact from inside OpenLevel. The member's browser or app gets a short-lived
+Twilio Voice token, dials through the location's own Twilio app, and Twilio rings the customer from the member's
+number into a conference room the member joins. The server can then hold the customer or bring a third person in.
+The finished call reaches the contact through [call-history](../call-history/CONTEXT.md). "Ring my cell" in
+[calls.ts](../../server/routes/calls.ts) is a separate path and is untouched. Part of
+[the phone plan](../../docs/phone/PLAN.md).
+
+## Inputs
+
+- This run: one request (a token, a hold, a transfer) or one signed Twilio delivery for a dial
+- Every run: the location's `dialer` switch (`settings.phone`), the member's team membership, and the location's own
+  Twilio keys, including a Voice API key and a TwiML app (vault names `<slug>:twilio:api_key_sid`, `api_key_secret`,
+  `twiml_app_sid`)
+
+Do not load: other locations, other members' calls.
+
+To change this workflow, start with these files:
+
+- Who may dial, keys, identity: [dialer.ts](../../server/lib/dialer.ts)
+- Token: [twilio-voice-token.ts](../../server/lib/twilio-voice-token.ts)
+- Rooms, hold, transfer: [twilio-conference.ts](../../server/lib/twilio-conference.ts)
+- Routes: [dialer.ts](../../server/routes/dialer.ts), the Twilio voice URL
+  [webhooks-voice-dialer.ts](../../server/routes/webhooks-voice-dialer.ts)
+
+## Steps
+
+| Step | Code | AI | Person |
+|---|---|---|---|
+| 1. Set up | Every switch starts off. Only an owner turns on Dialer. The Voice keys and TwiML app go in the vault | None | An owner points the TwiML app's voice URL at the one below, then turns it on |
+| 2. Token | Checks the switch and team membership (the agents login also needs "AI agent may call"). Returns a one-hour token for that member only, and their caller id | None | The member opens the dialer |
+| 3. Dial | Checks the signature, the member, the number and the reference. Saves the call under the browser's reference, rings the customer into a room, joins the member | None | The member talks |
+| 4. Hold, transfer | Only the member who placed a live call, and only while the switch is on | None | The member |
+
+URL: `POST /api/public/voice/dialer/twilio/<location id>`.
+
+## Rules
+
+Code enforces these. Each proof is a test name in [dialer.test.ts](../../server/routes/dialer.test.ts).
+
+- Off means 404 for Twilio and 403 for members, nothing saved or rung
+- A bad signature, an outsider, the agents login without permission, a bad number or reference ring nobody
+- The same reference twice rings the customer once
+- Nobody but the placer holds or transfers, not even an owner
+- No secret appears in a token response or an error
+
+## Needs Bryan
+
+Setting the Voice keys, pointing a real TwiML app at the URL, turning the switch on, and a real test call.
