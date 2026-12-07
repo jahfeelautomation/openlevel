@@ -1,21 +1,9 @@
 import { Hono } from 'hono'
-import type { Context } from 'hono'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import { deliveredUrl } from '../lib/twilio-signature'
 import { resolveVoiceProvider } from '../lib/voice/resolve'
 import { CallsRepo } from '../repos/calls-repo'
-
-/**
- * The URL the provider actually signed over. Twilio signs the PUBLIC https URL
- * it was told to call, but behind Traefik the node server sees http://, so we
- * restore the scheme from X-Forwarded-Proto before verification.
- */
-function deliveredUrl(c: Context<AppEnv>): string {
-  const url = new URL(c.req.url)
-  const proto = c.req.header('x-forwarded-proto')
-  if (proto) url.protocol = `${proto}:`
-  return url.toString()
-}
 
 /**
  * Public voice-provider webhooks (Module 52). Mounted under /api/public/voice

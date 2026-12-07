@@ -1327,3 +1327,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS contact_lists_name ON contact_lists(location_i
 -- A campaign's audience may be a saved list. No foreign key on purpose: a missing list must make
 -- the send refuse, never fall back to everyone (ON DELETE SET NULL would do exactly that).
 ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS audience_list_id text;
+
+-- Delivery status of a text (workflows/two-way-sms/CONTEXT.md). `status` stays the send result (sending, sent,
+-- failed, uncertain); the carrier's later word (queued, sent, delivered, undelivered, failed) is kept apart here,
+-- so a "delivered" callback can never change what a replayed send looks like.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS delivery_status text;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS delivery_error text;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS delivery_at timestamptz;

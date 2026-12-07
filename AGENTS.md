@@ -27,6 +27,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change the dry run that shows what an automation would do (no AI) | [workflows/automation-dry-run/CONTEXT.md](workflows/automation-dry-run/CONTEXT.md) |
 | Change whether an automation's text and email steps really send, and what they check first (no AI) | [workflows/automation-send/CONTEXT.md](workflows/automation-send/CONTEXT.md) |
 | Change saved contact lists, what their conditions mean, or how campaigns and automations use them (no AI) | [workflows/contact-lists/CONTEXT.md](workflows/contact-lists/CONTEXT.md) |
+| Change how a customer's text reaches the inbox, how a reply is sent from the location's own Twilio number, or the phone switches (no AI) | [workflows/two-way-sms/CONTEXT.md](workflows/two-way-sms/CONTEXT.md) |
 | Add a workflow, with or without AI | Copy [workflows/_templates/CONTEXT.md](workflows/_templates/CONTEXT.md) into a new folder under `workflows/` |
 | Change how invoice payments are matched, saved or sent to a person (no AI) | [workflows/invoice-payments/CONTEXT.md](workflows/invoice-payments/CONTEXT.md) |
 

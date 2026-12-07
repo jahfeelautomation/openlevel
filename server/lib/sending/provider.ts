@@ -21,6 +21,8 @@ export interface EmailMessage {
 export interface SmsMessage {
   to: string
   body: string
+  /** Public https URLs of pictures or files to send as an MMS. */
+  mediaUrls?: string[]
   /** Cancels the request when the caller stops waiting. */
   signal?: AbortSignal
 }

@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { verifyTwilioSignature } from '../twilio-signature'
 import type { CallEvent, OutboundCallRequest, PlacedCall, VoiceProvider, WebhookInput } from './provider'
 
 export interface TwilioVoiceAdapterConfig {
@@ -15,11 +15,6 @@ export interface TwilioVoiceAdapterConfig {
   statusCallbackUrl?: string
   /** Injectable for tests. */
   fetchImpl?: typeof fetch
-}
-
-/** Same constant-time pattern as the Stripe/Square/Chatwoot guards. */
-function digestsMatch(a: string, b: string): boolean {
-  return timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest())
 }
 
 /** The operator number rides inside inline TwiML — XML-escape it so an odd
@@ -87,17 +82,12 @@ export function createTwilioVoiceAdapter(config: TwilioVoiceAdapterConfig): Voic
     },
 
     verifyWebhook({ rawBody, headers, url: deliveredUrl }: WebhookInput): boolean {
-      const provided = headers['x-twilio-signature']
-      if (!provided) return false
-      // Twilio signs base64(HMAC-SHA1(url + sorted(key+value)...)) with the
-      // auth token. Signing over the URL means a delivery replayed at a
-      // different endpoint fails.
-      const entries = [...new URLSearchParams(rawBody).entries()].sort(([a], [b]) =>
-        a < b ? -1 : a > b ? 1 : 0,
-      )
-      const signed = deliveredUrl + entries.map(([k, v]) => k + v).join('')
-      const expected = createHmac('sha1', config.authToken).update(signed).digest('base64')
-      return digestsMatch(provided, expected)
+      return verifyTwilioSignature({
+        authToken: config.authToken,
+        url: deliveredUrl,
+        rawBody,
+        signature: headers['x-twilio-signature'],
+      })
     },
 
     parseEvent(rawBody: string): CallEvent {

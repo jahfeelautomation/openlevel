@@ -15,6 +15,10 @@ export interface Message {
   author_type: string | null
   author_id: string | null
   status: string
+  /** The carrier's later word on a text: queued, sent, delivered, undelivered or failed. */
+  delivery_status?: string | null
+  delivery_error?: string | null
+  delivery_at?: string | null
   send_key?: string | null
   /** Not confirmed: a person must check the provider and record what happened. */
   needs_check?: boolean
@@ -274,6 +278,31 @@ export class MessagesRepo extends LocationScopedRepo {
       [this.locationId, conversationId, id, outcome === 'sent' ? 'sent' : 'failed', operatorId, nanoid()],
     )
     return rows[0] ?? null
+  }
+
+  /**
+   * Keep the carrier's delivery word for a message we sent, found by the provider's own id. It only moves forward
+   * (queued, sent, delivered), a failure is final, and a late or repeated callback changes nothing. It never
+   * touches `status`. Returns false when no message of this location has that id.
+   */
+  async recordDelivery(provider: string, externalId: string, status: string, error: string | null): Promise<boolean> {
+    const rows = await this.db.query<{ id: string }>(
+      `UPDATE messages SET delivery_status = $4, delivery_error = $5, delivery_at = now()
+        WHERE location_id = $1 AND provider = $2 AND external_id = $3 AND direction = 'outbound'
+          AND (
+            CASE COALESCE(delivery_status, '') WHEN 'delivered' THEN 3 WHEN 'undelivered' THEN 4 WHEN 'failed' THEN 4
+                 WHEN 'sent' THEN 2 WHEN 'sending' THEN 1 WHEN 'queued' THEN 1 WHEN 'accepted' THEN 1 ELSE 0 END)
+              < (CASE $4::text WHEN 'delivered' THEN 3 WHEN 'undelivered' THEN 4 WHEN 'failed' THEN 4
+                 WHEN 'sent' THEN 2 WHEN 'sending' THEN 1 WHEN 'queued' THEN 1 WHEN 'accepted' THEN 1 ELSE 0 END)
+        RETURNING id`,
+      [this.locationId, provider, externalId, status, error],
+    )
+    if (rows.length > 0) return true
+    const known = await this.db.query<{ id: string }>(
+      `SELECT id FROM messages WHERE location_id = $1 AND provider = $2 AND external_id = $3 AND direction = 'outbound'`,
+      [this.locationId, provider, externalId],
+    )
+    return known.length > 0
   }
 
   listByConversation(conversationId: string): Promise<Message[]> {

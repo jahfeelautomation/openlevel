@@ -7,6 +7,8 @@ export interface TwilioAdapterConfig {
   authToken: string
   /** The location's provisioned sending number (E.164). */
   from: string
+  /** Where Twilio posts the carrier's delivery word on each text. Optional. */
+  statusCallbackUrl?: string
   /** Injectable for tests. */
   fetchImpl?: typeof fetch
 }
@@ -25,6 +27,8 @@ export function createTwilioAdapter(config: TwilioAdapterConfig): SmsSender {
 
     async sendSms(msg: SmsMessage): Promise<SendResult> {
       const form = new URLSearchParams({ To: msg.to, From: config.from, Body: msg.body })
+      if (config.statusCallbackUrl) form.set('StatusCallback', config.statusCallbackUrl)
+      for (const media of msg.mediaUrls ?? []) form.append('MediaUrl', media)
       const res = await fetchImpl(url, {
         method: 'POST',
         headers: {

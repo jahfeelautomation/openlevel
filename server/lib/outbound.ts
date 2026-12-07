@@ -1,10 +1,14 @@
 import type { Database } from '../db/database'
+import { ContactsRepo } from '../repos/contacts-repo'
 import { ChannelLinksRepo } from '../repos/channel-links-repo'
 import { type Conversation, ConversationsRepo } from '../repos/conversations-repo'
 import { type Message, MessagesRepo } from '../repos/messages-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
-import { type ChatwootSendParams, sendChatwootMessage } from './chatwoot-client'
+import { sendChatwootMessage } from './chatwoot-client'
+import { phoneSettings } from './phone-settings'
 import { callProviderOnce } from './provider-call'
+import { createTwilioAdapter } from './sending/twilio-adapter'
+import { resolveTwilioAccount } from './sending/twilio-account'
 import { TEXTS_BLOCKED, textsBlocked } from './text-opt-out'
 import { resolveSecret as defaultResolveSecret } from './vault'
 
@@ -15,6 +19,8 @@ export interface OutboundDeps {
   resolveSecret?: typeof defaultResolveSecret
   /** Injectable for tests: how long to wait for the provider. */
   sendTimeoutMs?: number
+  /** Injectable for tests: the HTTP call to Twilio. */
+  fetchImpl?: typeof fetch
 }
 
 export interface OutboundInput {
@@ -45,7 +51,47 @@ export interface OutboundResult {
   message?: Message
 }
 
-type Target = { conversation: Conversation; params: Omit<ChatwootSendParams, 'content' | 'signal'> }
+/** Where one message goes: the checked conversation and the one call that hands the text to its channel. */
+type Target = {
+  conversation: Conversation
+  send: (content: string, signal: AbortSignal) => Promise<{ externalId?: string | null }>
+}
+
+/** What a person sees when the location has not switched texting on. */
+export const TEXTING_OFF = 'Texting is switched off for this location.'
+export const AGENT_MAY_NOT_TEXT = 'The assistant may not text from this location. A person must send it.'
+
+/**
+ * A text on a native Twilio conversation (workflows/two-way-sms/CONTEXT.md): the location's own account and number.
+ * Refused unless texting is on, and unless the sender is a person or the location lets the assistant text.
+ */
+async function findTwilioTarget(
+  db: Database,
+  locationId: string,
+  conversation: Conversation,
+  authorType: string,
+  deps: OutboundDeps,
+): Promise<Target | OutboundResult> {
+  const phone = await phoneSettings(db, locationId)
+  if (!phone.texting.on) return { ok: false, status: 400, error: TEXTING_OFF }
+  if (authorType === 'agent' && !phone.agent_may_text.on) return { ok: false, status: 409, error: AGENT_MAY_NOT_TEXT }
+  const account = await resolveTwilioAccount(db, locationId)
+  if (!account.ok) return { ok: false, status: 400, error: `texting is not set up: ${account.reason}` }
+  const [customer, ourNumber] = (conversation.external_id ?? '').split('|')
+  const contact = conversation.contact_id ? await new ContactsRepo(db, locationId).get(conversation.contact_id) : undefined
+  const to = customer || contact?.phones?.[0]
+  const from = ourNumber || account.number
+  if (!to || !from) return { ok: false, status: 400, error: 'texting is not set up: no number to text from or to' }
+  const origin = (process.env.PUBLIC_APP_URL ?? '').trim().replace(/\/+$/, '')
+  const adapter = createTwilioAdapter({
+    accountSid: account.accountSid,
+    authToken: account.authToken,
+    from,
+    statusCallbackUrl: origin ? `${origin}/api/public/sms/twilio/${locationId}/status` : undefined,
+    fetchImpl: deps.fetchImpl,
+  })
+  return { conversation, send: (content, signal) => adapter.sendSms({ to, body: content, signal }) }
+}
 
 /** Check the conversation and channel before anything is saved or used up. */
 async function findTarget(
@@ -53,12 +99,14 @@ async function findTarget(
   locationId: string,
   conversationId: string,
   deps: OutboundDeps,
+  authorType = 'operator',
 ): Promise<Target | OutboundResult> {
   const getSecret = deps.resolveSecret ?? defaultResolveSecret
   const conversation = await new ConversationsRepo(db, locationId).get(conversationId)
   if (!conversation) return { ok: false, status: 404, error: 'not found' }
   // Nothing is texted to someone who texted STOP, by a person or the assistant (workflows/opt-outs/CONTEXT.md).
   if (await textsBlocked(db, locationId, conversation.contact_id)) return { ok: false, status: 409, error: TEXTS_BLOCKED }
+  if (conversation.provider === 'twilio') return findTwilioTarget(db, locationId, conversation, authorType, deps)
 
   const link = await new ChannelLinksRepo(db).getForLocation('chatwoot', locationId)
   if (!link) return { ok: false, status: 400, error: 'no chatwoot channel for this location' }
@@ -70,10 +118,9 @@ async function findTarget(
   if (!conversation.external_id) {
     return { ok: false, status: 400, error: 'conversation has no chatwoot id' }
   }
-  return {
-    conversation,
-    params: { baseUrl: cfg.baseUrl, accountId: cfg.accountId, conversationId: conversation.external_id, token },
-  }
+  const params = { baseUrl: cfg.baseUrl, accountId: cfg.accountId, conversationId: conversation.external_id, token }
+  const send = deps.sendMessage ?? sendChatwootMessage
+  return { conversation, send: (content, signal) => send({ ...params, content, signal }) }
 }
 
 /** The API result for a saved message. Reading it never sends anything. */
@@ -93,13 +140,12 @@ async function deliver(
   db: Database,
   locationId: string,
   message: Message,
-  params: Target['params'],
+  target: Target,
   deps: OutboundDeps,
 ): Promise<OutboundResult> {
   const messages = new MessagesRepo(db, locationId)
-  const send = deps.sendMessage ?? sendChatwootMessage
   const result = await callProviderOnce(
-    (signal) => send({ ...params, content: message.body ?? '', signal }),
+    (signal) => target.send(message.body ?? '', signal),
     deps.sendTimeoutMs,
   )
   const externalId = result.status === 'sent' ? result.value.externalId || null : null
@@ -125,12 +171,12 @@ export async function sendOutboundMessage(
   input: OutboundInput,
   deps: OutboundDeps = {},
 ): Promise<OutboundResult> {
-  const target = await findTarget(db, locationId, input.conversationId, deps)
+  const target = await findTarget(db, locationId, input.conversationId, deps, input.authorType)
   if ('status' in target) return target
 
   const messages = new MessagesRepo(db, locationId)
   const message = await messages.startSend(input)
-  if (message) return deliver(db, locationId, message, target.params, deps)
+  if (message) return deliver(db, locationId, message, target, deps)
 
   const first = input.sendKey ? await messages.getBySendKey(input.sendKey) : null
   if (!first || first.conversation_id !== input.conversationId || first.body !== input.body) {
@@ -151,7 +197,7 @@ export async function approveReplyDraft(
 
   const drafts = new ReplyDraftsRepo(db, locationId)
   const message = await drafts.approve(input)
-  if (message) return deliver(db, locationId, message, target.params, deps)
+  if (message) return deliver(db, locationId, message, target, deps)
 
   const first = await drafts.getApprovedMessage(input.conversationId, input.draftId)
   if (!first || first.body !== input.text) {
