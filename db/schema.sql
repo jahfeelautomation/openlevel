@@ -1339,3 +1339,7 @@ ALTER TABLE messages ADD COLUMN IF NOT EXISTS delivery_at timestamptz;
 -- repeated or racing provider delivery add nothing.
 CREATE UNIQUE INDEX IF NOT EXISTS timeline_one_call_event
   ON timeline_events(ref_id) WHERE type = 'call' AND ref_table = 'calls';
+
+-- Missed-call text-back (workflows/inbound-calls/CONTEXT.md): the claim on a call's one text-back. Set before the
+-- text is sent, so a repeated delivery or a race can never send two.
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS textback_sent_at timestamptz;

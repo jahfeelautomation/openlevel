@@ -16,3 +16,9 @@ test('call rows read in words: answered with length, missed, and not answered', 
   expect(rows.map((r) => r.title)).toEqual(['Call from Dana (2m 5s)', 'Missed call from Dana', 'Call to Dana not answered', 'Call to Dana (9s)', 'Call to Dana failed'])
   expect(rows[3]!.detail).toBe('Recorded')
 })
+
+test('a voicemail row names the caller, the length and the transcript', () => {
+  const [row] = activityOf('Dana', [ev({ direction: 'inbound', status: 'voicemail', duration_seconds: 14, recorded: true, transcript: 'Call me back.' })], [])
+  expect(row!.title).toBe('Voicemail from Dana (14s)')
+  expect(row!.detail).toBe('Call me back.')
+})

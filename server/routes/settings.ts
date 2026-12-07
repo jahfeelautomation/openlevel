@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { resolvePaymentProvider } from '../lib/payments/resolve'
 import { resolveReviewSource } from '../lib/reviews/resolve'
+import { inboundSettings, inboundSettingsSchema, saveInboundSettings } from '../lib/inbound-calls'
 import { PHONE_FEATURES, phoneSettings, setPhoneFeature } from '../lib/phone-settings'
 import { automationSending } from '../lib/sending/automation-send'
 import { resolveEmailSender, resolveSmsSender } from '../lib/sending/resolve'
@@ -217,6 +218,19 @@ export function settingsRoute(deps: {
     const { feature, on } = c.req.valid('json')
     await setPhoneFeature(deps.db, loc, feature, on, operator.id)
     return c.json({ ok: true, switches: await phoneSettings(deps.db, loc) })
+  })
+
+  // How the location answers calls to its own number: ring-to number, hours, greeting, recording notice, text-back.
+  // Saving it never turns calls on (that is the owner-only switch above). Only an owner can change it.
+  app.get('/phone-inbound', async (c) => c.json({ settings: await inboundSettings(deps.db, c.get('locationId')) }))
+
+  app.put('/phone-inbound', zValidator('json', inboundSettingsSchema), async (c) => {
+    const loc = c.get('locationId')
+    const operatorId = c.get('operatorId')
+    const operator = operatorId ? await new OperatorsRepo(deps.db).getById(operatorId) : undefined
+    if (operator?.role !== 'owner') return c.json({ error: 'Only an owner can change how calls are answered.' }, 403)
+    await saveInboundSettings(deps.db, loc, c.req.valid('json'))
+    return c.json({ ok: true, settings: await inboundSettings(deps.db, loc) })
   })
 
   /** Per-platform honest readout: connected only when the channel's ids +
