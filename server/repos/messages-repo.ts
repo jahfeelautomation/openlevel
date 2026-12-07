@@ -285,24 +285,28 @@ export class MessagesRepo extends LocationScopedRepo {
    * (queued, sent, delivered), a failure is final, and a late or repeated callback changes nothing. It never
    * touches `status`. Returns false when no message of this location has that id.
    */
-  async recordDelivery(provider: string, externalId: string, status: string, error: string | null): Promise<boolean> {
-    const rows = await this.db.query<{ id: string }>(
+  async recordDelivery(
+    provider: string,
+    externalId: string,
+    status: string,
+    error: string | null,
+  ): Promise<{ found: boolean; advanced: boolean; messageId: string | null; contactId: string | null }> {
+    const rank = (col: string) =>
+      `CASE ${col} WHEN 'delivered' THEN 3 WHEN 'undelivered' THEN 4 WHEN 'failed' THEN 4
+            WHEN 'sent' THEN 2 WHEN 'sending' THEN 1 WHEN 'queued' THEN 1 WHEN 'accepted' THEN 1 ELSE 0 END`
+    const rows = await this.db.query<{ id: string; contact_id: string | null }>(
       `UPDATE messages SET delivery_status = $4, delivery_error = $5, delivery_at = now()
         WHERE location_id = $1 AND provider = $2 AND external_id = $3 AND direction = 'outbound'
-          AND (
-            CASE COALESCE(delivery_status, '') WHEN 'delivered' THEN 3 WHEN 'undelivered' THEN 4 WHEN 'failed' THEN 4
-                 WHEN 'sent' THEN 2 WHEN 'sending' THEN 1 WHEN 'queued' THEN 1 WHEN 'accepted' THEN 1 ELSE 0 END)
-              < (CASE $4::text WHEN 'delivered' THEN 3 WHEN 'undelivered' THEN 4 WHEN 'failed' THEN 4
-                 WHEN 'sent' THEN 2 WHEN 'sending' THEN 1 WHEN 'queued' THEN 1 WHEN 'accepted' THEN 1 ELSE 0 END)
-        RETURNING id`,
+          AND ${rank("COALESCE(delivery_status, '')")} < ${rank('$4::text')}
+        RETURNING id, contact_id`,
       [this.locationId, provider, externalId, status, error],
     )
-    if (rows.length > 0) return true
-    const known = await this.db.query<{ id: string }>(
-      `SELECT id FROM messages WHERE location_id = $1 AND provider = $2 AND external_id = $3 AND direction = 'outbound'`,
+    if (rows[0]) return { found: true, advanced: true, messageId: rows[0].id, contactId: rows[0].contact_id }
+    const known = await this.db.query<{ id: string; contact_id: string | null }>(
+      `SELECT id, contact_id FROM messages WHERE location_id = $1 AND provider = $2 AND external_id = $3 AND direction = 'outbound'`,
       [this.locationId, provider, externalId],
     )
-    return known.length > 0
+    return { found: known.length > 0, advanced: false, messageId: known[0]?.id ?? null, contactId: known[0]?.contact_id ?? null }
   }
 
   listByConversation(conversationId: string): Promise<Message[]> {

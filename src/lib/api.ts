@@ -698,6 +698,10 @@ export type TriggerType =
   | 'deal_status_changed'
   | 'payment_received'
   | 'task_completed'
+  | 'call_received'
+  | 'call_missed'
+  | 'voicemail_left'
+  | 'text_failed'
 export type ActionType =
   | 'send_sms'
   | 'send_email'

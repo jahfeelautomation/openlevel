@@ -5,6 +5,7 @@ import type { TriggerType } from './automation-vocab'
 /** The kinds of saved record that can show an event happened. */
 export type EventRecord =
   | 'appointment'
+  | 'call'
   | 'contact'
   | 'form_submission'
   | 'funnel_submission'

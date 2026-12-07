@@ -118,7 +118,18 @@ export function smsWebhookRoute(deps: SmsWebhookDeps): Hono<AppEnv> {
     const status = params.get('MessageStatus') ?? params.get('SmsStatus')
     if (!sid || !status) return c.json({ ok: true, ignored: true })
     const code = params.get('ErrorCode')
-    const found = await new MessagesRepo(deps.db, loc).recordDelivery('twilio', sid, status.toLowerCase(), code ? `twilio ${code}` : null)
+    const word = status.toLowerCase()
+    const d = await new MessagesRepo(deps.db, loc).recordDelivery('twilio', sid, word, code ? `twilio ${code}` : null)
+    const found = d.found
+    // A text the carrier could not deliver starts "Text not delivered" automations once, keyed by the message.
+    if (d.advanced && (word === 'undelivered' || word === 'failed') && d.messageId && d.contactId) {
+      await deps.dispatch?.({
+        locationId: loc,
+        triggerType: 'text_failed',
+        contactId: d.contactId,
+        eventKey: eventKey('text_failed', 'message', d.messageId),
+      })
+    }
     // Not found yet can mean the callback beat our own save of the message id: ask Twilio to try again.
     if (!found) return c.json({ ok: false, found }, 503)
     return c.json({ ok: true, found })

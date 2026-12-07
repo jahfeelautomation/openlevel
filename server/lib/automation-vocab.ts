@@ -16,6 +16,10 @@ export const TRIGGER_TYPES = [
   'deal_status_changed',
   'payment_received',
   'task_completed',
+  'call_received',
+  'call_missed',
+  'voicemail_left',
+  'text_failed',
 ] as const
 
 export const ACTION_TYPES = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'assign_owner', 'wait'] as const
@@ -36,6 +40,10 @@ export const TRIGGER_LABELS: Record<TriggerType, string> = {
   deal_status_changed: 'Deal status changed',
   payment_received: 'Payment received',
   task_completed: 'Task completed',
+  call_received: 'Call answered',
+  call_missed: 'Call missed',
+  voicemail_left: 'Voicemail left',
+  text_failed: 'Text not delivered',
 }
 
 export const ACTION_LABELS: Record<ActionType, string> = {
