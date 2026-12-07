@@ -1343,3 +1343,33 @@ CREATE UNIQUE INDEX IF NOT EXISTS timeline_one_call_event
 -- Missed-call text-back (workflows/inbound-calls/CONTEXT.md): the claim on a call's one text-back. Set before the
 -- text is sent, so a repeated delivery or a race can never send two.
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS textback_sent_at timestamptz;
+
+-- The location's phone numbers and who each is assigned to (workflows/phone-numbers/CONTEXT.md). The number itself
+-- lives in the location's own Twilio account; this table is OpenLevel's record of it. No credential is stored.
+CREATE TABLE IF NOT EXISTS phone_numbers (
+  id          text PRIMARY KEY,
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  e164        text NOT NULL,
+  twilio_sid  text,
+  label       text,
+  operator_id text REFERENCES operators(id) ON DELETE SET NULL,
+  source      text NOT NULL DEFAULT 'synced' CHECK (source IN ('synced','bought','ported')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (location_id, e164)
+);
+
+-- A request to move a number in from another carrier. Only what OpenLevel needs to track it: never the carrier PIN
+-- or account password, which pass straight through to Twilio and are not saved.
+CREATE TABLE IF NOT EXISTS port_requests (
+  id           text PRIMARY KEY,
+  location_id  text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  numbers      jsonb NOT NULL,
+  status       text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','submitted','in_review','completed','rejected','canceled')),
+  details      jsonb NOT NULL DEFAULT '{}',
+  twilio_sid   text,
+  note         text,
+  created_by   text REFERENCES operators(id) ON DELETE SET NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS port_requests_by_location ON port_requests(location_id, created_at DESC);

@@ -6,7 +6,7 @@ import { LocationsRepo } from '../repos/locations-repo'
  * location, and missing means off. They live under one key, `settings.phone`, apart from the Sending page, so
  * saving a provider never flips a switch. The AI agent and the assistant have no tool that changes them.
  */
-export const PHONE_FEATURES = ['texting', 'dialer', 'inbound_calls', 'agent_may_text', 'agent_may_call'] as const
+export const PHONE_FEATURES = ['texting', 'dialer', 'inbound_calls', 'numbers', 'agent_may_text', 'agent_may_call'] as const
 export type PhoneFeature = (typeof PHONE_FEATURES)[number]
 
 export interface PhoneSwitch {

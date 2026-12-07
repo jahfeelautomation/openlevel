@@ -31,6 +31,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change how a finished call is linked to a contact and shown on the contact page (no AI) | [workflows/call-history/CONTEXT.md](workflows/call-history/CONTEXT.md) |
 | Change how a call to a location's own number is answered: hours, voicemail, recording notice, missed-call text-back (no AI) | [workflows/inbound-calls/CONTEXT.md](workflows/inbound-calls/CONTEXT.md) |
 | Change what starts an automation from a finished call, a voicemail or a text the carrier could not deliver (no AI) | [workflows/phone-triggers/CONTEXT.md](workflows/phone-triggers/CONTEXT.md) |
+| Change a location's phone numbers: list, assign, buy, point at OpenLevel, or port in (no AI) | [workflows/phone-numbers/CONTEXT.md](workflows/phone-numbers/CONTEXT.md) |
 | Add a workflow, with or without AI | Copy [workflows/_templates/CONTEXT.md](workflows/_templates/CONTEXT.md) into a new folder under `workflows/` |
 | Change how invoice payments are matched, saved or sent to a person (no AI) | [workflows/invoice-payments/CONTEXT.md](workflows/invoice-payments/CONTEXT.md) |
 
