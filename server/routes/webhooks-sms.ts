@@ -6,9 +6,7 @@ import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { normalizePhone } from '../lib/contact-match'
 import { eventKey } from '../lib/event-key'
 import { optKeyword } from '../lib/opt-out-keywords'
-import { phoneFeatureOn } from '../lib/phone-settings'
-import { resolveTwilioAccount } from '../lib/sending/twilio-account'
-import { deliveredUrl, verifyTwilioSignature } from '../lib/twilio-signature'
+import { admitTwilio } from '../lib/twilio-webhook'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { ConversationsRepo } from '../repos/conversations-repo'
 import { MessagesRepo } from '../repos/messages-repo'
@@ -43,25 +41,7 @@ export interface SmsWebhookDeps {
 export function smsWebhookRoute(deps: SmsWebhookDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
-  /** Everything the two routes share, or the response to send instead. */
-  async function admit(c: Context<AppEnv>): Promise<{ locationId: string; params: URLSearchParams; number: string | null } | Response> {
-    const locationId = c.req.param('locationId') ?? ''
-    const rawBody = await c.req.text()
-    if (!(await phoneFeatureOn(deps.db, locationId, 'texting'))) return c.json({ error: 'not found' }, 404)
-    const account = await resolveTwilioAccount(deps.db, locationId)
-    if (!account.ok) return c.json({ error: 'not found' }, 404)
-    const ok = verifyTwilioSignature({
-      authToken: account.authToken,
-      url: deliveredUrl(c),
-      rawBody,
-      signature: c.req.header('x-twilio-signature'),
-    })
-    if (!ok) return c.json({ error: 'invalid signature' }, 401)
-    const params = new URLSearchParams(rawBody)
-    // A different Twilio account that happens to share a token can never write into this location.
-    if (params.get('AccountSid') !== account.accountSid) return c.json({ error: 'wrong account' }, 403)
-    return { locationId, params, number: account.number }
-  }
+  const admit = (c: Context<AppEnv>) => admitTwilio(c, deps.db, 'texting')
 
   app.post('/twilio/:locationId', async (c) => {
     const admitted = await admit(c)

@@ -50,7 +50,7 @@ export interface CallUpsertInput {
 
 /** Once a call reached one of these, a late or replayed status delivery must
  *  not drag it back to 'ringing'. */
-const TERMINAL = "('completed','failed','busy','no-answer')"
+const TERMINAL = "('completed','failed','busy','no-answer','voicemail')"
 
 /** The customer's number on a call, in the form contacts store phones (null when there is none). */
 function customerPhone(input: { direction: CallDirection; fromNumber?: string | null; toNumber?: string | null }): string | null {
@@ -115,8 +115,13 @@ export class CallsRepo extends LocationScopedRepo {
        ON CONFLICT (location_id, provider, external_id) WHERE external_id IS NOT NULL
        DO UPDATE SET
          contact_id = COALESCE(calls.contact_id, EXCLUDED.contact_id),
-         status = CASE WHEN calls.status IN ${TERMINAL} THEN calls.status ELSE EXCLUDED.status END,
-         duration_seconds = COALESCE(EXCLUDED.duration_seconds, calls.duration_seconds),
+         status = CASE
+           WHEN calls.status = 'voicemail' THEN calls.status
+           WHEN EXCLUDED.status = 'voicemail' AND calls.status IN ('completed','no-answer') THEN 'voicemail'
+           WHEN calls.status IN ${TERMINAL} THEN calls.status
+           ELSE EXCLUDED.status END,
+         duration_seconds = CASE WHEN calls.status = 'voicemail' AND calls.duration_seconds IS NOT NULL
+                                 THEN calls.duration_seconds ELSE COALESCE(EXCLUDED.duration_seconds, calls.duration_seconds) END,
          recording_url = COALESCE(EXCLUDED.recording_url, calls.recording_url),
          transcript = COALESCE(EXCLUDED.transcript, calls.transcript),
          summary = COALESCE(EXCLUDED.summary, calls.summary)
@@ -141,6 +146,20 @@ export class CallsRepo extends LocationScopedRepo {
     return { call: call as Call, inserted }
   }
 
+  /** Claim a call's one missed-call text-back. True only for the caller that set it. */
+  async claimTextback(callId: string): Promise<boolean> {
+    const rows = await this.scopedWrite<{ id: string }>(
+      `UPDATE calls SET textback_sent_at = now() WHERE location_id = $1 AND id = $2 AND textback_sent_at IS NULL RETURNING id`,
+      [callId],
+    )
+    return rows.length > 0
+  }
+
+  /** Attach a call to a contact it has none yet. */
+  async linkContact(callId: string, contactId: string): Promise<void> {
+    await this.scopedWrite(`UPDATE calls SET contact_id = $3 WHERE location_id = $1 AND id = $2 AND contact_id IS NULL`, [callId, contactId])
+  }
+
   /**
    * Put a finished call on its contact's timeline, once, and keep that one row current (a provider such as Vapi reports
    * the length, summary and recording in a later delivery than the one that ends the call) (workflows/call-history/CONTEXT.md). Nothing is added for a
@@ -153,7 +172,8 @@ export class CallsRepo extends LocationScopedRepo {
        SELECT $3, c.location_id, c.contact_id, 'call', 'calls', c.id,
               jsonb_build_object('direction', c.direction, 'status', c.status, 'duration_seconds', c.duration_seconds,
                                  'from', c.from_number, 'to', c.to_number,
-                                 'recorded', c.recording_url IS NOT NULL, 'summary', c.summary),
+                                 'recorded', c.recording_url IS NOT NULL, 'summary', c.summary,
+                                 'transcript', left(c.transcript, 500)),
               CASE WHEN c.direction = 'inbound' THEN 'contact' ELSE NULL END
          FROM calls c
         WHERE c.location_id = $1 AND c.id = $2 AND c.contact_id IS NOT NULL AND c.status IN ${TERMINAL}

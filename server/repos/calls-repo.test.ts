@@ -85,9 +85,9 @@ test('upsertExternal refuses to drag a terminal status back and keeps known fact
   expect(out.inserted).toBe(false)
   const sql = db.calls[0]?.sql
   // Terminal statuses win over any later/replayed delivery...
-  expect(sql).toMatch(/CASE WHEN calls\.status IN \('completed','failed','busy','no-answer'\)/i)
+  expect(sql).toMatch(/WHEN calls\.status IN \('completed','failed','busy','no-answer','voicemail'\)/i)
   // ...and an event with no news never erases what the log already knows.
-  expect(sql).toMatch(/duration_seconds = COALESCE\(EXCLUDED\.duration_seconds, calls\.duration_seconds\)/i)
+  expect(sql).toMatch(/COALESCE\(EXCLUDED\.duration_seconds, calls\.duration_seconds\)/i)
   expect(sql).toMatch(/transcript = COALESCE\(EXCLUDED\.transcript, calls\.transcript\)/i)
   expect(sql).toMatch(/recording_url = COALESCE\(EXCLUDED\.recording_url, calls\.recording_url\)/i)
   expect(sql).toMatch(/summary = COALESCE\(EXCLUDED\.summary, calls\.summary\)/i)

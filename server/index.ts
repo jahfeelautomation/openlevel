@@ -76,6 +76,7 @@ import { templatesRoute } from './routes/templates'
 import { triggerLinksRoute } from './routes/trigger-links'
 import { type InboundEvent, chatwootWebhookRoute } from './routes/webhooks-chatwoot'
 import { paymentsWebhookRoute } from './routes/webhooks-payments'
+import { inboundVoiceRoute } from './routes/webhooks-voice-inbound'
 import { smsWebhookRoute } from './routes/webhooks-sms'
 import { voiceWebhookRoute } from './routes/webhooks-voice'
 import { workflowsRoute } from './routes/workflows'
@@ -151,6 +152,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/public/pay', paymentsWebhookRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Voice-provider webhooks (Twilio status callbacks / Vapi call reports).
   // Signature-verified per location; events keep the call log honest.
+  app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch }))
   app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db }))
   // Twilio text webhooks (a customer's text, and the carrier's delivery word). Signature-verified per location,
   // and 404 until an owner switches texting on (workflows/two-way-sms/CONTEXT.md).
