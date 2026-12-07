@@ -30,6 +30,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change how a customer's text reaches the inbox, how a reply is sent from the location's own Twilio number, or the phone switches (no AI) | [workflows/two-way-sms/CONTEXT.md](workflows/two-way-sms/CONTEXT.md) |
 | Change how a finished call is linked to a contact and shown on the contact page (no AI) | [workflows/call-history/CONTEXT.md](workflows/call-history/CONTEXT.md) |
 | Change how a call to a location's own number is answered: hours, voicemail, recording notice, missed-call text-back (no AI) | [workflows/inbound-calls/CONTEXT.md](workflows/inbound-calls/CONTEXT.md) |
+| Let a team member place a call from the browser or app: token, dial, hold, transfer (no AI) | [workflows/dialer/CONTEXT.md](workflows/dialer/CONTEXT.md) |
 | Change what starts an automation from a finished call, a voicemail or a text the carrier could not deliver (no AI) | [workflows/phone-triggers/CONTEXT.md](workflows/phone-triggers/CONTEXT.md) |
 | Change a location's phone numbers: list, assign, buy, point at OpenLevel, or port in (no AI) | [workflows/phone-numbers/CONTEXT.md](workflows/phone-numbers/CONTEXT.md) |
 | Change texting quiet hours, the HELP reply, or the 10DLC status read-out (no AI) | [workflows/phone-compliance/CONTEXT.md](workflows/phone-compliance/CONTEXT.md) |

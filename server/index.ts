@@ -77,6 +77,8 @@ import { triggerLinksRoute } from './routes/trigger-links'
 import { type InboundEvent, chatwootWebhookRoute } from './routes/webhooks-chatwoot'
 import { paymentsWebhookRoute } from './routes/webhooks-payments'
 import { inboundVoiceRoute } from './routes/webhooks-voice-inbound'
+import { dialerRoute } from './routes/dialer'
+import { dialerWebhookRoute } from './routes/webhooks-voice-dialer'
 import { phoneNumbersRoute } from './routes/phone-numbers'
 import { smsWebhookRoute } from './routes/webhooks-sms'
 import { voiceWebhookRoute } from './routes/webhooks-voice'
@@ -153,6 +155,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/public/pay', paymentsWebhookRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Voice-provider webhooks (Twilio status callbacks / Vapi call reports).
   // Signature-verified per location; events keep the call log honest.
+  app.route('/api/public/voice/dialer', dialerWebhookRoute({ db: deps.db }))
   app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch }))
   app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Twilio text webhooks (a customer's text, and the carrier's delivery word). Signature-verified per location,
@@ -234,6 +237,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // own Twilio/Vapi account; this only places them and mirrors what the
   // provider reports. Operator-only — the AI agent has no call tool.
   app.route('/api/loc/:loc/calls', callsRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/dialer', dialerRoute({ db: deps.db }))
   app.route('/api/loc/:loc/phone-numbers', phoneNumbersRoute({ db: deps.db }))
   app.route('/api/loc/:loc/reviews', reviewsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/courses', coursesRoute({ db: deps.db }))

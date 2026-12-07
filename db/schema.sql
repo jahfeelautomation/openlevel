@@ -1373,3 +1373,6 @@ CREATE TABLE IF NOT EXISTS port_requests (
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS port_requests_by_location ON port_requests(location_id, created_at DESC);
+
+-- Who placed a dialer call (workflows/dialer/CONTEXT.md): only that person may hold or transfer it.
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS placed_by text REFERENCES operators(id) ON DELETE SET NULL;
