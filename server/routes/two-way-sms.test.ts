@@ -239,6 +239,15 @@ test('the AI agent cannot text unless the location lets it, and a person still c
   expect(fetchImpl).toHaveBeenCalledTimes(1)
 })
 
+test('a text through the agents login is the assistant text, and refused unless the location allows it', async () => {
+  const ctx = await setup()
+  const id = await conversationWithCustomer(ctx)
+  const fetchImpl = twilioFetch()
+  const r = await sendOutboundMessage(ctx.db, LOC, { conversationId: id, body: 'x', authorType: 'operator', authorId: 'agt' }, { fetchImpl })
+  expect(r).toMatchObject({ ok: false, status: 409, error: AGENT_MAY_NOT_TEXT })
+  expect(fetchImpl).not.toHaveBeenCalled()
+})
+
 test('nothing is texted to a number that texted STOP', async () => {
   const ctx = await setup()
   const id = await conversationWithCustomer(ctx)
@@ -284,6 +293,7 @@ test('an undelivered callback keeps its error code, and an unknown message id is
   await twilioPost(ctx, STATUS, { AccountSid: SID, MessageSid: 'SM_out_9', MessageStatus: 'undelivered', ErrorCode: '30003' })
   expect(await delivery(ctx)).toMatchObject({ delivery_status: 'undelivered', delivery_error: 'twilio 30003' })
   const unknown = await twilioPost(ctx, STATUS, { AccountSid: SID, MessageSid: 'SM_nope', MessageStatus: 'delivered' })
+  expect(unknown.status).toBe(503)
   expect(await unknown.json()).toMatchObject({ found: false })
 })
 

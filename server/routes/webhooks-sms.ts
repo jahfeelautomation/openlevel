@@ -139,6 +139,8 @@ export function smsWebhookRoute(deps: SmsWebhookDeps): Hono<AppEnv> {
     if (!sid || !status) return c.json({ ok: true, ignored: true })
     const code = params.get('ErrorCode')
     const found = await new MessagesRepo(deps.db, loc).recordDelivery('twilio', sid, status.toLowerCase(), code ? `twilio ${code}` : null)
+    // Not found yet can mean the callback beat our own save of the message id: ask Twilio to try again.
+    if (!found) return c.json({ ok: false, found }, 503)
     return c.json({ ok: true, found })
   })
 

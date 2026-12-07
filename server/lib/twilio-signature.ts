@@ -30,7 +30,7 @@ export function verifyTwilioSignature(input: {
  */
 export function deliveredUrl(c: Context): string {
   const url = new URL(c.req.url)
-  const proto = c.req.header('x-forwarded-proto')
-  if (proto) url.protocol = `${proto}:`
+  const proto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
+  if (proto === 'http' || proto === 'https') url.protocol = `${proto}:`
   return url.toString()
 }

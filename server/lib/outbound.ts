@@ -1,5 +1,6 @@
 import type { Database } from '../db/database'
 import { ContactsRepo } from '../repos/contacts-repo'
+import { OperatorsRepo } from '../repos/operators-repo'
 import { ChannelLinksRepo } from '../repos/channel-links-repo'
 import { type Conversation, ConversationsRepo } from '../repos/conversations-repo'
 import { type Message, MessagesRepo } from '../repos/messages-repo'
@@ -70,11 +71,16 @@ async function findTwilioTarget(
   locationId: string,
   conversation: Conversation,
   authorType: string,
+  authorId: string | null,
   deps: OutboundDeps,
 ): Promise<Target | OutboundResult> {
   const phone = await phoneSettings(db, locationId)
   if (!phone.texting.on) return { ok: false, status: 400, error: TEXTING_OFF }
-  if (authorType === 'agent' && !phone.agent_may_text.on) return { ok: false, status: 409, error: AGENT_MAY_NOT_TEXT }
+  // The agents login is the assistant's own account: a text sent through it counts as the assistant's, whatever
+  // the route claims, so the gate cannot be walked around by calling the operator API.
+  let isAgent = authorType === 'agent'
+  if (!isAgent && authorId) isAgent = (await new OperatorsRepo(db).getById(authorId))?.role === 'agent'
+  if (isAgent && !phone.agent_may_text.on) return { ok: false, status: 409, error: AGENT_MAY_NOT_TEXT }
   const account = await resolveTwilioAccount(db, locationId)
   if (!account.ok) return { ok: false, status: 400, error: `texting is not set up: ${account.reason}` }
   const [customer, ourNumber] = (conversation.external_id ?? '').split('|')
@@ -100,13 +106,14 @@ async function findTarget(
   conversationId: string,
   deps: OutboundDeps,
   authorType = 'operator',
+  authorId: string | null = null,
 ): Promise<Target | OutboundResult> {
   const getSecret = deps.resolveSecret ?? defaultResolveSecret
   const conversation = await new ConversationsRepo(db, locationId).get(conversationId)
   if (!conversation) return { ok: false, status: 404, error: 'not found' }
   // Nothing is texted to someone who texted STOP, by a person or the assistant (workflows/opt-outs/CONTEXT.md).
   if (await textsBlocked(db, locationId, conversation.contact_id)) return { ok: false, status: 409, error: TEXTS_BLOCKED }
-  if (conversation.provider === 'twilio') return findTwilioTarget(db, locationId, conversation, authorType, deps)
+  if (conversation.provider === 'twilio') return findTwilioTarget(db, locationId, conversation, authorType, authorId, deps)
 
   const link = await new ChannelLinksRepo(db).getForLocation('chatwoot', locationId)
   if (!link) return { ok: false, status: 400, error: 'no chatwoot channel for this location' }
@@ -171,7 +178,7 @@ export async function sendOutboundMessage(
   input: OutboundInput,
   deps: OutboundDeps = {},
 ): Promise<OutboundResult> {
-  const target = await findTarget(db, locationId, input.conversationId, deps, input.authorType)
+  const target = await findTarget(db, locationId, input.conversationId, deps, input.authorType, input.authorId)
   if ('status' in target) return target
 
   const messages = new MessagesRepo(db, locationId)
@@ -192,7 +199,7 @@ export async function approveReplyDraft(
   input: ApproveReplyInput,
   deps: OutboundDeps = {},
 ): Promise<OutboundResult> {
-  const target = await findTarget(db, locationId, input.conversationId, deps)
+  const target = await findTarget(db, locationId, input.conversationId, deps, 'operator', input.operatorId)
   if ('status' in target) return target
 
   const drafts = new ReplyDraftsRepo(db, locationId)
