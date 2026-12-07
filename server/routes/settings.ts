@@ -250,7 +250,13 @@ export function settingsRoute(deps: {
     const operatorId = c.get('operatorId')
     const operator = operatorId ? await new OperatorsRepo(deps.db).getById(operatorId) : undefined
     if (operator?.role !== 'owner') return c.json({ error: 'Only an owner can change texting rules.' }, 403)
-    await saveCompliance(deps.db, loc, c.req.valid('json'))
+    // The patch is checked together with what is already saved, so changing one end of the hours can never leave a
+    // backwards pair that quietly resets the owner's other choice.
+    const patch = c.req.valid('json')
+    const current = await complianceFor(deps.db, loc)
+    const merged = complianceSchema.safeParse({ quietFrom: patch.quietFrom ?? current.hours.from, quietUntil: patch.quietUntil ?? current.hours.until })
+    if (!merged.success) return c.json({ error: 'Quiet hours must end after they start, inside 8am to 9pm.' }, 400)
+    await saveCompliance(deps.db, loc, patch)
     const { locationName: _n, ...v } = await complianceFor(deps.db, loc)
     return c.json({ ok: true, settings: v })
   })
@@ -262,8 +268,10 @@ export function settingsRoute(deps: {
     if (!account.ok) return c.json({ summary: 'unknown', reason: account.reason })
     try {
       return c.json(await (deps.a2pClient ?? ((cfg) => createTwilioA2p(cfg)))({ accountSid: account.accountSid, authToken: account.authToken }).status())
-    } catch {
-      return c.json({ summary: 'unknown', reason: 'Twilio did not answer. Try again.' }, 502)
+    } catch (err) {
+      const status = (err as { status?: number }).status
+      const reason = status === 401 || status === 403 ? 'Twilio refused the saved keys. They may have changed.' : 'Twilio did not answer. Try again.'
+      return c.json({ summary: 'unknown', reason }, 502)
     }
   })
 

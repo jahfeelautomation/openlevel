@@ -25,13 +25,13 @@ export interface Compliance {
 }
 
 export function readCompliance(settings: unknown): Compliance {
-  const raw = (settings as Record<string, unknown> | null | undefined)?.phoneCompliance
-  const parsed = complianceSchema.safeParse(raw ?? {})
-  const v = parsed.success ? parsed.data : {}
-  return {
-    hours: { from: v.quietFrom ?? FEDERAL_HOURS.from, until: v.quietUntil ?? FEDERAL_HOURS.until },
-    helpMessage: v.helpMessage || null,
-  }
+  const raw = ((settings as Record<string, unknown> | null | undefined)?.phoneCompliance ?? {}) as Record<string, unknown>
+  const from = Number.isInteger(raw.quietFrom) ? (raw.quietFrom as number) : FEDERAL_HOURS.from
+  const until = Number.isInteger(raw.quietUntil) ? (raw.quietUntil as number) : FEDERAL_HOURS.until
+  // Hours outside the federal window, or backwards, are ignored as a pair; the HELP words are read on their own.
+  const ok = from >= FEDERAL_HOURS.from && until <= FEDERAL_HOURS.until && from < until
+  const help = typeof raw.helpMessage === 'string' ? raw.helpMessage.replace(CTL, '').trim().slice(0, 320) : ''
+  return { hours: ok ? { from, until } : { ...FEDERAL_HOURS }, helpMessage: help || null }
 }
 
 export async function complianceFor(db: Database, locationId: string): Promise<Compliance & { locationName: string }> {
@@ -57,5 +57,5 @@ export function isHelpKeyword(body: string | null | undefined): boolean {
 
 /** What a customer gets back for HELP: the owner's words, or a plain default that names the business and STOP. */
 export function helpReply(c: { helpMessage: string | null; locationName: string }): string {
-  return c.helpMessage || `${c.locationName}: reply here to reach us. Reply STOP to opt out. Msg & data rates may apply.`
+  return c.helpMessage || `${c.locationName.replace(CTL, '')}: reply here to reach us. Reply STOP to opt out. Msg & data rates may apply.`
 }

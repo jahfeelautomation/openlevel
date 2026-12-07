@@ -25,6 +25,8 @@ To change this workflow, start with [phone-compliance.ts](../../server/lib/phone
 | 3. HELP or INFO arrives | Answers in the reply to Twilio with the owner's words, or a default naming the business and STOP. Saves the reply, and does not also wake the assistant | None | Sees the message and our reply |
 | 4. Status | Reads brand and campaign registration from Twilio, read-only and free, and says registered, pending, failed or not registered | None | Reads it |
 
+If the number's Twilio Messaging Service has Advanced Opt-Out switched on, Twilio sends its own HELP reply as well as ours: turn one off. Brands live on the primary Twilio account, so a location using a subaccount's keys may see no brands here.
+
 Registering for 10DLC costs a brand fee and a campaign fee. It is not built here: it is Bryan's call when and for whom.
 
 ## Rules
@@ -39,7 +41,8 @@ Code enforces these. Each proof is a test name in [phone-compliance.test.ts](../
 | 4 | Quiet hours can only be narrowed inside 8am to 9pm. Stored values outside it, or backwards, are ignored | `quiet hours can only be narrowed` |
 | 5 | Automation texts and missed-call text-back follow the location's hours | `the texting window follows the location's own hours`, `missed-call text-back respects the location's quiet hours` |
 | 6 | Changing the rules is owner-only, refuses widening or backwards hours, and drops forbidden characters | `texting rules are owner-only` |
-| 7 | The 10DLC summary reads registered, pending, failed or not registered. Without keys it says unknown, and a Twilio error never shows the token | `the 10DLC summary reads`, `the 10DLC route reports status` |
+| 7 | A number that texted STOP gets no HELP reply and none is saved. Changing one end of the hours is checked against the other and refused if it would leave a backwards pair | `a number that texted STOP gets no HELP reply`, `changing one end of the hours is checked` |
+| 8 | The 10DLC summary reads registered, pending, failed or not registered. Without keys it says unknown, and a Twilio error never shows the token | `the 10DLC summary reads`, `the 10DLC route reports status` |
 
 ## Needs Bryan (never done by this work)
 

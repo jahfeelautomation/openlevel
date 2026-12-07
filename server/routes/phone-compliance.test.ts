@@ -71,6 +71,14 @@ test('HELP gets the default reply in the answer to Twilio, names the business an
   expect(await ctx.db.query("SELECT 1 FROM opt_outs")).toHaveLength(0)
 })
 
+test('a number that texted STOP gets no HELP reply and no saved reply', async () => {
+  const ctx = await setup()
+  await text(ctx, 'STOP', 'SM1')
+  const r = await text(ctx, 'HELP', 'SM2')
+  expect(r.text).not.toContain('<Message>')
+  expect(await outbound(ctx.db)).toHaveLength(0)
+})
+
 test('the owner\'s own HELP words are used and escaped, and an ordinary message gets no automatic reply', async () => {
   const ctx = await setup()
   await saveCompliance(ctx.db, LOC, { helpMessage: 'Call 555-0100 <anytime>. Reply STOP to end.' })
@@ -85,9 +93,10 @@ test('STOP still opts out and gets no reply from us, and a repeated HELP deliver
   const stop = await text(ctx, 'STOP')
   expect(stop.text).not.toContain('<Message>')
   expect(await ctx.db.query("SELECT 1 FROM opt_outs")).toHaveLength(1)
-  await text(ctx, 'HELP', 'SM9')
-  await text(ctx, 'HELP', 'SM9')
-  expect(await outbound(ctx.db)).toHaveLength(1)
+  const other = await setup()
+  await text(other, 'HELP', 'SM9')
+  await text(other, 'HELP', 'SM9')
+  expect(await outbound(other.db)).toHaveLength(1)
 })
 
 // ---- Quiet hours ----
@@ -130,6 +139,17 @@ function as(ctx: Ctx, operatorId: string, a2p?: any) {
 }
 const put = (ctx: Ctx, op: string, body: unknown) => as(ctx, op).request('/phone-compliance', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
+test('changing one end of the hours is checked against the other, so it cannot quietly reset the owner\'s choice', async () => {
+  const ctx = await setup()
+  await put(ctx, 'own', { quietFrom: 9, quietUntil: 12, helpMessage: 'Call us' })
+  expect((await put(ctx, 'own', { quietFrom: 20 })).status).toBe(400)
+  const got = (await (await as(ctx, 'own').request('/phone-compliance')).json()) as any
+  expect(got.settings).toMatchObject({ hours: { from: 9, until: 12 }, helpMessage: 'Call us' })
+  // and one bad stored end does not take the HELP words down with it
+  await ctx.db.query(`UPDATE locations SET settings = jsonb_set(settings, '{phoneCompliance,quietFrom}', '20') WHERE id = $1`, [LOC])
+  expect(readCompliance((await ctx.db.query<{ settings: unknown }>('SELECT settings FROM locations WHERE id=$1', [LOC]))[0]!.settings)).toMatchObject({ hours: { from: 8, until: 21 }, helpMessage: 'Call us' })
+})
+
 test('texting rules are owner-only, refuse widening or backwards hours, and drop forbidden characters', async () => {
   const ctx = await setup()
   expect((await put(ctx, 'agt', { quietFrom: 9 })).status).toBe(403)
@@ -145,12 +165,12 @@ test('texting rules are owner-only, refuse widening or backwards hours, and drop
 
 // ---- 10DLC status ----
 
-function a2pFetch(brands: unknown[], campaigns: unknown[], fail = false) {
+function a2pFetch(brands: unknown[], campaigns: unknown[], fail = false, campaignStatus = 200) {
   return vi.fn(async (url: string) => {
     if (fail) return new Response('{}', { status: 401 })
     if (url.includes('BrandRegistrations')) return new Response(JSON.stringify({ data: brands }), { status: 200 })
-    if (url.endsWith('/Services?PageSize=20')) return new Response(JSON.stringify({ services: [{ sid: 'MG1' }] }), { status: 200 })
-    return new Response(JSON.stringify({ compliance: campaigns }), { status: 200 })
+    if (url.endsWith('/Services?PageSize=100')) return new Response(JSON.stringify({ services: [{ sid: 'MG1' }] }), { status: 200 })
+    return new Response(JSON.stringify({ compliance: campaigns }), { status: campaignStatus })
   }) as unknown as typeof fetch
 }
 const a2p = (fetchImpl: typeof fetch) => createTwilioA2p({ accountSid: SID, authToken: TOKEN, fetchImpl })
@@ -163,6 +183,12 @@ test('the 10DLC summary reads registered, pending, failed or not registered from
   expect((await a2p(a2pFetch([brand('PENDING')], [])).status()).summary).toBe('pending')
   expect((await a2p(a2pFetch([brand('FAILED')], [camp('FAILED')])).status()).summary).toBe('failed')
   expect((await a2p(a2pFetch([], [])).status()).summary).toBe('not_registered')
+  expect((await a2p(a2pFetch([brand('APPROVED')], [])).status()).summary).toBe('brand_approved')
+})
+
+test('a failed campaign lookup is not read as "not registered", but a service with none (404) is', async () => {
+  await expect(a2p(a2pFetch([], [], false, 429)).status()).rejects.toThrow()
+  expect((await a2p(a2pFetch([], [], false, 404)).status()).summary).toBe('not_registered')
 })
 
 test('the 10DLC route reports status without a login problem for the agents, says unknown without keys, and hides Twilio errors', async () => {
