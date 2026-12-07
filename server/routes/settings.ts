@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { resolvePaymentProvider } from '../lib/payments/resolve'
 import { resolveReviewSource } from '../lib/reviews/resolve'
+import { PHONE_FEATURES, phoneSettings, setPhoneFeature } from '../lib/phone-settings'
 import { automationSending } from '../lib/sending/automation-send'
 import { resolveEmailSender, resolveSmsSender } from '../lib/sending/resolve'
 import { OperatorsRepo } from '../repos/operators-repo'
@@ -70,6 +71,7 @@ const sendingPatchSchema = z.object({
 })
 
 const automationSendingSchema = z.object({ on: z.boolean() })
+const phoneSwitchSchema = z.object({ feature: z.enum(PHONE_FEATURES), on: z.boolean() })
 
 /**
  * The Social settings patch (Module 50/51). The operator stores WHICH channels
@@ -198,6 +200,23 @@ export function settingsRoute(deps: {
     await new LocationSettingsRepo(deps.db, loc).setAutomationSending(c.req.valid('json').on, operator.id)
     const setting = await automationSending(deps.db, loc)
     return c.json({ ok: true, on: setting.on, changedAt: setting.changedAt, changedBy: operator.name ?? null })
+  })
+
+  // Phone and text switches (workflows/two-way-sms/CONTEXT.md): all off unless an owner turns one on. Agents and
+  // the assistant have no tool for it, and an operator whose role is not owner (the agents login) is refused.
+  app.get('/phone', async (c) => {
+    const settings = await phoneSettings(deps.db, c.get('locationId'))
+    return c.json({ switches: settings })
+  })
+
+  app.put('/phone', zValidator('json', phoneSwitchSchema), async (c) => {
+    const loc = c.get('locationId')
+    const operatorId = c.get('operatorId')
+    const operator = operatorId ? await new OperatorsRepo(deps.db).getById(operatorId) : undefined
+    if (operator?.role !== 'owner') return c.json({ error: 'Only an owner can turn phone and text features on or off.' }, 403)
+    const { feature, on } = c.req.valid('json')
+    await setPhoneFeature(deps.db, loc, feature, on, operator.id)
+    return c.json({ ok: true, switches: await phoneSettings(deps.db, loc) })
   })
 
   /** Per-platform honest readout: connected only when the channel's ids +
