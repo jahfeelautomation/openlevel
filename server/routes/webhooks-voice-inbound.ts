@@ -71,7 +71,7 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
       if (sid) {
         const calls = new CallsRepo(deps.db, a.locationId)
         const secs = Number(a.params.get('DialCallDuration') ?? '')
-        const { call } = await calls.upsertExternal({
+        let { call } = await calls.upsertExternal({
           provider: 'twilio',
           externalId: sid,
           direction: 'inbound',
@@ -80,6 +80,12 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
           toNumber: a.params.get('To'),
           durationSeconds: Number.isFinite(secs) && secs > 0 ? secs : null,
         })
+        // A first-time caller who was answered is a contact too, so the call is on a contact and starts automations.
+        if (!call.contact_id && call.from_number) {
+          const contact = await new ContactsRepo(deps.db, a.locationId).upsertByMatch({ phone: normalizePhone(call.from_number) }, 'twilio-call')
+          await calls.linkContact(call.id, contact.id)
+          call = { ...call, contact_id: contact.id }
+        }
         await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch)
       }
       return xmlResponse(c, hangupTwiml())

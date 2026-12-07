@@ -122,16 +122,24 @@ export function smsWebhookRoute(deps: SmsWebhookDeps): Hono<AppEnv> {
     const d = await new MessagesRepo(deps.db, loc).recordDelivery('twilio', sid, word, code ? `twilio ${code}` : null)
     const found = d.found
     // A text the carrier could not deliver starts "Text not delivered" automations once, keyed by the message.
-    if (d.advanced && (word === 'undelivered' || word === 'failed') && d.messageId && d.contactId) {
-      await deps.dispatch?.({
-        locationId: loc,
-        triggerType: 'text_failed',
-        contactId: d.contactId,
-        eventKey: eventKey('text_failed', 'message', d.messageId),
-      })
+    // A text the carrier could not deliver starts "Text not delivered" automations. The key is the message, so a repeat
+    // starts nothing new. Because an automation that texts again to a number that cannot receive would fail again and
+    // again, a contact starts at most one such run a day.
+    if (d.found && (word === 'undelivered' || word === 'failed') && d.messageId && d.contactId) {
+      const recent = await deps.db.query(
+        `SELECT 1 FROM workflow_runs WHERE location_id = $1 AND contact_id = $2 AND trigger_type = 'text_failed'
+            AND event_key <> $3 AND started_at > now() - interval '24 hours' LIMIT 1`,
+        [loc, d.contactId, eventKey('text_failed', 'message', d.messageId)],
+      )
+      if (recent.length === 0) {
+        await deps.dispatch?.({
+          locationId: loc,
+          triggerType: 'text_failed',
+          contactId: d.contactId,
+          eventKey: eventKey('text_failed', 'message', d.messageId),
+        })
+      }
     }
-    // Not found yet can mean the callback beat our own save of the message id: ask Twilio to try again.
-    if (!found) return c.json({ ok: false, found }, 503)
     return c.json({ ok: true, found })
   })
 

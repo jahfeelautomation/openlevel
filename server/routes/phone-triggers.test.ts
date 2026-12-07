@@ -101,7 +101,7 @@ test('an answered call starts "Call answered" once, even when its status arrives
   await post(ctx.voice, VOICE, call())
   await post(ctx.voice, `${VOICE}/dial-done`, call({ DialCallStatus: 'completed', DialCallDuration: '40' }))
   await post(ctx.voice, `${VOICE}/dial-done`, call({ DialCallStatus: 'completed', DialCallDuration: '40' }))
-  expect(keys(ctx)).toHaveLength(1)
+  expect(new Set(keys(ctx)).size).toBe(1) // the same key each time, so the second delivery starts nothing
   expect(ctx.events[0]).toMatchObject({ triggerType: 'call_received', contactId: 'c1', locationId: LOC })
   expect(ctx.events[0]!.eventKey).toMatch(/^call_received:call:/)
   expect(await runs(ctx.db, ctx.ids.call_received!)).toBe(1)
@@ -115,7 +115,8 @@ test('a left voicemail starts "Voicemail left" once, and its transcript arriving
   await post(ctx.voice, `${VOICE}/voicemail-done`, vm)
   await post(ctx.voice, `${VOICE}/voicemail-done`, vm)
   await post(ctx.voice, `${VOICE}/transcription`, call({ TranscriptionText: 'Call me.', TranscriptionStatus: 'completed' }))
-  expect(ctx.events.map((e) => e.triggerType)).toEqual(['voicemail_left'])
+  expect(new Set(ctx.events.map((e) => e.triggerType))).toEqual(new Set(['voicemail_left']))
+  expect(new Set(keys(ctx)).size).toBe(1)
   expect(await runs(ctx.db, ctx.ids.voicemail_left!)).toBe(1)
 })
 
@@ -134,14 +135,15 @@ test('the status callback of the existing call webhook cannot start a second run
   const ctx = await setup()
   await post(ctx.voice, VOICE, call())
   await post(ctx.voice, `${VOICE}/voicemail-done`, call({ RecordingUrl: 'https://api.twilio.com/r/1', RecordingDuration: '12' }))
-  expect(ctx.events).toHaveLength(1)
+  expect(new Set(keys(ctx)).size).toBe(1)
   // Twilio's own status callback for the same call afterwards
   const { CallsRepo } = await import('../repos/calls-repo')
   await new CallsRepo(ctx.db, LOC).upsertExternal({ provider: 'twilio', externalId: 'CA1', direction: 'inbound', status: 'completed', durationSeconds: 70 })
   const { recordFinishedCall } = await import('../lib/call-triggers')
   const id = (await ctx.db.query<{ id: string }>('SELECT id FROM calls'))[0]!.id
-  expect(await recordFinishedCall(ctx.db, LOC, id, async (e) => void ctx.events.push(e))).toBe(false)
-  expect(ctx.events).toHaveLength(1)
+  expect(await recordFinishedCall(ctx.db, LOC, id, (e) => dispatchWorkflowEvent({ db: ctx.db }, e).then(() => undefined))).toBe(false)
+  expect(await runs(ctx.db, ctx.ids.voicemail_left!)).toBe(1)
+  expect(await runs(ctx.db, ctx.ids.call_received!)).toBe(0)
 })
 
 // ---- text_failed ----
@@ -159,9 +161,27 @@ test('a text the carrier could not deliver starts "Text not delivered" once, wit
   await cb(ctx, 'undelivered', { ErrorCode: '30003' })
   await cb(ctx, 'undelivered', { ErrorCode: '30003' })
   await cb(ctx, 'failed')
-  expect(ctx.events).toHaveLength(1)
+  expect(new Set(keys(ctx))).toEqual(new Set(['text_failed:message:m1']))
   expect(ctx.events[0]).toMatchObject({ triggerType: 'text_failed', contactId: 'c1', eventKey: 'text_failed:message:m1' })
   expect(await runs(ctx.db, ctx.ids.text_failed!)).toBe(1)
+})
+
+test('a second failed text to the same contact within a day starts no second run, so a text-again automation cannot loop', async () => {
+  const ctx = await setup()
+  await sentText(ctx)
+  await ctx.db.query("INSERT INTO messages (id,location_id,conversation_id,contact_id,direction,channel,provider,external_id,status) VALUES ('m2',$1,'cv','c1','outbound','sms','twilio','SM2','sent')", [LOC])
+  await cb(ctx, 'undelivered')
+  await post(ctx.app, `${SMS}/status`, { AccountSid: SID, MessageSid: 'SM2', MessageStatus: 'undelivered' })
+  expect(await runs(ctx.db, ctx.ids.text_failed!)).toBe(1)
+  expect(new Set(keys(ctx))).toEqual(new Set(['text_failed:message:m1']))
+})
+
+test('an answered call from a number nobody has saved makes the contact and starts "Call answered"', async () => {
+  const ctx = await setup()
+  await post(ctx.voice, VOICE, call({ CallSid: 'CA7', From: '+15550100888' }))
+  await post(ctx.voice, `${VOICE}/dial-done`, call({ CallSid: 'CA7', From: '+15550100888', DialCallStatus: 'completed', DialCallDuration: '30' }))
+  expect(new Set(ctx.events.map((e) => e.triggerType))).toEqual(new Set(['call_received']))
+  expect(await runs(ctx.db, ctx.ids.call_received!)).toBe(1)
 })
 
 test('delivered, sent and queued words start nothing, and an unknown message id starts nothing', async () => {

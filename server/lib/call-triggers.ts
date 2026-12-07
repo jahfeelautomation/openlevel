@@ -15,9 +15,8 @@ export function callTrigger(direction: string, status: string): TriggerType | nu
 
 /**
  * The one place a finished call is put on its contact's timeline and starts automations
- * (workflows/call-history, workflows/phone-triggers). The timeline row is added once, so the trigger fires once, keyed
- * by the saved call: a repeated or racing delivery, or a later delivery that only adds a transcript, starts nothing.
- * Returns whether the call was newly recorded.
+ * (workflows/call-history, workflows/phone-triggers). The timeline row is added once and the trigger is keyed by the
+ * saved call, so a repeated or racing delivery starts nothing new. Returns whether the call was newly recorded.
  */
 export async function recordFinishedCall(
   db: Database,
@@ -27,11 +26,18 @@ export async function recordFinishedCall(
 ): Promise<boolean> {
   const calls = new CallsRepo(db, locationId)
   const added = await calls.recordHistory(callId)
-  if (!added || !dispatch) return added
+  if (!dispatch) return added
   const call = await calls.get(callId)
   const trigger = call ? callTrigger(call.direction, call.status) : null
   if (call && trigger && call.contact_id) {
-    await dispatch({ locationId, triggerType: trigger, contactId: call.contact_id, eventKey: eventKey(trigger, 'call', call.id) })
+    // Sent again on every delivery, not only the first: the event key makes a second one start nothing, and it lets a
+    // delivery that follows a failed enqueue start the run after all. A failure here is logged and never breaks the
+    // answer Twilio is waiting for.
+    try {
+      await dispatch({ locationId, triggerType: trigger, contactId: call.contact_id, eventKey: eventKey(trigger, 'call', call.id) })
+    } catch (err) {
+      console.error('call trigger dispatch failed', err instanceof Error ? err.message : 'unknown error')
+    }
   }
   return added
 }

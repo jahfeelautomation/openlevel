@@ -43,3 +43,9 @@ Code enforces these. Each proof is a test name in [phone-triggers.test.ts](../..
 | 6 | The existing call-status webhook cannot start a second run for a call already recorded | `the status callback of the existing call webhook cannot start a second run` |
 | 7 | A text the carrier could not deliver starts "Text not delivered" once, whatever further failure words follow | `a text the carrier could not deliver starts` |
 | 8 | Delivered, sent, queued and unknown ids start nothing, and with texting off nothing starts | `delivered, sent and queued words start nothing`, `with texting off nothing starts` |
+| 9 | A contact starts at most one "Text not delivered" run a day, so an automation that texts again to a number that cannot receive cannot loop | `a second failed text to the same contact within a day` |
+| 10 | An answered call from a number nobody saved makes the contact and starts "Call answered" | `an answered call from a number nobody has saved` |
+
+The trigger is sent again on every delivery of the same call or text. The key (the saved call or message) makes a second
+send start nothing, and it lets a later delivery start the run if the first enqueue failed. A failed enqueue never breaks
+the answer Twilio is waiting for.
