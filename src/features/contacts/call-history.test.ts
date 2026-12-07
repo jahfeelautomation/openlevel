@@ -1,0 +1,17 @@
+import { activityOf } from './contact-workspace'
+
+const ev = (payload: Record<string, unknown>) => ({
+  id: 'e1', location_id: 'l', contact_id: 'c', type: 'call', ref_table: 'calls', ref_id: 'x', payload,
+  occurred_at: '2026-12-07T10:00:00Z', actor_type: null, actor_name: null, approved: false, approved_by_name: null,
+}) as never
+
+test('call rows read in words: answered with length, missed, and not answered', () => {
+  const rows = activityOf('Dana', [
+    ev({ direction: 'inbound', status: 'completed', duration_seconds: 125 }),
+    ev({ direction: 'inbound', status: 'no-answer' }),
+    ev({ direction: 'outbound', status: 'busy' }),
+    ev({ direction: 'outbound', status: 'completed', duration_seconds: 9, recorded: true }),
+  ], [])
+  expect(rows.map((r) => r.title)).toEqual(['Call from Dana (2m 5s)', 'Missed call from Dana', 'Call to Dana not answered', 'Call to Dana (0m 9s)'])
+  expect(rows[3]!.detail).toBe('Recorded')
+})

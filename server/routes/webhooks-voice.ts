@@ -45,7 +45,8 @@ export function voiceWebhookRoute(deps: {
     const event = resolved.provider.parseEvent(rawBody)
     if (event.type !== 'call_update') return c.json({ ok: true, ignored: true })
 
-    const { inserted } = await new CallsRepo(deps.db, locationId).upsertExternal({
+    const calls = new CallsRepo(deps.db, locationId)
+    const { call, inserted } = await calls.upsertExternal({
       provider: providerName,
       externalId: event.externalId,
       direction: event.direction,
@@ -57,6 +58,7 @@ export function voiceWebhookRoute(deps: {
       transcript: event.transcript ?? null,
       summary: event.summary ?? null,
     })
+    await calls.recordHistory(call.id)
     return c.json({ ok: true, applied: true, inserted })
   })
 
