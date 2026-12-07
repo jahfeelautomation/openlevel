@@ -142,12 +142,13 @@ export class CallsRepo extends LocationScopedRepo {
   }
 
   /**
-   * Put a finished call on its contact's timeline, once (workflows/call-history/CONTEXT.md). Nothing is added for a
+   * Put a finished call on its contact's timeline, once, and keep that one row current (a provider such as Vapi reports
+   * the length, summary and recording in a later delivery than the one that ends the call) (workflows/call-history/CONTEXT.md). Nothing is added for a
    * call still ringing or in progress, or one no contact owns. The unique index on the call's id makes a repeated
-   * or racing delivery add nothing. Returns whether a row was added.
+   * or racing delivery refresh that row, never add a second. Returns whether a row was added.
    */
   async recordHistory(callId: string): Promise<boolean> {
-    const rows = await this.scopedWrite<{ id: string }>(
+    const rows = await this.scopedWrite<{ id: string; inserted: boolean }>(
       `INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload, actor_type)
        SELECT $3, c.location_id, c.contact_id, 'call', 'calls', c.id,
               jsonb_build_object('direction', c.direction, 'status', c.status, 'duration_seconds', c.duration_seconds,
@@ -156,10 +157,11 @@ export class CallsRepo extends LocationScopedRepo {
               CASE WHEN c.direction = 'inbound' THEN 'contact' ELSE NULL END
          FROM calls c
         WHERE c.location_id = $1 AND c.id = $2 AND c.contact_id IS NOT NULL AND c.status IN ${TERMINAL}
-       ON CONFLICT (ref_id) WHERE type = 'call' AND ref_table = 'calls' DO NOTHING
-       RETURNING id`,
+       ON CONFLICT (ref_id) WHERE type = 'call' AND ref_table = 'calls'
+       DO UPDATE SET payload = EXCLUDED.payload, contact_id = EXCLUDED.contact_id
+       RETURNING id, (xmax = 0) AS inserted`,
       [callId, nanoid()],
     )
-    return rows.length > 0
+    return rows[0]?.inserted === true
   }
 }

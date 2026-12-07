@@ -24,7 +24,7 @@ Code enforces these. Each proof is a test name in [call-history.test.ts](../../s
 |---|---|---|
 | 1 | A call is linked to the oldest unarchived contact in this location with the customer's number: the caller on an inbound call, the dialled number on an outbound one. A number nobody has links to no one | `an inbound call from a known number is linked`, `an outbound call is linked by the number it dialled`, `a call from an unknown number has no contact` |
 | 2 | Nothing is added to the timeline while a call is ringing or in progress | `nothing is added while a call is still ringing` |
-| 3 | A finished call (completed, failed, busy, no answer) with a contact adds one row. A repeated or racing delivery adds none | `a finished call adds one timeline row` |
+| 3 | A finished call (completed, failed, busy, no answer) with a contact adds one row. A repeated or racing delivery adds none, and a later delivery with the length, summary or recording (Vapi) refreshes that one row | `a finished call adds one timeline row`, `a call that ends before its length and summary arrive` |
 | 4 | A late delivery cannot undo a finished call or change what its row says | `a late ringing delivery cannot undo a finished call` |
 | 5 | Another location with the same number never links to or shows this location's call | `the second location with the same number never gets the call` |
 | 6 | The row reads in words: answered with its length, missed, or not answered | the web test `call rows read in words` |

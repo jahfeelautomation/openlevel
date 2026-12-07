@@ -78,3 +78,14 @@ test('the second location with the same number never gets the call', async () =>
   await b.recordHistory(call.id)
   expect((await events(db)).map((e) => e.location_id)).toEqual(['locB'])
 })
+
+test('a call that ends before its length and summary arrive keeps one row, which then gains them', async () => {
+  const { repo, db } = await setup()
+  const { call } = await repo.upsertExternal(inbound({ provider: 'vapi', externalId: 'V1', status: 'completed' }))
+  expect(await repo.recordHistory(call.id)).toBe(true)
+  await repo.upsertExternal(inbound({ provider: 'vapi', externalId: 'V1', status: 'completed', durationSeconds: 80, summary: 'Asked about pricing' }))
+  expect(await repo.recordHistory(call.id)).toBe(false)
+  const rows = await events(db)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]!.payload).toMatchObject({ duration_seconds: 80, summary: 'Asked about pricing' })
+})

@@ -81,9 +81,12 @@ function rowOf(first: string, ev: TimelineEvent): ActivityRow {
   if (ev.type === 'call') {
     const c = ev.payload as { direction?: string; status?: string; duration_seconds?: number | null; recorded?: boolean; summary?: unknown }
     const inbound = c.direction === 'inbound'
-    const missed = c.status === 'no-answer' || c.status === 'busy' || c.status === 'failed'
-    const mins = typeof c.duration_seconds === 'number' && c.duration_seconds > 0 ? ` (${Math.floor(c.duration_seconds / 60)}m ${c.duration_seconds % 60}s)` : ''
-    const title = missed
+    const failed = c.status === 'failed'
+    const missed = c.status === 'no-answer' || c.status === 'busy'
+    const mins = typeof c.duration_seconds === 'number' && c.duration_seconds > 0 ? ` (${c.duration_seconds < 60 ? `${c.duration_seconds}s` : `${Math.floor(c.duration_seconds / 60)}m ${c.duration_seconds % 60}s`})` : ''
+    const title = failed
+      ? `Call ${inbound ? 'from' : 'to'} ${first} failed`
+      : missed
       ? inbound ? `Missed call from ${first}` : `Call to ${first} not answered`
       : inbound ? `Call from ${first}${mins}` : `Call to ${first}${mins}`
     const note = typeof c.summary === 'string' && c.summary.trim() ? c.summary : c.recorded ? 'Recorded' : null

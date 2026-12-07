@@ -11,7 +11,8 @@ test('call rows read in words: answered with length, missed, and not answered', 
     ev({ direction: 'inbound', status: 'no-answer' }),
     ev({ direction: 'outbound', status: 'busy' }),
     ev({ direction: 'outbound', status: 'completed', duration_seconds: 9, recorded: true }),
+    ev({ direction: 'outbound', status: 'failed' }),
   ], [])
-  expect(rows.map((r) => r.title)).toEqual(['Call from Dana (2m 5s)', 'Missed call from Dana', 'Call to Dana not answered', 'Call to Dana (0m 9s)'])
+  expect(rows.map((r) => r.title)).toEqual(['Call from Dana (2m 5s)', 'Missed call from Dana', 'Call to Dana not answered', 'Call to Dana (9s)', 'Call to Dana failed'])
   expect(rows[3]!.detail).toBe('Recorded')
 })
