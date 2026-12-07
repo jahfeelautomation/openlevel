@@ -10,12 +10,16 @@ import {
   type LucideIcon,
   Mail,
   MessageSquare,
+  MessageSquareWarning,
   MousePointerClick,
+  PhoneIncoming,
+  PhoneMissed,
   Tag,
   Target,
   Trophy,
   UserPlus,
   UserRound,
+  Voicemail,
 } from 'lucide-react'
 import type { ActionType, TriggerType } from '../../lib/api'
 
@@ -35,6 +39,10 @@ export const TRIGGERS: TriggerType[] = [
   'deal_status_changed',
   'payment_received',
   'task_completed',
+  'call_received',
+  'call_missed',
+  'voicemail_left',
+  'text_failed',
 ]
 export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'assign_owner', 'wait']
 
@@ -56,6 +64,10 @@ const TRIGGER_META: Record<TriggerType, TriggerMeta> = {
   deal_status_changed: { label: 'Deal status changed', icon: Trophy },
   payment_received: { label: 'Payment received', icon: DollarSign },
   task_completed: { label: 'Task completed', icon: CircleCheck },
+  call_received: { label: 'Call answered', icon: PhoneIncoming },
+  call_missed: { label: 'Call missed', icon: PhoneMissed },
+  voicemail_left: { label: 'Voicemail left', icon: Voicemail },
+  text_failed: { label: 'Text not delivered', icon: MessageSquareWarning },
 }
 export const triggerMeta = (t: string): TriggerMeta =>
   TRIGGER_META[t as TriggerType] ?? DEFAULT_TRIGGER

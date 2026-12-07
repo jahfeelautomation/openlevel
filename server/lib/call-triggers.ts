@@ -1,0 +1,43 @@
+import type { Database } from '../db/database'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { CallsRepo } from '../repos/calls-repo'
+import type { TriggerType } from './automation-vocab'
+import { eventKey } from './event-key'
+
+/** Which automations an inbound call that just ended starts. Outgoing calls start none. */
+export function callTrigger(direction: string, status: string): TriggerType | null {
+  if (direction !== 'inbound') return null
+  if (status === 'completed') return 'call_received'
+  if (status === 'voicemail') return 'voicemail_left'
+  if (status === 'no-answer' || status === 'busy' || status === 'failed') return 'call_missed'
+  return null
+}
+
+/**
+ * The one place a finished call is put on its contact's timeline and starts automations
+ * (workflows/call-history, workflows/phone-triggers). The timeline row is added once and the trigger is keyed by the
+ * saved call, so a repeated or racing delivery starts nothing new. Returns whether the call was newly recorded.
+ */
+export async function recordFinishedCall(
+  db: Database,
+  locationId: string,
+  callId: string,
+  dispatch?: WorkflowDispatch,
+): Promise<boolean> {
+  const calls = new CallsRepo(db, locationId)
+  const added = await calls.recordHistory(callId)
+  if (!dispatch) return added
+  const call = await calls.get(callId)
+  const trigger = call ? callTrigger(call.direction, call.status) : null
+  if (call && trigger && call.contact_id) {
+    // Sent again on every delivery, not only the first: the event key makes a second one start nothing, and it lets a
+    // delivery that follows a failed enqueue start the run after all. A failure here is logged and never breaks the
+    // answer Twilio is waiting for.
+    try {
+      await dispatch({ locationId, triggerType: trigger, contactId: call.contact_id, eventKey: eventKey(trigger, 'call', call.id) })
+    } catch (err) {
+      console.error('call trigger dispatch failed', err instanceof Error ? err.message : 'unknown error')
+    }
+  }
+  return added
+}

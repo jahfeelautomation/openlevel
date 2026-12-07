@@ -153,7 +153,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // Voice-provider webhooks (Twilio status callbacks / Vapi call reports).
   // Signature-verified per location; events keep the call log honest.
   app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch }))
-  app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db }))
+  app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Twilio text webhooks (a customer's text, and the carrier's delivery word). Signature-verified per location,
   // and 404 until an owner switches texting on (workflows/two-way-sms/CONTEXT.md).
   app.route('/api/public/sms', smsWebhookRoute({ db: deps.db, onInbound: deps.onInbound, dispatch: deps.dispatch }))
