@@ -1334,3 +1334,8 @@ ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS audience_list_id text;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS delivery_status text;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS delivery_error text;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS delivery_at timestamptz;
+
+-- A finished call is on its contact's timeline once (workflows/call-history/CONTEXT.md): this index is what makes a
+-- repeated or racing provider delivery add nothing.
+CREATE UNIQUE INDEX IF NOT EXISTS timeline_one_call_event
+  ON timeline_events(ref_id) WHERE type = 'call' AND ref_table = 'calls';

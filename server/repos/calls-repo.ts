@@ -1,4 +1,5 @@
 import { nanoid } from 'nanoid'
+import { normalizePhone } from '../lib/contact-match'
 import { LocationScopedRepo } from './base-repo'
 
 export type CallDirection = 'inbound' | 'outbound'
@@ -51,6 +52,14 @@ export interface CallUpsertInput {
  *  not drag it back to 'ringing'. */
 const TERMINAL = "('completed','failed','busy','no-answer')"
 
+/** The customer's number on a call, in the form contacts store phones (null when there is none). */
+function customerPhone(input: { direction: CallDirection; fromNumber?: string | null; toNumber?: string | null }): string | null {
+  const raw = input.direction === 'inbound' ? input.fromNumber : input.toNumber
+  if (!raw) return null
+  const n = normalizePhone(raw)
+  return /\d/.test(n) ? n : null
+}
+
 /**
  * The call log for one location (Module 52). Rows arrive two ways: `create`
  * when this app places an outbound call, and `upsertExternal` when a provider
@@ -101,9 +110,11 @@ export class CallsRepo extends LocationScopedRepo {
       `INSERT INTO calls
          (id, location_id, contact_id, direction, from_number, to_number, status, duration_seconds,
           recording_url, transcript, summary, provider, external_id)
-       VALUES ($2,$1,NULL,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       VALUES ($2,$1,(SELECT id FROM contacts WHERE location_id = $1 AND archived_at IS NULL AND $13::text = ANY(phones)
+                       ORDER BY created_at, id LIMIT 1),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        ON CONFLICT (location_id, provider, external_id) WHERE external_id IS NOT NULL
        DO UPDATE SET
+         contact_id = COALESCE(calls.contact_id, EXCLUDED.contact_id),
          status = CASE WHEN calls.status IN ${TERMINAL} THEN calls.status ELSE EXCLUDED.status END,
          duration_seconds = COALESCE(EXCLUDED.duration_seconds, calls.duration_seconds),
          recording_url = COALESCE(EXCLUDED.recording_url, calls.recording_url),
@@ -122,9 +133,35 @@ export class CallsRepo extends LocationScopedRepo {
         input.summary ?? null,
         input.provider,
         input.externalId,
+        // The customer's side of the call: who called us, or who we called.
+        customerPhone(input),
       ],
     )
     const { inserted, ...call } = rows[0]!
     return { call: call as Call, inserted }
+  }
+
+  /**
+   * Put a finished call on its contact's timeline, once, and keep that one row current (a provider such as Vapi reports
+   * the length, summary and recording in a later delivery than the one that ends the call) (workflows/call-history/CONTEXT.md). Nothing is added for a
+   * call still ringing or in progress, or one no contact owns. The unique index on the call's id makes a repeated
+   * or racing delivery refresh that row, never add a second. Returns whether a row was added.
+   */
+  async recordHistory(callId: string): Promise<boolean> {
+    const rows = await this.scopedWrite<{ id: string; inserted: boolean }>(
+      `INSERT INTO timeline_events (id, location_id, contact_id, type, ref_table, ref_id, payload, actor_type)
+       SELECT $3, c.location_id, c.contact_id, 'call', 'calls', c.id,
+              jsonb_build_object('direction', c.direction, 'status', c.status, 'duration_seconds', c.duration_seconds,
+                                 'from', c.from_number, 'to', c.to_number,
+                                 'recorded', c.recording_url IS NOT NULL, 'summary', c.summary),
+              CASE WHEN c.direction = 'inbound' THEN 'contact' ELSE NULL END
+         FROM calls c
+        WHERE c.location_id = $1 AND c.id = $2 AND c.contact_id IS NOT NULL AND c.status IN ${TERMINAL}
+       ON CONFLICT (ref_id) WHERE type = 'call' AND ref_table = 'calls'
+       DO UPDATE SET payload = EXCLUDED.payload, contact_id = EXCLUDED.contact_id
+       RETURNING id, (xmax = 0) AS inserted`,
+      [callId, nanoid()],
+    )
+    return rows[0]?.inserted === true
   }
 }
