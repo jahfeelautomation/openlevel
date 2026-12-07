@@ -140,6 +140,8 @@ export function smsWebhookRoute(deps: SmsWebhookDeps): Hono<AppEnv> {
         })
       }
     }
+    // Not found yet can mean the callback beat our own save of the message id: ask Twilio to try again.
+    if (!found) return c.json({ ok: false, found }, 503)
     return c.json({ ok: true, found })
   })
 
