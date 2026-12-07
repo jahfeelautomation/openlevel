@@ -3,6 +3,7 @@ import type { Contact } from '../../repos/contacts-repo'
 import { LocationsRepo } from '../../repos/locations-repo'
 import { OptOutsRepo } from '../../repos/opt-outs-repo'
 import { normalizeEmail, normalizePhone } from '../contact-match'
+import { complianceFor } from '../phone-compliance'
 import { textsBlocked } from '../text-opt-out'
 import { blockedReason } from './campaign-send'
 import type { SendResult } from './provider'
@@ -53,6 +54,8 @@ export const STATE_ZONES: Record<string, string[]> = {
 
 export const TEXTING_HOURS = { from: 8, until: 21 } as const
 
+export type Hours = { from: number; until: number }
+
 function localHour(at: Date, zone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', hourCycle: 'h23' }).formatToParts(at)
   return Number(parts.find((p) => p.type === 'hour')?.value ?? '0')
@@ -62,13 +65,14 @@ function localHour(at: Date, zone: string): number {
 export function textingWindow(
   state: string | null | undefined,
   at: Date,
+  hours: Hours = TEXTING_HOURS,
 ): { ok: true } | { ok: false; unknownState: true } | { ok: false; nextAt: Date } {
   const zones = STATE_ZONES[(state ?? '').trim().toUpperCase()]
   if (!zones) return { ok: false, unknownState: true }
   const inside = (t: Date) =>
     zones.every((z) => {
       const h = localHour(t, z)
-      return h >= TEXTING_HOURS.from && h < TEXTING_HOURS.until
+      return h >= hours.from && h < hours.until
     })
   if (inside(at)) return { ok: true }
   // The next quarter hour inside the window. It is always within a day.
@@ -157,7 +161,8 @@ export async function planSend(
   if (channel === 'sms') {
     const found = await (deps.resolveSms ?? resolveSmsSender)(deps.db, locationId)
     if (!found.ok) return skip(`no texting provider is connected (${found.reason})`)
-    const window = textingWindow(contact.state, at)
+    const quiet = (await complianceFor(deps.db, locationId)).hours
+    const window = textingWindow(contact.state, at, quiet)
     if (!window.ok && 'unknownState' in window) {
       return skip("the contact has no US state, so texting hours (8am to 9pm where they are) can't be checked")
     }

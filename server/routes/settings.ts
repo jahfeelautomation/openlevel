@@ -5,6 +5,9 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { resolvePaymentProvider } from '../lib/payments/resolve'
 import { resolveReviewSource } from '../lib/reviews/resolve'
+import { complianceFor, complianceSchema, saveCompliance } from '../lib/phone-compliance'
+import { resolveTwilioAccount } from '../lib/sending/twilio-account'
+import { type TwilioA2p, createTwilioA2p } from '../lib/twilio-a2p'
 import { inboundSettings, inboundSettingsSchema, saveInboundSettings } from '../lib/inbound-calls'
 import { PHONE_FEATURES, phoneSettings, setPhoneFeature } from '../lib/phone-settings'
 import { automationSending } from '../lib/sending/automation-send'
@@ -116,6 +119,8 @@ export function settingsRoute(deps: {
   resolveSocial?: typeof resolveSocialPublisher
   resolveReviews?: typeof resolveReviewSource
   resolveVoice?: typeof resolveVoiceProvider
+  /** Injectable for tests: the read-only 10DLC status client. */
+  a2pClient?: (cfg: { accountSid: string; authToken: string }) => TwilioA2p
 }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
   const resolvePayments = deps.resolvePayments ?? resolvePaymentProvider
@@ -231,6 +236,35 @@ export function settingsRoute(deps: {
     if (operator?.role !== 'owner') return c.json({ error: 'Only an owner can change how calls are answered.' }, 403)
     await saveInboundSettings(deps.db, loc, c.req.valid('json'))
     return c.json({ ok: true, settings: await inboundSettings(deps.db, loc) })
+  })
+
+  // Texting rules a location can only make stricter: quiet hours inside the federal 8am to 9pm window, and the HELP
+  // reply. Only an owner changes them. Contract: workflows/phone-compliance/CONTEXT.md
+  app.get('/phone-compliance', async (c) => {
+    const { locationName, ...v } = await complianceFor(deps.db, c.get('locationId'))
+    return c.json({ settings: v, locationName })
+  })
+
+  app.put('/phone-compliance', zValidator('json', complianceSchema), async (c) => {
+    const loc = c.get('locationId')
+    const operatorId = c.get('operatorId')
+    const operator = operatorId ? await new OperatorsRepo(deps.db).getById(operatorId) : undefined
+    if (operator?.role !== 'owner') return c.json({ error: 'Only an owner can change texting rules.' }, 403)
+    await saveCompliance(deps.db, loc, c.req.valid('json'))
+    const { locationName: _n, ...v } = await complianceFor(deps.db, loc)
+    return c.json({ ok: true, settings: v })
+  })
+
+  // A2P 10DLC registration status, read from the location's own Twilio account. Read-only and free. Registering
+  // (brand and campaign fees) is not done here.
+  app.get('/phone-compliance/a2p', async (c) => {
+    const account = await resolveTwilioAccount(deps.db, c.get('locationId'))
+    if (!account.ok) return c.json({ summary: 'unknown', reason: account.reason })
+    try {
+      return c.json(await (deps.a2pClient ?? ((cfg) => createTwilioA2p(cfg)))({ accountSid: account.accountSid, authToken: account.authToken }).status())
+    } catch {
+      return c.json({ summary: 'unknown', reason: 'Twilio did not answer. Try again.' }, 502)
+    }
   })
 
   /** Per-platform honest readout: connected only when the channel's ids +
