@@ -6,7 +6,7 @@ import { MessagesRepo } from '../repos/messages-repo'
 import { normalizePhone } from './contact-match'
 import { inboundSettings } from './inbound-calls'
 import { phoneFeatureOn } from './phone-settings'
-import { TEXTING_HOURS, textingWindow } from './sending/automation-send'
+import { STATE_ZONES, TEXTING_HOURS, textingWindow } from './sending/automation-send'
 import { createTwilioAdapter } from './sending/twilio-adapter'
 import { resolveTwilioAccount } from './sending/twilio-account'
 import { textsBlocked } from './text-opt-out'
@@ -52,7 +52,7 @@ export async function missedCallTextback(
   // Inside 8am to 9pm where the caller is. When their state is not known, the business's own time zone stands in:
   // they just called us, so they are normally near us, and a reply to someone who called is not a cold text.
   const now = deps.now ?? new Date()
-  if (contact.state) {
+  if (contact.state && STATE_ZONES[contact.state.trim().toUpperCase()]) {
     if (!textingWindow(contact.state, now).ok) return { sent: false, reason: 'outside texting hours' }
   } else if (!withinHoursIn(settings.timezone, now)) {
     return { sent: false, reason: 'outside texting hours' }

@@ -115,8 +115,13 @@ export class CallsRepo extends LocationScopedRepo {
        ON CONFLICT (location_id, provider, external_id) WHERE external_id IS NOT NULL
        DO UPDATE SET
          contact_id = COALESCE(calls.contact_id, EXCLUDED.contact_id),
-         status = CASE WHEN calls.status IN ${TERMINAL} THEN calls.status ELSE EXCLUDED.status END,
-         duration_seconds = COALESCE(EXCLUDED.duration_seconds, calls.duration_seconds),
+         status = CASE
+           WHEN calls.status = 'voicemail' THEN calls.status
+           WHEN EXCLUDED.status = 'voicemail' AND calls.status IN ('completed','no-answer') THEN 'voicemail'
+           WHEN calls.status IN ${TERMINAL} THEN calls.status
+           ELSE EXCLUDED.status END,
+         duration_seconds = CASE WHEN calls.status = 'voicemail' AND calls.duration_seconds IS NOT NULL
+                                 THEN calls.duration_seconds ELSE COALESCE(EXCLUDED.duration_seconds, calls.duration_seconds) END,
          recording_url = COALESCE(EXCLUDED.recording_url, calls.recording_url),
          transcript = COALESCE(EXCLUDED.transcript, calls.transcript),
          summary = COALESCE(EXCLUDED.summary, calls.summary)

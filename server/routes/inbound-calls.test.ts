@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { PgliteDatabase } from '../db/pglite-database'
-import { openNow, readInboundSettings, saveInboundSettings } from '../lib/inbound-calls'
+import { openNow, readInboundSettings, saveInboundSettings, voicemailTwiml } from '../lib/inbound-calls'
 import { phoneSettings, setPhoneFeature } from '../lib/phone-settings'
 import { settingsRoute } from './settings'
 import { inboundVoiceRoute } from './webhooks-voice-inbound'
@@ -80,7 +80,7 @@ test('open hours are read in the business time zone: open, closed day, after clo
   expect(openNow(s, NIGHT)).toBe(false)
   expect(openNow(s, new Date('2026-12-08T00:30:00Z'))).toBe(false) // 17:30 Phoenix on Monday, after close
   expect(openNow(readInboundSettings({}), NIGHT)).toBe(true) // no hours set means always open
-  expect(openNow(readInboundSettings({ phoneInbound: { timezone: 'Not/AZone', hours: HOURS } }), OPEN)).toBe(false)
+  expect(openNow({ ...s, timezone: 'Not/AZone' }, OPEN)).toBe(false)
 })
 
 // ---- The gates: switch, signature, account ----
@@ -127,6 +127,72 @@ test('after hours, on a closed day, or with no number to ring, the caller goes t
   const ctx = await setup()
   await saveInboundSettings(ctx.db, LOC, { forwardTo: null })
   expect((await post(ctx, BASE, ring())).text).toContain('<Record')
+})
+
+test('an answered call is saved completed with its length and reaches the timeline of a known caller', async () => {
+  const ctx = await setup()
+  await ctx.db.query("INSERT INTO contacts (id,location_id,name,phones) VALUES ('c1',$1,'Dana',ARRAY[$2])", [LOC, CALLER])
+  await post(ctx, BASE, ring())
+  await post(ctx, `${BASE}/dial-done`, ring({ DialCallStatus: 'completed', DialCallDuration: '75' }))
+  expect((await calls(ctx.db))[0]).toMatchObject({ status: 'completed', duration_seconds: 75, contact_id: 'c1' })
+  expect(await history(ctx.db)).toHaveLength(1)
+})
+
+test('a status callback arriving before or after the message was left cannot turn a voicemail into a plain call or change its length', async () => {
+  const ctx = await setup()
+  const { CallsRepo } = await import('../repos/calls-repo')
+  const repo = new CallsRepo(ctx.db, LOC)
+  const base = { provider: 'twilio', externalId: 'CA1', direction: 'inbound' as const, fromNumber: CALLER, toNumber: OURS }
+  await repo.upsertExternal({ ...base, status: 'completed', durationSeconds: 60 }) // callback first
+  await repo.upsertExternal({ ...base, status: 'voicemail', durationSeconds: 14 })
+  await repo.upsertExternal({ ...base, status: 'completed', durationSeconds: 60 }) // and again after
+  expect((await calls(ctx.db))[0]).toMatchObject({ status: 'voicemail', duration_seconds: 14 })
+})
+
+test('a follow-up that throws still hangs up and writes the history row', async () => {
+  const ctx = await setup({ texting: true, fetchImpl: vi.fn(async () => { throw new Error('network down') }) as unknown as typeof fetch })
+  await saveInboundSettings(ctx.db, LOC, { textBack: { on: true, message: 'Hi' } })
+  await post(ctx, BASE, ring())
+  const r = await post(ctx, `${BASE}/voicemail-done`, vm)
+  expect(r.status).toBe(200)
+  expect(r.text).toContain('<Hangup/>')
+  expect(await history(ctx.db)).toHaveLength(1)
+})
+
+test('an unknown caller is a contact and their message is on the timeline even with text-back off', async () => {
+  const ctx = await setup()
+  await post(ctx, BASE, ring())
+  const r = await post(ctx, `${BASE}/voicemail-done`, vm)
+  expect([r.status, (await calls(ctx.db))[0]?.status]).toEqual([200, 'voicemail'])
+  expect(await ctx.db.query('SELECT 1 FROM contacts')).toHaveLength(1)
+  expect(await history(ctx.db)).toHaveLength(1)
+})
+
+test('text-back for a contact whose state is not recognised falls back to the business hours', async () => {
+  const fetchImpl = twilioOk()
+  const ctx = await setup({ texting: true, fetchImpl })
+  await saveInboundSettings(ctx.db, LOC, TB)
+  await ctx.db.query("INSERT INTO contacts (id,location_id,phones,state) VALUES ('c1',$1,ARRAY[$2],'California')", [LOC, CALLER])
+  await post(ctx, BASE, ring())
+  await post(ctx, `${BASE}/voicemail-done`, vm)
+  expect(fetchImpl).toHaveBeenCalledTimes(1)
+})
+
+test('settings refuse an unknown time zone, hours that close before they open, and strip characters XML forbids', async () => {
+  const ctx = await setup()
+  const app = new Hono<AppEnv>()
+  app.use('*', async (c, next) => { c.set('operatorId', 'own'); c.set('locationId', LOC); await next() })
+  app.route('/', settingsRoute({ db: ctx.db }))
+  const put = (body: unknown) => app.request('/phone-inbound', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  expect((await put({ timezone: 'Mars/Olympus' })).status).toBe(400)
+  expect((await put({ hours: { mon: ['22:00', '02:00'] } })).status).toBe(400)
+  expect((await put({ hours: { mon: ['09:00', '24:00'] } })).status).toBe(200)
+  const saved = await put({ greeting: 'Hi\u0000 there\u001f' })
+  expect(saved.status).toBe(200)
+  expect(((await saved.json()) as any).settings.greeting).toBe('Hi there')
+  // and even a stored value that slipped past (older data) never reaches the TwiML
+  const raw = readInboundSettings({ phoneInbound: { greeting: 'x' } })
+  expect(voicemailTwiml({ ...raw, greeting: 'Hi\u0001 there' }, 'https://x.test/b')).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/)
 })
 
 test('an unanswered ring falls through to voicemail, and an answered one just hangs up', async () => {

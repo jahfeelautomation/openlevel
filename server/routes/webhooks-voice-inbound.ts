@@ -3,10 +3,12 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { hangupTwiml, inboundSettings, openNow, ringTwiml, twilioMediaUrl, voicemailTwiml } from '../lib/inbound-calls'
+import { normalizePhone } from '../lib/contact-match'
 import { missedCallTextback } from '../lib/missed-call-textback'
 import { publicOrigin } from '../lib/public-origin'
 import { admitTwilio } from '../lib/twilio-webhook'
 import { CallsRepo } from '../repos/calls-repo'
+import { ContactsRepo } from '../repos/contacts-repo'
 
 const xmlResponse = (c: { text: (b: string, s: 200, h: Record<string, string>) => Response }, body: string) =>
   c.text(body, 200, { 'content-type': 'text/xml' })
@@ -62,7 +64,25 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
     const a = await admit(c)
     if (a instanceof Response) return a
     const answered = a.params.get('DialCallStatus') === 'completed'
-    if (answered) return xmlResponse(c, hangupTwiml())
+    if (answered) {
+      // An answered call is finished here: it is saved as completed with its length and reaches the contact's timeline.
+      const sid = a.params.get('CallSid')
+      if (sid) {
+        const calls = new CallsRepo(deps.db, a.locationId)
+        const secs = Number(a.params.get('DialCallDuration') ?? '')
+        const { call } = await calls.upsertExternal({
+          provider: 'twilio',
+          externalId: sid,
+          direction: 'inbound',
+          status: 'completed',
+          fromNumber: a.params.get('From'),
+          toNumber: a.params.get('To'),
+          durationSeconds: Number.isFinite(secs) && secs > 0 ? secs : null,
+        })
+        await calls.recordHistory(call.id)
+      }
+      return xmlResponse(c, hangupTwiml())
+    }
     const settings = await inboundSettings(deps.db, a.locationId)
     return xmlResponse(c, voicemailTwiml(settings, baseOf(c, a.locationId)))
   })
@@ -87,9 +107,17 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
       recordingUrl: left ? url : null,
     })
     // The caller is a contact before the history row is written, so an unknown caller's message is on a contact too.
-    await missedCallTextback(deps.db, a.locationId, call, { fetchImpl: deps.fetchImpl, now: deps.now?.() })
-    const linked = (await calls.get(call.id)) ?? call
-    await calls.recordHistory(linked.id)
+    // Nothing after this point may stop the history row or the hang-up: a failed text-back is only a missing text.
+    try {
+      if (call.from_number) {
+        const contact = await new ContactsRepo(deps.db, a.locationId).upsertByMatch({ phone: normalizePhone(call.from_number) }, 'twilio-call')
+        await calls.linkContact(call.id, contact.id)
+      }
+      await missedCallTextback(deps.db, a.locationId, call, { fetchImpl: deps.fetchImpl, now: deps.now?.() })
+    } catch (err) {
+      console.error('inbound call follow-up failed', err instanceof Error ? err.message : 'unknown error')
+    }
+    await calls.recordHistory(call.id)
     return xmlResponse(c, hangupTwiml())
   })
 
