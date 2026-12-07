@@ -6,6 +6,8 @@ import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { normalizePhone } from '../lib/contact-match'
 import { eventKey } from '../lib/event-key'
 import { optKeyword } from '../lib/opt-out-keywords'
+import { complianceFor, helpReply, isHelpKeyword } from '../lib/phone-compliance'
+import { textsBlocked } from '../lib/text-opt-out'
 import { admitTwilio } from '../lib/twilio-webhook'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { ConversationsRepo } from '../repos/conversations-repo'
@@ -96,8 +98,33 @@ export function smsWebhookRoute(deps: SmsWebhookDeps): Hono<AppEnv> {
         eventKey: eventKey('contact_created', 'contact', contact.id),
       })
     }
+    // HELP or INFO gets the location's help reply straight back in the answer to Twilio (no separate send, no fee). The
+    // team still sees the message, but the assistant does not also draft a reply to it.
+    // A number that texted STOP cannot be texted, so it gets no reply and no saved reply either.
+    const help = !keyword && isHelpKeyword(body)
+    let helpText: string | null = null
+    if (help && !(await textsBlocked(deps.db, loc, contact.id))) {
+      try {
+        helpText = helpReply(await complianceFor(deps.db, loc))
+        await new MessagesRepo(deps.db, loc).insertOutbound({
+          conversationId: conversation.id,
+          contactId: contact.id,
+          channel: 'sms',
+          body: helpText,
+          authorType: 'system',
+          authorId: null,
+          status: 'sent',
+          provider: 'twilio',
+          externalId: null,
+        })
+      } catch (err) {
+        // The customer's HELP is already saved, so Twilio's retry would find it a duplicate: answer now, log the rest.
+        console.error('help reply bookkeeping failed', err instanceof Error ? err.message : 'unknown error')
+        helpText = helpText ?? helpReply({ helpMessage: null, locationName: 'This business' })
+      }
+    }
     // A STOP or START is answered by no one: no assistant draft, no "inbound message" automation.
-    if (!keyword && deps.onInbound) {
+    if (!keyword && !help && deps.onInbound) {
       await deps.onInbound({
         locationId: loc,
         conversationId: conversation.id,
@@ -106,6 +133,10 @@ export function smsWebhookRoute(deps: SmsWebhookDeps): Hono<AppEnv> {
         contactName: contact.name ?? name,
         preview: body || (attachments.length ? '[picture or file]' : ''),
       })
+    }
+    if (helpText) {
+      const esc = helpText.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      return c.text(`<?xml version="1.0" encoding="UTF-8"?><Response><Message>${esc}</Message></Response>`, 200, { 'content-type': 'text/xml' })
     }
     return c.text(EMPTY_TWIML, 200, { 'content-type': 'text/xml' })
   })
