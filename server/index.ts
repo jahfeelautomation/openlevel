@@ -28,6 +28,8 @@ import { locationAccess } from './middleware/location-access'
 import { affiliatesRoute } from './routes/affiliates'
 import { assistantRoute } from './routes/assistant'
 import { authRoute } from './routes/auth'
+import { mcpRoute } from './routes/mcp'
+import { oauthRoute } from './routes/oauth'
 import { type GoogleIdTokenVerifier, createGoogleIdTokenVerifier } from './lib/google-id-token'
 import { blogRoute } from './routes/blog'
 import { calendarsRoute } from './routes/calendars'
@@ -138,6 +140,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
         : undefined,
     }),
   )
+  // Hosted MCP connector for Claude / ChatGPT: OAuth sign-in (Google, no password) and the tool endpoint.
+  app.route('/', oauthRoute({ db: deps.db, sessionSecret: deps.sessionSecret, googleClientId: deps.googleClientId }))
+  app.route('/api/mcp', mcpRoute({ db: deps.db, sessionSecret: deps.sessionSecret, fetch: (req) => app.fetch(req) }))
   app.route(
     '/api/webhooks/chatwoot',
     chatwootWebhookRoute({ db: deps.db, webhookSecret: deps.webhookSecret, onInbound: deps.onInbound }),
