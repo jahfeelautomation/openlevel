@@ -96,3 +96,46 @@ test('logout clears the session cookie', async () => {
   expect(cookie.toLowerCase()).toMatch(/max-age=0/)
 })
 
+
+describe('Sign in with Google', () => {
+  const verifyGoogleIdToken = async (t: string) => (t === 'good' ? 'al@x.com' : null)
+  const mk = (db: FakeDatabase, extra = {}) =>
+    authRoute({ db, sessionSecret: secret, googleClientId: 'cid', verifyGoogleIdToken, ...extra })
+
+  test('a verified Google account that matches an operator gets a session cookie', async () => {
+    const db = new FakeDatabase()
+    db.enqueue([{ ...operatorRow, password_hash: 'x' }])
+    const res = await postJson(mk(db), '/google', { credential: 'good' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: true, operator: { id: 'op1' } })
+    expect(res.headers.get('set-cookie') ?? '').toContain(`${SESSION_COOKIE}=`)
+  })
+
+  test('a Google account with no operator is 401 and nothing is created', async () => {
+    const db = new FakeDatabase()
+    db.enqueue([])
+    const res = await postJson(mk(db), '/google', { credential: 'good' })
+    expect(res.status).toBe(401)
+    expect(res.headers.get('set-cookie')).toBeNull()
+  })
+
+  test('a token that fails verification is 401', async () => {
+    const res = await postJson(mk(new FakeDatabase()), '/google', { credential: 'forged' })
+    expect(res.status).toBe(401)
+  })
+
+  test('Google sign-in is 503 when no client id is configured, and config says so', async () => {
+    const app = authRoute({ db: new FakeDatabase(), sessionSecret: secret })
+    expect((await postJson(app, '/google', { credential: 'good' })).status).toBe(503)
+    expect(await (await app.request('/google-config')).json()).toEqual({ clientId: null })
+    expect(await (await mk(new FakeDatabase()).request('/google-config')).json()).toEqual({ clientId: 'cid' })
+  })
+
+  test('Google sign-in shares the login throttle', async () => {
+    const app = mk(new FakeDatabase(), { loginRateLimit: { max: 2, windowMs: 60_000 } })
+    const hit = () => postJson(app, '/google', { credential: 'forged' })
+    expect((await hit()).status).toBe(401)
+    expect((await hit()).status).toBe(401)
+    expect((await hit()).status).toBe(429)
+  })
+})

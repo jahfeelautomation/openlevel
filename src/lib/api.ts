@@ -1992,6 +1992,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
+  googleLogin: (credential: string) =>
+    req<{ ok: true; operator: Operator }>('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ credential }),
+    }),
+  googleConfig: () => req<{ clientId: string | null }>('/auth/google-config'),
   logout: () => req<{ ok: true }>('/auth/logout', { method: 'POST' }),
   me: () => req<{ operator: Operator }>('/auth/me'),
 

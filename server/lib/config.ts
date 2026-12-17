@@ -23,6 +23,9 @@ const EnvSchema = z.object({
   // when unset the federation surface is inert (503). If present in production it
   // must be long enough to resist guessing.
   FEDERATION_SERVICE_TOKEN: z.string().optional(),
+  // Sign in with Google: the PUBLIC OAuth web client id (not a secret). Unset =>
+  // the Google button is hidden and /api/auth/google answers 503.
+  GOOGLE_CLIENT_ID: z.string().optional(),
 })
 
 export type Config = z.infer<typeof EnvSchema>
