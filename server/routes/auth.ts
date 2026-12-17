@@ -4,6 +4,7 @@ import { deleteCookie, setCookie } from 'hono/cookie'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import type { GoogleIdTokenVerifier } from '../lib/google-id-token'
 import { verifyPassword } from '../lib/password'
 import { SlidingWindowRateLimiter } from '../lib/rate-limit'
 import { SESSION_TTL_SECONDS, createSession } from '../lib/session'
@@ -24,9 +25,15 @@ export interface AuthDeps {
   now?: () => number
   /** Override the login throttle (tests pin small limits). */
   loginRateLimit?: { max: number; windowMs: number }
+  /** Sign in with Google: the public OAuth web client id. Unset => Google
+   *  sign-in is off (config says so, the route answers 503). */
+  googleClientId?: string
+  /** Verifies the Google ID token and returns its verified email (or null). */
+  verifyGoogleIdToken?: GoogleIdTokenVerifier
 }
 
 const loginSchema = z.object({ email: z.string().min(1), password: z.string().min(1) })
+const googleSchema = z.object({ credential: z.string().min(1).max(8192) })
 
 function publicOperator(o: Operator) {
   return { id: o.id, email: o.email, name: o.name, role: o.role }
@@ -41,6 +48,18 @@ function clientIp(c: { req: { header: (name: string) => string | undefined } }):
 }
 
 export function authRoute(deps: AuthDeps): Hono<AppEnv> {
+  // biome-ignore lint/suspicious/noExplicitAny: Hono context type varies per route
+  const startSession = (c: any, operator: Operator) => {
+    const token = createSession({ operatorId: operator.id }, deps.sessionSecret)
+    setCookie(c, SESSION_COOKIE, token, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      secure: deps.secure ?? false,
+      maxAge: SESSION_TTL_SECONDS,
+    })
+    return c.json({ ok: true, operator: publicOperator(operator), token })
+  }
   const app = new Hono<AppEnv>()
   const operators = new OperatorsRepo(deps.db)
   const clock = () => deps.now?.() ?? Date.now()
@@ -62,15 +81,25 @@ export function authRoute(deps: AuthDeps): Hono<AppEnv> {
     if (!operator || !(await verifyPassword(operator.password_hash, password))) {
       return c.json({ error: 'invalid credentials' }, 401)
     }
-    const token = createSession({ operatorId: operator.id }, deps.sessionSecret)
-    setCookie(c, SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      path: '/',
-      secure: deps.secure ?? false,
-      maxAge: SESSION_TTL_SECONDS,
-    })
-    return c.json({ ok: true, operator: publicOperator(operator), token })
+    return startSession(c, operator)
+  })
+
+  // Sign in with Google: the button's ID token is verified server-side and
+  // matched to an EXISTING operator by verified email. Never creates operators;
+  // an unknown or unverified email gets the same generic 401 as a bad password.
+  app.get('/google-config', (c) => c.json({ clientId: deps.googleClientId ?? null }))
+
+  app.post('/google', zValidator('json', googleSchema), async (c) => {
+    if (!deps.googleClientId || !deps.verifyGoogleIdToken) return c.json({ error: 'google sign-in not set up' }, 503)
+    const verdict = loginLimiter.check(clientIp(c), clock())
+    if (!verdict.allowed) {
+      c.header('Retry-After', String(Math.ceil(verdict.retryAfterMs / 1000)))
+      return c.json({ error: 'too many attempts' }, 429)
+    }
+    const email = await deps.verifyGoogleIdToken(c.req.valid('json').credential)
+    const operator = email ? await operators.findByEmail(email) : undefined
+    if (!operator) return c.json({ error: 'This Google account does not have OpenLevel access.' }, 401)
+    return startSession(c, operator)
   })
 
   app.post('/logout', (c) => {

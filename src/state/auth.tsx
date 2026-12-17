@@ -7,6 +7,7 @@ interface AuthValue {
   status: Status
   operator: Operator | null
   login: (email: string, password: string) => Promise<void>
+  loginWithGoogle: (credential: string) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -43,13 +44,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authed')
   }, [])
 
+  const loginWithGoogle = useCallback(async (credential: string) => {
+    const r = await api.googleLogin(credential)
+    setOperator(r.operator)
+    setStatus('authed')
+  }, [])
+
   const logout = useCallback(async () => {
     await api.logout().catch(() => {})
     setOperator(null)
     setStatus('anon')
   }, [])
 
-  return <AuthContext.Provider value={{ status, operator, login, logout }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ status, operator, login, loginWithGoogle, logout }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth(): AuthValue {

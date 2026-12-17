@@ -28,6 +28,7 @@ import { locationAccess } from './middleware/location-access'
 import { affiliatesRoute } from './routes/affiliates'
 import { assistantRoute } from './routes/assistant'
 import { authRoute } from './routes/auth'
+import { type GoogleIdTokenVerifier, createGoogleIdTokenVerifier } from './lib/google-id-token'
 import { blogRoute } from './routes/blog'
 import { calendarsRoute } from './routes/calendars'
 import { callsRoute } from './routes/calls'
@@ -107,6 +108,10 @@ export interface AppDeps {
   sendText?: SendTextFn
   /** The hub gateway's shared bearer for /federation/*. Unset => surface is 503. */
   federationServiceToken?: string
+  /** Sign in with Google (public web client id). Unset => Google sign-in off. */
+  googleClientId?: string
+  /** Test seam for the Google ID-token check. */
+  verifyGoogleIdToken?: GoogleIdTokenVerifier
 }
 
 /**
@@ -121,7 +126,18 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.get('/health', (c) => c.json({ ok: true, service: 'openlevel' }))
 
-  app.route('/api/auth', authRoute({ db: deps.db, sessionSecret: deps.sessionSecret, secure: deps.secure }))
+  app.route(
+    '/api/auth',
+    authRoute({
+      db: deps.db,
+      sessionSecret: deps.sessionSecret,
+      secure: deps.secure,
+      googleClientId: deps.googleClientId,
+      verifyGoogleIdToken: deps.googleClientId
+        ? (deps.verifyGoogleIdToken ?? createGoogleIdTokenVerifier({ clientId: deps.googleClientId }))
+        : undefined,
+    }),
+  )
   app.route(
     '/api/webhooks/chatwoot',
     chatwootWebhookRoute({ db: deps.db, webhookSecret: deps.webhookSecret, onInbound: deps.onInbound }),
@@ -295,6 +311,7 @@ async function bootstrap() {
     sessionSecret: config.SESSION_SECRET,
     webhookSecret: config.CHATWOOT_WEBHOOK_SECRET,
     secure: config.NODE_ENV === 'production',
+    googleClientId: config.GOOGLE_CLIENT_ID || undefined,
     claude: createAnthropicClient(),
     dispatch,
     // The approve-first text rail. Injected unconditionally — the env vars are the
