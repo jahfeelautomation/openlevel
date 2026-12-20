@@ -220,3 +220,27 @@ test('PUBLIC_FORM_ORIGINS is read as a comma-separated list of origins; anything
   ])
   expect(formOrigins(undefined)).toEqual([])
 })
+
+test('a submit asks for the owner lead text, and a failing alert never breaks the submit', async () => {
+  const { db } = await setup()
+  const calls: unknown[] = []
+  const app = new Hono<AppEnv>()
+  app.route(
+    '/',
+    publicFormsRoute({
+      db,
+      leadAlert: async (_db, input) => {
+        calls.push(input)
+        throw new Error('boom')
+      },
+    }),
+  )
+  const res = await app.request('/loc_test/cash-offer/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ values: { full_name: 'Ana', phone: '+14805550100' } }),
+  })
+  expect(res.status).toBe(200)
+  expect(calls).toHaveLength(1)
+  expect(calls[0]).toMatchObject({ locationId: 'loc_test', formName: 'Cash offer request' })
+})

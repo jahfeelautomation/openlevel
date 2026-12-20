@@ -8,6 +8,7 @@ import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { eventKey, tagAddedEvent } from '../lib/event-key'
 import { renderFormNotFound, renderFormPage } from '../lib/form-page'
 import { readFields } from '../lib/page-html'
+import { type LeadAlertInput, type LeadAlertResult, sendLeadAlert } from '../lib/sending/lead-alert'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { FormSubmissionsRepo } from '../repos/form-submissions-repo'
 import { FormsRepo } from '../repos/forms-repo'
@@ -39,6 +40,8 @@ export function publicFormsRoute(deps: {
   dispatch?: WorkflowDispatch
   /** Other sites allowed to post to these forms from a browser. Defaults to PUBLIC_FORM_ORIGINS. */
   allowedOrigins?: string[]
+  /** Texts the owner about the new lead (workflows/lead-alert/CONTEXT.md). Defaults to sendLeadAlert. */
+  leadAlert?: (db: Database, input: LeadAlertInput) => Promise<LeadAlertResult>
 }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
@@ -128,6 +131,21 @@ export function publicFormsRoute(deps: {
       contactId: contact.id,
       eventKey: eventKey('contact_created', 'form_submission', submission.id),
     })
+
+    // Text the owner's own cell, if they saved one. Never blocks or fails the lead's submit.
+    try {
+      const alert = await (deps.leadAlert ?? sendLeadAlert)(deps.db, {
+        locationId: loc,
+        formName: form.name,
+        contactId: contact.id,
+        values,
+      })
+      if (!alert.sent && alert.reason !== 'no lead alert number saved' && alert.reason !== 'test submission') {
+        console.warn(`[lead-alert] ${loc} form=${slug} not sent: ${alert.reason}`)
+      }
+    } catch (err) {
+      console.warn(`[lead-alert] ${loc} form=${slug} failed: ${err instanceof Error ? err.message : 'error'}`)
+    }
 
     return c.json({ ok: true, contactId: contact.id })
   })
