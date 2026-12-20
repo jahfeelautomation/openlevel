@@ -62,6 +62,8 @@ export interface SendingSettingsView {
   smsFrom: string | null
   /** Every automation email ends with it. */
   postalAddress: string | null
+  /** The owner's own cell (E.164). A new website lead texts it, through the location's Twilio. */
+  leadAlertTo: string | null
 }
 
 export interface SendingSettingsPatch {
@@ -71,6 +73,7 @@ export interface SendingSettingsPatch {
   smsProvider?: SmsProviderChoice
   smsFrom?: string | null
   postalAddress?: string | null
+  leadAlertTo?: string | null
 }
 
 /** The social channel ids this location publishes as (Module 50) plus the
@@ -157,7 +160,7 @@ function voiceView(settings: Record<string, unknown> | null | undefined): VoiceS
 function sendingView(settings: Record<string, unknown> | null | undefined): SendingSettingsView {
   const s =
     ((settings ?? {}) as {
-      sending?: { emailProvider?: unknown; fromEmail?: unknown; fromName?: unknown; smsProvider?: unknown; smsFrom?: unknown; postalAddress?: unknown }
+      sending?: { emailProvider?: unknown; fromEmail?: unknown; fromName?: unknown; smsProvider?: unknown; smsFrom?: unknown; postalAddress?: unknown; leadAlertTo?: unknown }
     }).sending ?? {}
   const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
   return {
@@ -167,6 +170,7 @@ function sendingView(settings: Record<string, unknown> | null | undefined): Send
     smsProvider: s.smsProvider === 'twilio' ? 'twilio' : 'none',
     smsFrom: str(s.smsFrom),
     postalAddress: str(s.postalAddress),
+    leadAlertTo: str(s.leadAlertTo),
   }
 }
 
@@ -285,6 +289,7 @@ export class LocationSettingsRepo {
     if (patch.smsProvider) sendingPatch.smsProvider = patch.smsProvider
     if (patch.smsFrom !== undefined) sendingPatch.smsFrom = patch.smsFrom
     if (patch.postalAddress !== undefined) sendingPatch.postalAddress = patch.postalAddress
+    if (patch.leadAlertTo !== undefined) sendingPatch.leadAlertTo = patch.leadAlertTo
 
     const rows = await this.db.query<{ settings: Record<string, unknown> | null }>(
       `UPDATE locations

@@ -72,6 +72,13 @@ const sendingPatchSchema = z.object({
   smsProvider: z.enum(['twilio', 'none']).optional(),
   smsFrom: z.string().trim().max(32).nullish(),
   postalAddress: z.string().trim().max(500).nullish(),
+  /** The owner's own cell for new-lead texts, in E.164 (+14805551234). Empty clears it. */
+  leadAlertTo: z
+    .string()
+    .trim()
+    .regex(/^(\+[1-9]\d{7,14})?$/, 'Use the full number with country code, like +14805551234')
+    .nullish()
+    .transform((v) => (v === '' ? null : v)),
 })
 
 const automationSendingSchema = z.object({ on: z.boolean() })

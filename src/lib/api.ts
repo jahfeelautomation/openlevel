@@ -213,6 +213,7 @@ export interface SendingSettings {
   smsProvider: SmsProvider
   smsFrom: string | null
   postalAddress: string | null
+  leadAlertTo: string | null
   email: ChannelStatus
   sms: ChannelStatus
 }
@@ -233,6 +234,7 @@ export interface SendingSettingsPatch {
   smsProvider?: SmsProvider
   smsFrom?: string | null
   postalAddress?: string | null
+  leadAlertTo?: string | null
 }
 
 /** The Social settings view (Module 50/51): the channel ids this location

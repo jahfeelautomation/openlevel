@@ -22,6 +22,7 @@ interface SendingForm {
   smsProvider: SmsProvider
   smsFrom: string
   postalAddress: string
+  leadAlertTo: string
 }
 
 function toForm(s: SendingSettings): SendingForm {
@@ -32,6 +33,7 @@ function toForm(s: SendingSettings): SendingForm {
     smsProvider: s.smsProvider,
     smsFrom: s.smsFrom ?? '',
     postalAddress: s.postalAddress ?? '',
+    leadAlertTo: s.leadAlertTo ?? '',
   }
 }
 
@@ -43,6 +45,7 @@ function fingerprint(f: SendingForm): string {
     smsProvider: f.smsProvider,
     smsFrom: f.smsFrom.trim(),
     postalAddress: f.postalAddress.trim(),
+    leadAlertTo: f.leadAlertTo.trim(),
   })
 }
 
@@ -111,6 +114,7 @@ export function SendingSettingsPage() {
         smsProvider: form.smsProvider,
         smsFrom: form.smsFrom.trim() || null,
         postalAddress: form.postalAddress.trim() || null,
+        leadAlertTo: form.leadAlertTo.trim() || null,
       })
       const f = toForm(updated)
       setBase(f)
@@ -259,6 +263,20 @@ export function SendingSettingsPage() {
                   maxLength={32}
                   placeholder="+16025550100"
                   onChange={(e) => patch({ smsFrom: e.target.value })}
+                />
+                <Label htmlFor="lead-alert-to" className="mt-4 block">
+                  Text me new leads at
+                </Label>
+                <p className="mb-2 mt-1 text-xs text-slate-500">
+                  Your own cell. Each new website form texts it from the number above. It never texts the customer.
+                  Leave empty to turn it off.
+                </p>
+                <Input
+                  id="lead-alert-to"
+                  value={form.leadAlertTo}
+                  maxLength={16}
+                  placeholder="+14805550100"
+                  onChange={(e) => patch({ leadAlertTo: e.target.value })}
                 />
               </div>
             ) : null}
