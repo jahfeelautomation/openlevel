@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest'
 import { PgliteDatabase } from '../db/pglite-database'
 import { createApp } from '../index'
 import { hashPassword } from '../lib/password'
-import { REFRESH_TTL_MS } from '../repos/oauth-repo'
+import { OAuthRepo, REFRESH_TTL_MS } from '../repos/oauth-repo'
 import { mobileAuthRoute } from './auth-mobile'
 
 // Phone app sign-in on a real Postgres engine: Google round trip, one-time code with
@@ -139,6 +139,36 @@ describe('phone app sign-in', () => {
       body: new URLSearchParams({ token: next.refreshToken }),
     })
     expect((await env.post('/api/auth/mobile/refresh', next)).status).toBe(401)
+  })
+
+  test('a connector token or code never becomes an app session, and the app client cannot use the connector page', async () => {
+    const env = await setup()
+    const repo = new OAuthRepo(env.db)
+    const client = await repo.registerClient('Connector', ['https://claude.ai/cb'])
+    const tokens = await repo.issueTokens(client.id, 'op_nico')
+    expect((await env.post('/api/auth/mobile/refresh', { refreshToken: tokens.refresh_token })).status).toBe(401)
+    const { verifier, challenge } = pkce()
+    const code = await repo.createCode({
+      clientId: client.id,
+      operatorId: 'op_nico',
+      redirectUri: 'https://claude.ai/cb',
+      codeChallenge: challenge,
+    })
+    expect((await env.post('/api/auth/mobile/token', { code, code_verifier: verifier })).status).toBe(401)
+
+    await google(env, challenge) // creates the app's client row
+    for (const redirect_uri of ['openlevel://auth', '']) {
+      const q = new URLSearchParams({
+        client_id: 'openlevel_app',
+        redirect_uri,
+        response_type: 'code',
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+      })
+      const res = await env.app.request(`http://localhost/api/oauth/authorize?${q}`)
+      expect(res.status).toBe(400)
+      expect(res.headers.get('location')).toBeNull()
+    }
   })
 
   test('a removed operator and an expired refresh token are both signed out', async () => {
