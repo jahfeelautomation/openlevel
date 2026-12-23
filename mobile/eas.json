@@ -1,0 +1,27 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "ios-testflight": {
+      "distribution": "store",
+      "autoIncrement": true,
+      "ios": {
+        "image": "macos-sequoia-15.6-xcode-26.0"
+      },
+      "env": {
+        "NODE_ENV": "production",
+        "EXPO_PUBLIC_API_URL": "https://openlevel.jahfeelautomation.com"
+      },
+      "channel": "production"
+    }
+  },
+  "submit": {
+    "ios-testflight": {
+      "ios": {
+        "appleTeamId": "8P3FJM548K"
+      }
+    }
+  }
+}

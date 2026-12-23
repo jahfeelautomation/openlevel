@@ -36,7 +36,7 @@ These show the app a person uses, with the same demo data.
 One API with two clients:
 - `server/` is the API (Hono and Postgres).
 - `src/` is the web app (Vite, React and Tailwind).
-- `openconnector/` is the mobile app (Expo, React Native and NativeWind).
+- `mobile/` is the mobile app (Expo, React Native and NativeWind).
 
 An MCP server in `mcp/` lets an AI agent use the same API, with its own login.
 
@@ -129,17 +129,20 @@ npm run dev          # web app on :5273
 
 Change the demo password before putting anything online.
 
-### Running the Mobile App (OpenConnector)
+### Running the Mobile App (OpenLevel)
 
-The mobile app talks to the same API, so start `npm run dev:local` first.
+The mobile app talks to the live server unless `EXPO_PUBLIC_API_URL` says otherwise. For local work start
+`npm run dev:local` first and point the app at it.
 
 ```bash
-cd openconnector
+cd mobile
 npm ci
-npm start            # then press a for Android, i for iOS, or w for web
+EXPO_PUBLIC_API_URL=http://localhost:8790 npm start   # then press a for Android, i for iOS, or w for web
 ```
 
-On the Android emulator the app reaches your computer's API at `10.0.2.2:8790` automatically.
+On the Android emulator use `http://10.0.2.2:8790` instead.
+
+`npm start` without that setting uses real customer data.
 
 ### Checks
 

@@ -23,7 +23,7 @@ Use made-up data. Don't put real customer records, passwords, keys or tokens in 
 ## What this covers
 
 This policy covers the code in this repository: the web app, the API, the MCP server in `mcp/` and the mobile app in
-`openconnector/`. Only the latest code on the default branch gets fixes.
+`mobile/`. Only the latest code on the default branch gets fixes.
 
 A problem in your own OpenLevel install, such as an exposed database or a leaked key, belongs to whoever runs that
 install. Report it to them. If it comes from how OpenLevel works, report it here too.
