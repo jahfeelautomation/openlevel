@@ -3,11 +3,12 @@ import { Platform } from 'react-native'
 
 // The live OpenLevel server. For local work set EXPO_PUBLIC_API_URL, for example
 // http://localhost:8790 (or http://10.0.2.2:8790 on the Android emulator).
-const BASE_URL = (
+export const BASE_URL = (
   process.env.EXPO_PUBLIC_API_URL || 'https://openlevel.jahfeelautomation.com'
 ).replace(/\/+$/, '')
 
 const TOKEN_KEY = 'ol_session_token'
+const REFRESH_KEY = 'ol_refresh_token'
 
 const LOCATION_KEY = 'ol_location_id'
 
@@ -33,7 +34,45 @@ export const getSavedLocationId = () => store.get(LOCATION_KEY)
 export const saveLocationId = (id: string) => store.set(LOCATION_KEY, id)
 export const removeSavedLocationId = () => store.remove(LOCATION_KEY)
 
-async function apiFetch(endpoint: string, options: RequestInit = {}) {
+/** Saves both tokens from a sign-in or a refresh. */
+export async function saveTokens(data: { token?: string; refreshToken?: string }) {
+  if (data.refreshToken) await store.set(REFRESH_KEY, data.refreshToken)
+  if (data.token) await setToken(data.token)
+}
+
+let onSignedOut: () => void = () => {}
+/** Called when the server says this phone is signed out for good. */
+export const setSignedOutHandler = (handler: () => void) => {
+  onSignedOut = handler
+}
+
+// Sessions last 8 hours. The refresh token gets a new one without asking the person to
+// sign in again. Each refresh token works once, so only one refresh may run at a time.
+let refreshing: Promise<boolean> | null = null
+function refreshSession(): Promise<boolean> {
+  refreshing ??= (async () => {
+    const refreshToken = await store.get(REFRESH_KEY)
+    if (!refreshToken) return false
+    const response = await fetch(`${BASE_URL}/api/auth/mobile/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    })
+    if (response.status === 401) {
+      await Promise.all([store.remove(REFRESH_KEY), removeToken()])
+      return false
+    }
+    // Any other failure keeps the sign-in, so a weak signal never signs anyone out.
+    if (!response.ok) throw new Error('Could not reach OpenLevel. Try again.')
+    await saveTokens(await response.json())
+    return true
+  })().finally(() => {
+    refreshing = null
+  })
+  return refreshing
+}
+
+async function apiFetch(endpoint: string, options: RequestInit = {}, retried = false): Promise<any> {
   const token = await getToken()
   const headers = new Headers(options.headers)
 
@@ -48,6 +87,12 @@ async function apiFetch(endpoint: string, options: RequestInit = {}) {
     ...options,
     headers,
   })
+
+  if (response.status === 401 && token && !retried) {
+    // Another request may have refreshed already.
+    if ((await getToken()) !== token || (await refreshSession())) return apiFetch(endpoint, options, true)
+    onSignedOut()
+  }
 
   if (!response.ok) {
     let errorMsg = 'An error occurred'
@@ -90,19 +135,24 @@ export const api = {
   login: async (email: string, password: string) => {
     const data = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, client: 'app' }),
     })
-    if (data.token) {
-      await setToken(data.token)
-    }
+    await saveTokens(data)
     return data
   },
 
   logout: async () => {
     try {
-      await apiFetch('/api/auth/logout', { method: 'POST' })
+      const refreshToken = await store.get(REFRESH_KEY)
+      if (refreshToken) {
+        await fetch(`${BASE_URL}/api/oauth/revoke`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `token=${encodeURIComponent(refreshToken)}`,
+        })
+      }
     } catch (err) {}
-    await removeToken()
+    await Promise.all([store.remove(REFRESH_KEY), removeToken()])
   },
 
   getMe: async () => {

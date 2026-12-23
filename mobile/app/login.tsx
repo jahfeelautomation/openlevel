@@ -5,7 +5,7 @@ import { useSession } from './ctx'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 export default function LoginScreen() {
-  const { signIn, session, isLoading } = useSession()
+  const { signIn, signInGoogle, session, isLoading } = useSession()
   const router = useRouter()
   
   const [email, setEmail] = useState('')
@@ -41,6 +41,17 @@ export default function LoginScreen() {
     }
   }
 
+  const handleGoogle = async () => {
+    setIsSubmitting(true)
+    try {
+      if (await signInGoogle()) router.replace('/(tabs)')
+    } catch (e: any) {
+      Alert.alert('Could not sign in', e.message || 'Try again.')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
   return (
     <SafeAreaView className="flex-1 bg-zinc-950">
       <KeyboardAvoidingView 
@@ -51,6 +62,16 @@ export default function LoginScreen() {
           <Text className="text-4xl font-bold text-white mb-2">OpenLevel</Text>
           <Text className="text-zinc-400 text-lg">Sign in to your account</Text>
         </View>
+
+        <TouchableOpacity
+          className="bg-white rounded-xl py-4 items-center"
+          onPress={handleGoogle}
+          disabled={isSubmitting}
+          accessibilityRole="button"
+        >
+          <Text className="text-zinc-900 font-semibold text-lg">Sign in with Google</Text>
+        </TouchableOpacity>
+        <Text className="text-zinc-500 text-center my-5">or use your email</Text>
 
         <View className="space-y-4">
           <View>

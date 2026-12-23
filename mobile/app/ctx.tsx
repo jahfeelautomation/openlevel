@@ -1,9 +1,12 @@
 import { useContext, createContext, type PropsWithChildren, useState, useEffect } from 'react'
-import { api, getSavedLocationId, getToken, removeSavedLocationId, saveLocationId } from '../lib/api'
+import { api, getSavedLocationId, getToken, removeSavedLocationId, saveLocationId, setSignedOutHandler } from '../lib/api'
+import { signInWithGoogle } from '../lib/google'
 import { registerForPushNotificationsAsync } from '../lib/push'
 
 interface AuthContextType {
   signIn: (email: string, password: string) => Promise<void>
+  /** False when the person closed Google's page. */
+  signInGoogle: () => Promise<boolean>
   signOut: () => void
   session: string | null
   isLoading: boolean
@@ -15,6 +18,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({
   signIn: async () => {},
+  signInGoogle: async () => false,
   signOut: () => null,
   session: null,
   isLoading: true,
@@ -48,7 +52,28 @@ export function SessionProvider({ children }: PropsWithChildren) {
     setLocation(list.find((item) => item.id === savedId) ?? list[0] ?? null)
   }
 
+  const clearSession = () => {
+    setSession(null)
+    setOperator(null)
+    setLocation(null)
+    setLocations([])
+  }
+
+  const openSession = async (data: { operator: any; token: string }) => {
+    const locRes = await api.getLocations()
+    await applyLocations(locRes.locations)
+    setOperator(data.operator)
+    setSession(data.token)
+    try {
+      const pushToken = await registerForPushNotificationsAsync()
+      if (pushToken) await api.registerPushToken(pushToken)
+    } catch (e) {
+      console.warn('Push registration failed', e)
+    }
+  }
+
   useEffect(() => {
+    setSignedOutHandler(clearSession)
     async function loadSession() {
       try {
         const token = await getToken()
@@ -80,23 +105,16 @@ export function SessionProvider({ children }: PropsWithChildren) {
     <AuthContext.Provider
       value={{
         signIn: async (email, password) => {
-          const data = await api.login(email, password)
-          const locRes = await api.getLocations()
-          await applyLocations(locRes.locations)
-          setOperator(data.operator)
-          setSession(data.token)
-          try {
-            const pushToken = await registerForPushNotificationsAsync()
-            if (pushToken) await api.registerPushToken(pushToken)
-          } catch (e) {
-            console.warn('Push registration failed', e)
-          }
+          await openSession(await api.login(email, password))
+        },
+        signInGoogle: async () => {
+          const data = await signInWithGoogle()
+          if (!data) return false
+          await openSession(data)
+          return true
         },
         signOut: () => {
-          setSession(null)
-          setOperator(null)
-          setLocation(null)
-          setLocations([])
+          clearSession()
           removeSavedLocationId().catch(() => {})
           api.logout().catch(() => {})
         },

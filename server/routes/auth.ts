@@ -10,6 +10,7 @@ import { SlidingWindowRateLimiter } from '../lib/rate-limit'
 import { SESSION_TTL_SECONDS, createSession } from '../lib/session'
 import { SESSION_COOKIE, operatorAuth } from '../middleware/auth'
 import { type Operator, OperatorsRepo } from '../repos/operators-repo'
+import { issueAppRefreshToken } from './auth-mobile'
 
 /** Login throttle: at most 10 attempts per IP per minute. Argon2id already
  *  makes each guess expensive; this caps an online brute-force spray. */
@@ -32,7 +33,8 @@ export interface AuthDeps {
   verifyGoogleIdToken?: GoogleIdTokenVerifier
 }
 
-const loginSchema = z.object({ email: z.string().min(1), password: z.string().min(1) })
+/** `client: 'app'` is the phone app: it also gets a refresh token so it stays signed in. */
+const loginSchema = z.object({ email: z.string().min(1), password: z.string().min(1), client: z.literal('app').optional() })
 const googleSchema = z.object({ credential: z.string().min(1).max(8192) })
 
 function publicOperator(o: Operator) {
@@ -49,7 +51,7 @@ function clientIp(c: { req: { header: (name: string) => string | undefined } }):
 
 export function authRoute(deps: AuthDeps): Hono<AppEnv> {
   // biome-ignore lint/suspicious/noExplicitAny: Hono context type varies per route
-  const startSession = (c: any, operator: Operator) => {
+  const startSession = (c: any, operator: Operator, extra: { refreshToken?: string } = {}) => {
     const token = createSession({ operatorId: operator.id }, deps.sessionSecret)
     setCookie(c, SESSION_COOKIE, token, {
       httpOnly: true,
@@ -58,7 +60,7 @@ export function authRoute(deps: AuthDeps): Hono<AppEnv> {
       secure: deps.secure ?? false,
       maxAge: SESSION_TTL_SECONDS,
     })
-    return c.json({ ok: true, operator: publicOperator(operator), token })
+    return c.json({ ok: true, operator: publicOperator(operator), token, ...extra })
   }
   const app = new Hono<AppEnv>()
   const operators = new OperatorsRepo(deps.db)
@@ -74,12 +76,15 @@ export function authRoute(deps: AuthDeps): Hono<AppEnv> {
       c.header('Retry-After', String(Math.ceil(verdict.retryAfterMs / 1000)))
       return c.json({ error: 'too many attempts' }, 429)
     }
-    const { email, password } = c.req.valid('json')
+    const { email, password, client } = c.req.valid('json')
     const operator = await operators.findByEmail(email)
     // Always run verify against a found hash; a generic 401 avoids leaking which
     // half failed (user-enumeration). verifyPassword returns false, never throws.
     if (!operator || !(await verifyPassword(operator.password_hash, password))) {
       return c.json({ error: 'invalid credentials' }, 401)
+    }
+    if (client === 'app') {
+      return startSession(c, operator, { refreshToken: await issueAppRefreshToken(deps.db, operator.id, deps.now) })
     }
     return startSession(c, operator)
   })
