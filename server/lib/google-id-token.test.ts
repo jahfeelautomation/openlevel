@@ -37,3 +37,10 @@ test('unknown key id and junk are rejected', async () => {
   expect(await verify(token({}, 'nope'))).toBeNull()
   expect(await verify('junk')).toBeNull()
 })
+
+test('a nonce, when asked for, must match', async () => {
+  const t = token({ nonce: 'n1' })
+  expect(await verify(t, { nonce: 'n1' })).toBe('nico@gmail.com')
+  expect(await verify(t, { nonce: 'n2' })).toBeNull()
+  expect(await verify(token({}), { nonce: 'n1' })).toBeNull()
+})

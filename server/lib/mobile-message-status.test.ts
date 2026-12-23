@@ -3,7 +3,7 @@ import ts from 'typescript'
 import { expect, test } from 'vitest'
 
 // The mobile tsconfig needs Expo's packages, which the API does not install. Compile the one plain helper instead.
-const file = new URL('../../openconnector/lib/message-status.ts', import.meta.url)
+const file = new URL('../../mobile/lib/message-status.ts', import.meta.url)
 const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 })

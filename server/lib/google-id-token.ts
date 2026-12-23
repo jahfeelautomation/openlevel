@@ -12,7 +12,8 @@ const GOOGLE_ISSUERS = new Set(['accounts.google.com', 'https://accounts.google.
 const KEY_CACHE_MS = 60 * 60 * 1000
 const CLOCK_SKEW_S = 60
 
-export type GoogleIdTokenVerifier = (idToken: string) => Promise<string | null>
+/** `nonce`, when given, must match the token's own nonce (redirect sign-in from the phone app). */
+export type GoogleIdTokenVerifier = (idToken: string, opts?: { nonce?: string }) => Promise<string | null>
 
 type Jwk = JsonWebKey & { kid?: string }
 
@@ -46,7 +47,7 @@ export function createGoogleIdTokenVerifier(opts: {
     return cache.keys.find((k) => k.kid === kid)
   }
 
-  return async (idToken) => {
+  return async (idToken, check = {}) => {
     try {
       const parts = idToken.split('.')
       if (parts.length !== 3) return null
@@ -63,6 +64,7 @@ export function createGoogleIdTokenVerifier(opts: {
       const nowS = Math.floor(now() / 1000)
       if (!GOOGLE_ISSUERS.has(String(claims.iss))) return null
       if (claims.aud !== opts.clientId) return null
+      if (check.nonce !== undefined && claims.nonce !== check.nonce) return null
       if (typeof claims.exp !== 'number' || claims.exp + CLOCK_SKEW_S < nowS) return null
       if (claims.email_verified !== true && claims.email_verified !== 'true') return null
       if (typeof claims.email !== 'string' || !claims.email) return null

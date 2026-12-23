@@ -1,0 +1,64 @@
+{
+  "expo": {
+    "name": "OpenLevel",
+    "slug": "openlevel",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "openlevel",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.jahfeelautomation.openlevel",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.jahfeelautomation.openlevel",
+      "adaptiveIcon": {
+        "backgroundColor": "#18352a",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#18352a"
+        }
+      ],
+      "expo-secure-store",
+      "expo-notifications",
+      "expo-status-bar",
+      "expo-web-browser"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "owner": "jahfeel-automation",
+    "backgroundColor": "#09090b",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "b36c4ef3-6ab6-4457-b619-56fa21656398"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/b36c4ef3-6ab6-4457-b619-56fa21656398"
+    }
+  }
+}

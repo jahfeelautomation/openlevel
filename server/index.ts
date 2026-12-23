@@ -28,6 +28,7 @@ import { locationAccess } from './middleware/location-access'
 import { affiliatesRoute } from './routes/affiliates'
 import { assistantRoute } from './routes/assistant'
 import { authRoute } from './routes/auth'
+import { mobileAuthRoute } from './routes/auth-mobile'
 import { mcpRoute } from './routes/mcp'
 import { oauthRoute } from './routes/oauth'
 import { type GoogleIdTokenVerifier, createGoogleIdTokenVerifier } from './lib/google-id-token'
@@ -128,18 +129,16 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.get('/health', (c) => c.json({ ok: true, service: 'openlevel' }))
 
-  app.route(
-    '/api/auth',
-    authRoute({
-      db: deps.db,
-      sessionSecret: deps.sessionSecret,
-      secure: deps.secure,
-      googleClientId: deps.googleClientId,
-      verifyGoogleIdToken: deps.googleClientId
-        ? (deps.verifyGoogleIdToken ?? createGoogleIdTokenVerifier({ clientId: deps.googleClientId }))
-        : undefined,
-    }),
-  )
+  const googleAuth = {
+    db: deps.db,
+    sessionSecret: deps.sessionSecret,
+    googleClientId: deps.googleClientId,
+    verifyGoogleIdToken: deps.googleClientId
+      ? (deps.verifyGoogleIdToken ?? createGoogleIdTokenVerifier({ clientId: deps.googleClientId }))
+      : undefined,
+  }
+  app.route('/api/auth/mobile', mobileAuthRoute(googleAuth))
+  app.route('/api/auth', authRoute({ ...googleAuth, secure: deps.secure }))
   // Hosted MCP connector for Claude / ChatGPT: OAuth sign-in (Google, no password) and the tool endpoint.
   app.route('/', oauthRoute({ db: deps.db, sessionSecret: deps.sessionSecret, googleClientId: deps.googleClientId }))
   app.route('/api/mcp', mcpRoute({ db: deps.db, sessionSecret: deps.sessionSecret, fetch: (req) => app.fetch(req) }))
