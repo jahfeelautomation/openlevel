@@ -11,5 +11,7 @@ export default defineConfig({
     // headroom (a healthy file finishes in well under 10s) without masking a
     // genuine hang.
     testTimeout: 30000,
+    // The same cold start often runs in a beforeEach/beforeAll hook, which has its own limit (10s by default).
+    hookTimeout: 30000,
   },
 })
