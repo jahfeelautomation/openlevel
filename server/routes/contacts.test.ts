@@ -23,6 +23,13 @@ test('lists contacts scoped to the current location', async () => {
   expect(db.calls[0]?.params[0]).toBe('locA')
 })
 
+test('the list is not cut short at 1,000 contacts', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([])
+  await harness(db).request('/')
+  expect(Number(db.calls[0]?.params[1])).toBeGreaterThanOrEqual(10_000)
+})
+
 test('get returns the contact with its timeline, both location-scoped', async () => {
   const db = new FakeDatabase()
   db.enqueue([{ id: 'c1', name: 'Bob' }]) // get

@@ -15,6 +15,9 @@ import { OperatorsRepo } from '../repos/operators-repo'
 import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
 
+/** The most contacts one location's list returns. */
+const CONTACT_LIST_MAX = 10_000
+
 // Operator-typed new contact. All three fields are optional and trimmed; the
 // refine requires at least one non-empty value so a blank form is a 400 at
 // validation (db untouched) rather than inserting an anonymous ghost. A
@@ -136,11 +139,11 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
     const loc = c.get('locationId')
     // ContactsPage filters this list CLIENT-SIDE (search box runs over the array
     // it's given), so the whole book must come down in one fetch — anything past
-    // the cap is invisible AND unsearchable in the UI. 1000 covers a full
-    // personal book (largest live location is 135) with wide headroom while
-    // keeping the payload small. Revisit with real pagination if a location ever
-    // approaches this.
-    const contacts = await new ContactsRepo(deps.db, loc).list(1000)
+    // the cap is invisible AND unsearchable in the UI, and syncs that read this
+    // list to avoid duplicates miss people. Keep it well above the largest live
+    // location. Revisit with real pagination before a
+    // location gets near it.
+    const contacts = await new ContactsRepo(deps.db, loc).list(CONTACT_LIST_MAX)
     return c.json({ contacts })
   })
 
