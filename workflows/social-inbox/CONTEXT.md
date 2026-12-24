@@ -66,11 +66,12 @@ Code enforces these. Each proof is a test name in [meta-inbox.test.ts](../../ser
 | 7 | One person is one contact: matched by handle, never by a lookalike, never in another location, never guessed | `uses the contact whose note says`, `does not mistake the note`, `several first messages at once make one contact`, `when Meta cannot say who it is` |
 | 8 | The token is encrypted for its own location and never shown | `one Page connects by itself`, `a token saved for one location cannot be opened as another's` |
 | 9 | Connecting keeps what the Page already sends this app | `keeps the fields the Page already sends this app` |
-| 10 | It starts no assistant draft and no automation | `starts no assistant draft and no automation` |
+| 10 | It starts no assistant draft and no automation, and a person cannot ask for a draft | `starts no assistant draft and no automation`, `an operator cannot ask the assistant for a draft either` |
 
 ## When something goes wrong
 
-- The message cannot be saved: Meta is told to try again, and what was already saved is not repeated.
+- The message cannot be saved: Meta is told to try again, and what was already saved is not repeated. A message the
+  database will never accept is logged and left out, because Meta switches off a webhook that keeps failing.
 - The connection is broken: Conversations and the settings page say what is wrong and what to do.
 - One Meta app has one webhook address for Instagram. Pointing an app that another tool already uses at OpenLevel takes
   that tool's messages away. Give OpenLevel its own app, or have the other tool pass deliveries on.

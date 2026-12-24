@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 import type { Database } from '../db/database'
+import { isRefusedData } from './db-errors'
 import { type MetaConnection, SWITCH_ON, checkConnection, pageToken, setProblem } from './meta-connection'
 import { type MetaChannel, MetaGraph, isSignedOut } from './meta-graph'
 
@@ -75,7 +76,10 @@ function readDelivery(payload: unknown): Incoming[] {
   })
 }
 
-/** Save a verified delivery. Tries every message, then throws if any could not be saved, so Meta sends it again. */
+/**
+ * Save a verified delivery. Tries every message, then throws if any might save on another try, so Meta sends it again.
+ * One that never will is logged and left out: Meta switches off a webhook that keeps failing, for every location.
+ */
 export async function receiveDelivery(db: Database, graph: MetaGraph, payload: unknown): Promise<void> {
   const accounts = new Map<string, MetaConnection | null>()
   const unlinked = new Map<string, MetaConnection>()
@@ -93,7 +97,8 @@ export async function receiveDelivery(db: Database, graph: MetaGraph, payload: u
       saved.add(connection.location_id)
       if (conversation && !conversation.contact_id) unlinked.set(conversation.id, connection)
     } catch (err) {
-      failure = err
+      if (isRefusedData(err)) console.error('meta: a message was refused and left out', err)
+      else failure = err
     }
   }
   if (saved.size) {
@@ -212,7 +217,7 @@ async function backfill(db: Database, conversationId: string | null = null): Pro
 
 /**
  * Ask Meta who wrote, then link one contact. Without a name or handle nothing is linked, because a guess would make
- * a duplicate. It is tried again on their next message and by the sweep, waiting longer each time.
+ * a duplicate. It is tried again on their next message or by the sweep, once the wait is over, and each wait is longer.
  */
 async function identify(
   db: Database,
@@ -224,7 +229,7 @@ async function identify(
   const [person] = await db.query<{ channel: MetaChannel; person_id: string }>(
     `UPDATE meta_people SET lookups = lookups + 1,
             next_lookup_at = now() + make_interval(mins => least(lookups * lookups, 1440))
-      WHERE conversation_id = $1 RETURNING channel, person_id`,
+      WHERE conversation_id = $1 AND next_lookup_at <= now() RETURNING channel, person_id`,
     [conversationId],
   )
   if (!person) return

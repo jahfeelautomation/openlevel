@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto'
+import { createHmac, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
@@ -276,6 +276,8 @@ describe('receiving', () => {
     ])
   })
 
+  // PGlite runs one query at a time, so the "at the same time" tests here cover interleaved requests, not two database
+  // connections. For those the row lock and the unique indexes are what hold.
   test('the same message id twice, or at the same time, is saved once', async () => {
     await live()
     await Promise.all([deliver(ig(event('m1', 'hello'))), deliver(ig(event('m1', 'hello')))])
@@ -358,6 +360,33 @@ describe('receiving', () => {
     await deliver(ig(event('m1', 'hello')))
     expect((await counts())[2]).toBe(1)
     expect([inbound, dispatched]).toEqual([[], []])
+    expect(await rows('SELECT 1 FROM reply_drafts')).toHaveLength(0)
+  })
+
+  test('an operator cannot ask the assistant for a draft either, and no AI call is made', async () => {
+    await live()
+    await deliver(ig(event('m1', 'hello')))
+    vi.stubEnv('DMCO_ANTHROPIC_API_KEY', 'stub')
+    const createMessage = vi.fn(async () => ({ stopReason: 'end_turn' as const, content: [{ type: 'text' as const, text: 'Hi' }] }))
+    const drafting = createApp({ db, sessionSecret: 's', webhookSecret: 'w', claude: { createMessage }, metaFetch })
+    const [chat] = await conversations()
+    const r = await drafting.request(`${ORIGIN}/api/loc/${LOC}/conversations/${chat!.id}/draft`, { method: 'POST', headers: as('own') })
+    expect(r.status).toBe(409)
+    expect((await json(r)).error).toMatch(/Instagram or Messenger app/)
+    expect(createMessage).not.toHaveBeenCalled()
+    expect(await rows('SELECT 1 FROM reply_drafts')).toHaveLength(0)
+  })
+
+  test('a message that can never be saved is not asked for again, and the others in the delivery are kept', async () => {
+    await live()
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    // Too long for the index that keeps message ids unique, however often Meta sends it.
+    const tooLong = randomBytes(12_000).toString('base64')
+    const r = await deliver(ig(event(tooLong, 'bad'), event('m2', 'good')))
+    expect(quiet).toHaveBeenCalled()
+    quiet.mockRestore()
+    expect(r.status).toBe(200)
+    expect(await rows('SELECT body FROM messages')).toEqual([{ body: 'good' }])
   })
 
   test('when the database fails, Meta is told to try again', async () => {
@@ -600,6 +629,14 @@ describe('Connect Facebook', () => {
   })
 })
 
+test('someone Meta will not name is not looked up again on every message', async () => {
+  await live()
+  graph[`GET /${PERSON}`] = () => ({ status: 400, body: { error: { code: 100, message: 'no profile' } } })
+  for (const id of ['a', 'b', 'c', 'd', 'e']) await deliver(ig(event(id, id)))
+  expect((await counts())[2]).toBe(5)
+  expect(calls.filter((c) => c.path === `/${PERSON}`)).toHaveLength(2)
+})
+
 describe('a broken connection', () => {
   const expired = () => ({ status: 400, body: { error: { code: 190, message: 'Session has expired' } } })
   const checkNow = async () => (await json(send('POST', '/social-inbox/check', {}))).connection
@@ -628,6 +665,16 @@ describe('a broken connection', () => {
     await live()
     graph[`GET /${PAGE}/subscribed_apps`] = () => ({ status: 500, body: { error: { code: 2, message: 'later' } } })
     expect(await checkNow()).toMatchObject({ state: 'ok' })
+  })
+
+  test('after a hiccup the background check waits its hour instead of asking every round', async () => {
+    await live()
+    await rows("UPDATE meta_connections SET checked_at = now() - interval '2 hours'")
+    graph[`GET /${PAGE}/subscribed_apps`] = () => ({ status: 500, body: { error: { code: 2, message: 'later' } } })
+    await sweepMeta({ db, fetchImpl: metaFetch })
+    await sweepMeta({ db, fetchImpl: metaFetch })
+    expect(calls).toHaveLength(1)
+    expect((await status()).connection.state).toBe('ok')
   })
 
   test('the background check finds it without anyone asking, and leaves a switched-off location alone', async () => {

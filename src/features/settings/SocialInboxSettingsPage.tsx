@@ -24,7 +24,7 @@ const RESULTS: Record<string, { ok: boolean; text: string }> = {
 export function SocialInboxSettingsPage() {
   const { current } = useTenant()
   const loc = current?.id
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const result = RESULTS[params.get('result') ?? '']
   const [status, setStatus] = useState<SocialInboxStatus | null>(null)
   const [busy, setBusy] = useState(false)
@@ -49,7 +49,10 @@ export function SocialInboxSettingsPage() {
     setError(null)
     try {
       const next = await action()
-      if (next) setStatus(next)
+      if (next) {
+        setStatus(next)
+        setParams({}, { replace: true }) // the sign-in notice is out of date now
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'That did not work. Nothing was changed.')
     } finally {
