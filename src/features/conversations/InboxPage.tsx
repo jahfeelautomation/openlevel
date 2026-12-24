@@ -5,7 +5,7 @@ import { Avatar } from '../../components/ui/avatar'
 import { Badge } from '../../components/ui/badge'
 import { NextStepCard } from '../../components/ui/next-step-card'
 import { PageSpinner } from '../../components/ui/spinner'
-import { type Contact, type Conversation, type Message, type ReplyDraft, type TeamMember, type Unanswered, api } from '../../lib/api'
+import { type Contact, type Conversation, type Message, type ReplyDraft, type SocialInboxStatus, type TeamMember, type Unanswered, api } from '../../lib/api'
 import { cn, formatPhone, relativeTime, sinceText } from '../../lib/utils'
 import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
@@ -13,6 +13,7 @@ import { ConversationControls } from './ConversationControls'
 import { type InboxFilter, conversationsWithDrafts, countText, filterConversations, longestWaiting, shortQuote } from './inbox-view'
 import { Composer } from './Composer'
 import { ReviewPanel } from './ReviewPanel'
+import { inboxWarning, isSocial, replyWindow, socialChannel, socialName } from './social-view'
 import { Thread } from './Thread'
 
 interface LoadedThread {
@@ -39,6 +40,9 @@ export function InboxPage() {
   // For the next step and the AI-reply markers (design/CONTEXT.md). Null until loaded or if they fail.
   const [unanswered, setUnanswered] = useState<Unanswered[] | null>(null)
   const [draftIds, setDraftIds] = useState<Set<string>>(new Set())
+  const [social, setSocial] = useState<SocialInboxStatus | null>(null)
+  // The time left to reply on Instagram and Messenger counts down while the page is open.
+  const [now, setNow] = useState(() => new Date())
   const me = useAuth().operator?.id ?? null
 
   // A late response for another conversation, or an older reload, is ignored.
@@ -81,6 +85,11 @@ export function InboxPage() {
     if (!loc) return
     let live = true
     setTeam(null)
+    setSocial(null)
+    api
+      .socialInbox(loc)
+      .then((s) => live && setSocial(s))
+      .catch(() => undefined)
     api
       .team(loc)
       .then((r) => live && setTeam(r.team))
@@ -106,6 +115,11 @@ export function InboxPage() {
     if (loc && id) void loadThread(loc, id)
   }, [loc, id, key, loadThread])
 
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+
   // Keep checking while a message is being sent. This only reads.
   useEffect(() => {
     if (!loc || !id || !thread?.messages.some((m) => m.status === 'sending' && !m.needs_check)) return
@@ -115,6 +129,7 @@ export function InboxPage() {
 
   const nameFor = useCallback(
     (conv: Conversation): string => {
+      if (isSocial(conv)) return socialName(conv)
       const c = conv.contact_id ? contactsById[conv.contact_id] : undefined
       return c?.name ?? formatPhone(c?.phones[0]) ?? 'Unknown contact'
     },
@@ -123,6 +138,9 @@ export function InboxPage() {
 
   const selected = useMemo(() => conversations.find((c) => c.id === id), [conversations, id])
   const selectedContact = selected?.contact_id ? contactsById[selected.contact_id] : undefined
+
+  const selectedWindow = selected ? replyWindow(selected.reply_window_ends_at, now) : null
+  const socialWarning = inboxWarning(social)
 
   const reload = useCallback(() => {
     if (loc && id) void loadThread(loc, id)
@@ -192,6 +210,15 @@ export function InboxPage() {
         </div>
       </header>
 
+      {socialWarning ? (
+        <p role="alert" data-testid="social-inbox-warning" className="bg-rose-50 px-6 py-2 text-sm text-rose-700">
+          {socialWarning}{' '}
+          <Link to="/settings/social-inbox" className="font-semibold underline">
+            Open settings
+          </Link>
+        </p>
+      ) : null}
+
       <div className="flex min-h-0 flex-1">
         {/* Conversation list. On phones the list and the thread share the same
             screen: the URL decides which one is visible (no id = list, id =
@@ -217,6 +244,7 @@ export function InboxPage() {
               const active = conv.id === id
               const name = nameFor(conv)
               const contact = conv.contact_id ? contactsById[conv.contact_id] : undefined
+              const windowLeft = replyWindow(conv.reply_window_ends_at, now)
               return (
                 <button
                   type="button"
@@ -236,12 +264,13 @@ export function InboxPage() {
                       </span>
                     </div>
                     <p className="truncate text-xs text-slate-500">
-                      {formatPhone(contact?.phones[0]) || 'Contact'}
+                      {(isSocial(conv) && conv.handle ? `@${conv.handle}` : formatPhone(contact?.phones[0])) || 'Contact'}
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <Badge variant="outline" className="capitalize">
                         {conv.channel ?? 'chat'}
                       </Badge>
+                      {windowLeft ? <Badge variant={windowLeft.open ? 'amber' : 'slate'}>{windowLeft.text}</Badge> : null}
                       {draftIds.has(conv.id) ? (
                         <span
                           data-testid="ai-reply-waiting"
@@ -288,7 +317,9 @@ export function InboxPage() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-slate-900">{nameFor(selected)}</p>
                   <p className="truncate text-xs text-slate-500">
-                    {formatPhone(selectedContact?.phones[0]) || selected.channel || 'Conversation'}
+                    {isSocial(selected)
+                      ? [selected.handle ? `@${selected.handle}` : null, socialChannel(selected), selectedWindow?.text].filter(Boolean).join(' · ')
+                      : formatPhone(selectedContact?.phones[0]) || selected.channel || 'Conversation'}
                     {selected.status === 'closed' ? ' · Closed' : ''}
                   </p>
                 </div>
@@ -319,13 +350,15 @@ export function InboxPage() {
                     messages={thread.messages}
                     onChanged={reload}
                   />
-                  <ReviewPanel
-                    key={`review ${key}`}
-                    locationId={loc}
-                    conversationId={selected.id}
-                    drafts={thread.drafts}
-                    onChanged={reload}
-                  />
+                  {isSocial(selected) ? null : (
+                    <ReviewPanel
+                      key={`review ${key}`}
+                      locationId={loc}
+                      conversationId={selected.id}
+                      drafts={thread.drafts}
+                      onChanged={reload}
+                    />
+                  )}
                 </>
               ) : threadError ? (
                 <div className="flex-1" />
@@ -333,7 +366,11 @@ export function InboxPage() {
                 <PageSpinner />
               )}
 
-              {thread?.textOptedOut ? (
+              {isSocial(selected) ? (
+                <div role="status" data-testid="social-reply-note" className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                  {selectedWindow ? `${selectedWindow.text}. ` : ''}Reply in the {socialChannel(selected)} app. OpenLevel cannot send this yet.
+                </div>
+              ) : thread?.textOptedOut ? (
                 <div role="status" data-testid="texts-blocked" className="border-t border-slate-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                   This person texted STOP, so nothing can be texted to them. Only they can opt back in, by texting START.
                 </div>
@@ -364,6 +401,11 @@ export function InboxPage() {
               <SideRow icon={<Phone className="h-4 w-4" />} label="Phone">
                 {formatPhone(selectedContact?.phones[0]) || '—'}
               </SideRow>
+              {selected.handle ? (
+                <SideRow icon={<UserRound className="h-4 w-4" />} label="Handle">
+                  @{selected.handle}
+                </SideRow>
+              ) : null}
               <SideRow icon={<MessageSquare className="h-4 w-4" />} label="Channel">
                 <span className="capitalize">{selected.channel ?? '—'}</span>
               </SideRow>

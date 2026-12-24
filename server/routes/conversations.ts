@@ -6,6 +6,7 @@ import type { Database } from '../db/database'
 import type { ClaudeClient } from '../jobs/agent-reply'
 import { sendChatwootMessage } from '../lib/chatwoot-client'
 import { draftConversationReply } from '../lib/draft'
+import { withSocialDetails } from '../lib/meta-inbox'
 import { approveReplyDraft, sendOutboundMessage } from '../lib/outbound'
 import { textsBlocked } from '../lib/text-opt-out'
 import { resolveSecret } from '../lib/vault'
@@ -45,7 +46,7 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
   app.get('/', async (c) => {
     const loc = c.get('locationId')
     const conversations = await new ConversationsRepo(deps.db, loc).list(100)
-    return c.json({ conversations })
+    return c.json({ conversations: await withSocialDetails(deps.db, loc, conversations) })
   })
 
   // Needs review: every AI reply waiting on a person in this location (design/CONTEXT.md). Before '/:id'.
@@ -67,7 +68,8 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
     const messages = await new MessagesRepo(deps.db, loc).listByConversation(id)
     // Says whether texts are blocked because the customer texted STOP, so the page can say why.
     const textOptedOut = await textsBlocked(deps.db, loc, conversation.contact_id)
-    return c.json({ conversation, messages, textOptedOut })
+    const [detailed] = await withSocialDetails(deps.db, loc, [conversation])
+    return c.json({ conversation: detailed, messages, textOptedOut })
   })
 
   // A person assigns the conversation or clears it, and closes or reopens it. NOT AI tools.

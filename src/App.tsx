@@ -29,6 +29,7 @@ import { ReputationPage } from './features/reputation/ReputationPage'
 import { AgentSettingsPage } from './features/settings/AgentSettingsPage'
 import { PaymentsSettingsPage } from './features/settings/PaymentsSettingsPage'
 import { SendingSettingsPage } from './features/settings/SendingSettingsPage'
+import { SocialInboxSettingsPage } from './features/settings/SocialInboxSettingsPage'
 import { SocialSettingsPage } from './features/settings/SocialSettingsPage'
 import { VoiceSettingsPage } from './features/settings/VoiceSettingsPage'
 import { PipelinesSettingsPage } from './features/settings/PipelinesSettingsPage'
@@ -98,6 +99,7 @@ export default function App() {
             <Route path="payments" element={<PaymentsSettingsPage />} />
             <Route path="sending" element={<SendingSettingsPage />} />
             <Route path="social" element={<SocialSettingsPage />} />
+            <Route path="social-inbox" element={<SocialInboxSettingsPage />} />
             <Route path="voice" element={<VoiceSettingsPage />} />
           </Route>
           {/* Custom Fields + Custom Values moved under Settings; keep the old

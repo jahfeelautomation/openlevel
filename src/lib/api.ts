@@ -352,6 +352,27 @@ export interface Conversation {
   assignee: string | null
   last_message_at: string | null
   created_at: string
+  /** Instagram and Messenger only (workflows/social-inbox/CONTEXT.md). */
+  contact_name?: string | null
+  handle?: string | null
+  reply_window_ends_at?: string | null
+}
+
+/** Settings, Instagram & Messenger. Never holds a token. */
+export interface SocialInboxStatus {
+  on: boolean
+  /** The server has its Meta app settings. */
+  configured: boolean
+  connection: {
+    page_name: string | null
+    ig_username: string | null
+    state: 'ok' | 'broken'
+    problem: 'signin' | 'permission' | 'not_signed_up' | 'token' | null
+    checked_at: string | null
+    last_event_at: string | null
+  } | null
+  /** Pages waiting for an owner to pick one. */
+  choices: { page_id: string; page_name: string | null; ig_username: string | null }[]
 }
 
 export interface Message {
@@ -2259,6 +2280,15 @@ export const api = {
   // Voice provider (Module 52) — Twilio click-to-call bridge or the Vapi AI
   // voice agent, running in the location's OWN account. Keys live in the vault
   // by name and are never sent through here.
+  socialInbox: (loc: string) => req<SocialInboxStatus>(`/loc/${loc}/social-inbox`),
+  connectSocialInbox: (loc: string) => req<{ url: string }>(`/loc/${loc}/social-inbox/connect`, { method: 'POST' }),
+  chooseSocialInboxPage: (loc: string, pageId: string) =>
+    req<SocialInboxStatus>(`/loc/${loc}/social-inbox/choose`, { method: 'POST', body: JSON.stringify({ pageId }) }),
+  setSocialInbox: (loc: string, on: boolean) =>
+    req<SocialInboxStatus>(`/loc/${loc}/social-inbox/switch`, { method: 'PUT', body: JSON.stringify({ on }) }),
+  checkSocialInbox: (loc: string) => req<SocialInboxStatus>(`/loc/${loc}/social-inbox/check`, { method: 'POST' }),
+  disconnectSocialInbox: (loc: string) => req<SocialInboxStatus>(`/loc/${loc}/social-inbox`, { method: 'DELETE' }),
+
   voiceSettings: (loc: string) => req<VoiceSettings>(`/loc/${loc}/settings/voice`),
   updateVoiceSettings: (loc: string, patch: VoiceSettingsPatch) =>
     req<{ ok: true } & VoiceSettings>(`/loc/${loc}/settings/voice`, {

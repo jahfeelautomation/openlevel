@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { View, Text, FlatList, ActivityIndicator, TouchableOpacity, RefreshControl } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useSession } from '../ctx'
+import { channelLabel, socialName } from '../../lib/social'
 import { api } from '../../lib/api'
 import { SymbolView } from 'expo-symbols'
 import { useRouter } from 'expo-router'
@@ -37,7 +38,7 @@ export default function ConversationsScreen() {
 
   const renderItem = ({ item }: { item: any }) => {
     // Determine contact name or fallback
-    const name = item.contact?.name || item.contact?.phones?.[0] || 'Unknown Contact'
+    const name = socialName(item) || item.contact?.name || item.contact?.phones?.[0] || 'Unknown Contact'
     const statusColor = item.status === 'open' ? 'bg-green-500' : 'bg-zinc-500'
 
     return (
@@ -54,7 +55,7 @@ export default function ConversationsScreen() {
             <View className={`w-2 h-2 rounded-full ${statusColor}`} />
           </View>
           <Text className="text-zinc-400 text-sm" numberOfLines={1}>
-            {item.channel === 'sms' ? 'Text message' : 'Message'}
+            {channelLabel(item)}
           </Text>
         </View>
       </TouchableOpacity>

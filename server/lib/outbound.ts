@@ -111,6 +111,10 @@ async function findTarget(
   const getSecret = deps.resolveSecret ?? defaultResolveSecret
   const conversation = await new ConversationsRepo(db, locationId).get(conversationId)
   if (!conversation) return { ok: false, status: 404, error: 'not found' }
+  // Instagram and Messenger are receive-only (workflows/social-inbox/CONTEXT.md rule 1).
+  if (conversation.provider === 'meta') {
+    return { ok: false, status: 409, error: 'OpenLevel cannot send this yet. Reply in the Instagram or Messenger app.' }
+  }
   // Nothing is texted to someone who texted STOP, by a person or the assistant (workflows/opt-outs/CONTEXT.md).
   if (await textsBlocked(db, locationId, conversation.contact_id)) return { ok: false, status: 409, error: TEXTS_BLOCKED }
   if (conversation.provider === 'twilio') return findTwilioTarget(db, locationId, conversation, authorType, authorId, deps)

@@ -45,6 +45,10 @@ export async function draftConversationReply(
 
   const conversation = await new ConversationsRepo(db, locationId).get(conversationId)
   if (!conversation) return { ok: false, status: 404, error: 'conversation not found' }
+  // Receive only (workflows/social-inbox/CONTEXT.md): a draft here could never be sent.
+  if (conversation.provider === 'meta') {
+    return { ok: false, status: 409, error: 'Reply in the Instagram or Messenger app. OpenLevel cannot send this yet.' }
+  }
 
   const inboundId = conversation.latest_inbound_id
   if (!inboundId) return { ok: false, status: 409, error: 'There is no customer message to answer yet.' }
