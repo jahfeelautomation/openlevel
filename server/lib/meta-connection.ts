@@ -152,6 +152,12 @@ export async function checkConnection(db: Database, graph: MetaGraph, connection
   } catch (err) {
     if (isSignedOut(err)) await setProblem(db, connection, 'signin')
     else if (isNotAllowed(err)) await setProblem(db, connection, 'permission')
-    else await setProblem(db, connection, connection.problem) // no clear answer: keep what is shown, ask next time
+    else {
+      // No clear answer: keep whatever is shown, and ask again next time.
+      await db.query('UPDATE meta_connections SET checked_at = now() WHERE location_id = $1 AND token = $2', [
+        connection.location_id,
+        connection.token,
+      ])
+    }
   }
 }

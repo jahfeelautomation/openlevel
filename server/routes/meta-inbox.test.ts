@@ -677,6 +677,15 @@ describe('a broken connection', () => {
     expect((await status()).connection.state).toBe('ok')
   })
 
+  test('a check with no clear answer does not hide a problem found while it was waiting', async () => {
+    await live()
+    graph[`GET /${PAGE}/subscribed_apps`] = async () => {
+      await rows("UPDATE meta_connections SET problem = 'signin'")
+      return { status: 500, body: { error: { code: 2, message: 'later' } } }
+    }
+    expect(await checkNow()).toMatchObject({ state: 'broken', problem: 'signin' })
+  })
+
   test('the background check finds it without anyone asking, and leaves a switched-off location alone', async () => {
     await live()
     await rows("UPDATE meta_connections SET checked_at = now() - interval '2 hours'")
