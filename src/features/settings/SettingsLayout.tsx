@@ -1,4 +1,4 @@
-import { Bot, Braces, CreditCard, GitBranch, type LucideIcon, Phone, Send, Share2, SlidersHorizontal } from 'lucide-react'
+import { Bot, Braces, CreditCard, GitBranch, type LucideIcon, MessageCircle, Phone, Send, Share2, SlidersHorizontal } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { cn } from '../../lib/utils'
 
@@ -37,6 +37,12 @@ const SETTINGS_NAV: SettingsNavItem[] = [
     label: 'Social',
     icon: Share2,
     description: 'Connect pages and profiles',
+  },
+  {
+    to: '/settings/social-inbox',
+    label: 'Instagram & Messenger',
+    icon: MessageCircle,
+    description: 'Messages in Conversations',
   },
   {
     to: '/settings/voice',

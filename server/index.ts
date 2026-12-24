@@ -19,6 +19,7 @@ import { createAnthropicClient } from './lib/anthropic'
 import type { sendChatwootMessage } from './lib/chatwoot-client'
 import { loadConfig } from './lib/config'
 import { inboundMessageEvent } from './lib/event-key'
+import { startMetaSweeper } from './lib/meta-inbox'
 import { notifyPush } from './lib/notify-push'
 import type { SendTextFn } from './lib/operator-tools'
 import type { CampaignSendDeps } from './lib/sending/campaign-send'
@@ -73,6 +74,7 @@ import { publicTriggerLinksRoute } from './routes/public-trigger-links'
 import { reportingRoute } from './routes/reporting'
 import { reviewsRoute } from './routes/reviews'
 import { socialRoute } from './routes/social'
+import { socialInboxRoute } from './routes/social-inbox'
 import { surveysRoute } from './routes/surveys'
 import { tagsRoute } from './routes/tags'
 import { tasksRoute } from './routes/tasks'
@@ -84,6 +86,7 @@ import { inboundVoiceRoute } from './routes/webhooks-voice-inbound'
 import { dialerRoute } from './routes/dialer'
 import { dialerWebhookRoute } from './routes/webhooks-voice-dialer'
 import { phoneNumbersRoute } from './routes/phone-numbers'
+import { metaWebhookRoute } from './routes/webhooks-meta'
 import { smsWebhookRoute } from './routes/webhooks-sms'
 import { voiceWebhookRoute } from './routes/webhooks-voice'
 import { workflowsRoute } from './routes/workflows'
@@ -115,6 +118,8 @@ export interface AppDeps {
   googleClientId?: string
   /** Test seam for the Google ID-token check. */
   verifyGoogleIdToken?: GoogleIdTokenVerifier
+  /** Injectable for tests: the HTTP calls to Meta for the social inbox. */
+  metaFetch?: typeof fetch
 }
 
 /**
@@ -181,6 +186,10 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // Twilio text webhooks (a customer's text, and the carrier's delivery word). Signature-verified per location,
   // and 404 until an owner switches texting on (workflows/two-way-sms/CONTEXT.md).
   app.route('/api/public/sms', smsWebhookRoute({ db: deps.db, onInbound: deps.onInbound, dispatch: deps.dispatch }))
+  // Instagram and Messenger: deliveries and the return from the Facebook sign-in. No onInbound and no dispatch, so
+  // nothing is drafted, automated or sent (workflows/social-inbox/CONTEXT.md).
+  const meta = { db: deps.db, sessionSecret: deps.sessionSecret, metaFetch: deps.metaFetch }
+  app.route('/api/public/meta', metaWebhookRoute(meta))
 
   // The Acme Hub federation surface. Mounted OUTSIDE the operator-session
   // boundary because it carries its own bearer gate (the hub gateway's shared
@@ -264,6 +273,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/blog', blogRoute({ db: deps.db }))
   app.route('/api/loc/:loc/communities', communitiesRoute({ db: deps.db }))
   app.route('/api/loc/:loc/social', socialRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/social-inbox', socialInboxRoute(meta))
   app.route('/api/loc/:loc/surveys', surveysRoute({ db: deps.db }))
   app.route('/api/loc/:loc/proposals', proposalsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/trigger-links', triggerLinksRoute({ db: deps.db }))
@@ -309,6 +319,8 @@ async function bootstrap() {
   await registerWorkflowDispatchWorker(boss, { db })
   // Waits and retries are saved in the database; this continues them when due.
   startWorkflowSweeper({ db })
+  // Instagram and Messenger: does nothing for a location until an owner connects it and turns it on.
+  startMetaSweeper({ db })
 
   const app = createApp({
     db,
