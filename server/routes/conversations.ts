@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { ClaudeClient } from '../jobs/agent-reply'
 import { sendChatwootMessage } from '../lib/chatwoot-client'
+import { importThread } from '../lib/dm-import'
 import { draftConversationReply } from '../lib/draft'
 import { withSocialDetails } from '../lib/meta-inbox'
 import { approveReplyDraft, sendOutboundMessage } from '../lib/outbound'
@@ -28,6 +29,21 @@ export interface ConversationsDeps {
 }
 
 const sendSchema = z.object({ body: z.string().min(1), sendKey: z.string().min(8).max(100).optional() })
+const importSchema = z.object({
+  contactId: z.string().min(1).max(100),
+  channel: z.literal('instagram'),
+  threadId: z.string().min(1).max(300),
+  messages: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(300),
+        direction: z.enum(['inbound', 'outbound']),
+        body: z.string().max(20000),
+        at: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'bad time'),
+      }),
+    )
+    .max(500),
+})
 const resolveSchema = z.object({ outcome: z.enum(['sent', 'not_sent']) })
 const approveSchema = z.object({ text: z.string().trim().min(1) })
 // One person on this location's team, or null for nobody. The key must be present.
@@ -58,6 +74,14 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
   app.get('/reply-drafts/waiting', async (c) => {
     const drafts = await new ReplyDraftsRepo(deps.db, c.get('locationId')).listWaitingEverywhere()
     return c.json({ drafts })
+  })
+
+  // History copied in from another tool (Beeper). Saves only: no send, no draft, no automation.
+  // Contract: workflows/dm-import/CONTEXT.md
+  app.post('/import', zValidator('json', importSchema), async (c) => {
+    const result = await importThread(deps.db, c.get('locationId'), c.req.valid('json'))
+    if (!result.ok) return c.json({ error: result.error }, result.status)
+    return c.json(result)
   })
 
   app.get('/:id', async (c) => {
