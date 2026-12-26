@@ -108,6 +108,15 @@ describe('importing a thread', () => {
     expect((await db.query("SELECT 1 FROM messages WHERE direction='outbound'")).length).toBe(0)
   })
 
+  test('a closed thread stays closed when only older history is added; a thread keeps its contact', async () => {
+    await post(thread([msg('b', 'inbound', 'hey', T[1]!)]))
+    await db.query("UPDATE conversations SET status='closed'")
+    await post(thread([msg('a', 'inbound', 'older', T[0]!), msg('b', 'inbound', 'hey', T[1]!)]))
+    expect((await db.query<Row>('SELECT status FROM conversations'))[0]!.status).toBe('closed')
+    await db.query("INSERT INTO contacts (id, location_id, name) VALUES ('c3',$1,'sam')", [LOC])
+    expect((await post(thread([msg('z', 'inbound', 'x', T[2]!)], 'c3'))).status).toBe(409)
+  })
+
   test('needs a signed-in operator', async () => {
     const r = await app.request(`https://x.test/api/loc/${LOC}/conversations/import`, { method: 'POST', body: '{}' })
     expect(r.status).toBe(401)

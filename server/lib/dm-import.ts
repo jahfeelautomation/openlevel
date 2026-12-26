@@ -23,7 +23,7 @@ export interface ImportInput {
 
 export type ImportResult =
   | { ok: true; conversationId: string; saved: number; total: number; status: string }
-  | { ok: false; status: 404; error: string }
+  | { ok: false; status: 404 | 409; error: string }
 
 const clean = (v: string) => v.replaceAll('\u0000', '')
 
@@ -44,11 +44,14 @@ export async function importThread(db: Database, loc: string, input: ImportInput
      ON CONFLICT (location_id, provider, external_id) DO NOTHING`,
     [nanoid(), loc, input.contactId, input.channel, external, last?.direction === 'inbound' ? 'open' : 'closed'],
   )
-  const [conversation] = await db.query<{ id: string }>(
-    `SELECT id FROM conversations WHERE location_id = $1 AND provider = 'meta' AND external_id = $2`,
+  const [conversation] = await db.query<{ id: string; contact_id: string | null }>(
+    `SELECT id, contact_id FROM conversations WHERE location_id = $1 AND provider = 'meta' AND external_id = $2`,
     [loc, external],
   )
   if (!conversation) return { ok: false, status: 404, error: 'conversation not found' }
+  if (conversation.contact_id !== input.contactId) {
+    return { ok: false, status: 409, error: 'this thread already belongs to another contact' }
+  }
 
   const saved = sorted.length
     ? await db.query<{ id: string }>(
@@ -85,7 +88,8 @@ export async function importThread(db: Database, loc: string, input: ImportInput
       )
     : []
 
-  // Worked out from what is saved, so a repeat run puts right anything a failed run left half done.
+  // Worked out from what is saved, so a repeat run puts right anything a failed run left half done. Status only
+  // changes when a message newer than the thread's last one arrives, so a person's close is not undone by old history.
   const [after] = await db.query<{ status: string }>(
     `WITH newest AS (
        SELECT id, direction, created_at FROM messages
@@ -97,7 +101,7 @@ export async function importThread(db: Database, loc: string, input: ImportInput
      UPDATE conversations c SET
        last_message_at = (SELECT created_at FROM newest),
        latest_inbound_id = (SELECT id FROM inbound),
-       status = CASE WHEN $3::boolean THEN (SELECT CASE WHEN direction = 'inbound' THEN 'open' ELSE 'closed' END FROM newest)
+       status = CASE WHEN $3::boolean AND (SELECT created_at FROM newest) > coalesce(c.last_message_at, '-infinity'::timestamptz) THEN (SELECT CASE WHEN direction = 'inbound' THEN 'open' ELSE 'closed' END FROM newest)
                      ELSE c.status END
       WHERE c.location_id = $1 AND c.id = $2 AND EXISTS (SELECT 1 FROM newest)
       RETURNING c.status`,
