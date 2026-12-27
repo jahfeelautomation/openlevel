@@ -68,7 +68,7 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
 
   app.get('/', async (c) => {
     const loc = c.get('locationId')
-    const conversations = await new ConversationsRepo(deps.db, loc).list(100)
+    const conversations = await new ConversationsRepo(deps.db, loc).inbox(100)
     return c.json({ conversations: await withSocialDetails(deps.db, loc, conversations) })
   })
 

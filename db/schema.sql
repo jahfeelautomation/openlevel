@@ -175,6 +175,8 @@ UPDATE conversations c SET latest_inbound_id = (
 -- A repeated send_key returns the first message instead of sending another.
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS send_key text;
 CREATE UNIQUE INDEX IF NOT EXISTS messages_send_key ON messages(location_id, send_key);
+-- The inbox looks up the newest message of every conversation.
+CREATE INDEX IF NOT EXISTS messages_by_conversation ON messages(location_id, conversation_id, created_at DESC);
 
 -- Who recorded what happened to an unconfirmed send, and when.
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS resolved_by text;

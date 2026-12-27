@@ -23,6 +23,14 @@ export interface ConversationInput {
   channel: string
 }
 
+export interface InboxRow extends Conversation {
+  last_message: string | null
+  last_direction: 'inbound' | 'outbound' | null
+  last_status: string | null
+  last_files: number
+  waiting: boolean
+}
+
 export class ConversationsRepo extends LocationScopedRepo {
   /**
    * Open conversations where the customer wrote last: no reply has been sent
@@ -92,6 +100,28 @@ export class ConversationsRepo extends LocationScopedRepo {
     return this.scopedSelect<Conversation>(
       'SELECT * FROM conversations ORDER BY last_message_at DESC NULLS LAST LIMIT $2',
       [limit],
+    )
+  }
+
+  /** The inbox: each conversation with its last message, and whether the customer is still waiting (see listUnanswered). */
+  inbox(limit: number): Promise<InboxRow[]> {
+    return this.db.query<InboxRow>(
+      `SELECT c.*, last.body AS last_message, last.direction AS last_direction, last.status AS last_status,
+              COALESCE(jsonb_array_length(last.attachments), 0) AS last_files,
+              (c.status = 'open' AND heard.id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM messages o
+                 WHERE o.location_id = c.location_id AND o.conversation_id = c.id
+                   AND o.direction = 'outbound' AND o.status = 'sent' AND o.created_at >= heard.created_at)) AS waiting
+         FROM conversations c
+         LEFT JOIN messages heard ON heard.location_id = c.location_id AND heard.id = c.latest_inbound_id
+         LEFT JOIN LATERAL (
+           SELECT m.body, m.direction, m.status, m.attachments FROM messages m
+            WHERE m.location_id = c.location_id AND m.conversation_id = c.id
+            ORDER BY m.created_at DESC, m.id DESC LIMIT 1) last ON true
+        WHERE c.location_id = $1
+        ORDER BY c.last_message_at DESC NULLS LAST
+        LIMIT $2`,
+      [this.locationId, limit],
     )
   }
 

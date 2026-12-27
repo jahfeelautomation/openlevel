@@ -182,7 +182,7 @@ describe('rule 9: an empty change is refused and changes nothing', () => {
     const t = await setup()
     const before = await t.deal()
     const repo = new OpportunitiesRepo(t.db, 'locA')
-    expect(await repo.update('o1', {})).toMatchObject(before)
+    expect(await repo.update('o1', {})).toMatchObject(before!)
     expect(await t.deal()).toEqual(before)
   })
 })

@@ -20,13 +20,13 @@ export default function CallsScreen() {
   const [show, setShow] = useState<CallFilter>('all')
   const [open, setOpen] = useState<CallItem | null>(null)
   const [calling, setCalling] = useState(false)
-  const on = useLoad<CallItem[]>(async () => (await api.get(loc, '/calls')).calls, [loc])
+  const on = useLoad<CallItem[]>(async () => (await api.get(loc, 'calls')).calls, [loc])
   const row = open && callRow(open)
 
   async function callBack(contactId: string) {
     setCalling(true)
     try {
-      await api.change(loc, 'POST', '/calls', { contactId })
+      await api.change(loc, 'POST', 'calls', { contactId })
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       setOpen(null)
       Alert.alert('Your phone will ring', 'Pick up and you will be connected.')

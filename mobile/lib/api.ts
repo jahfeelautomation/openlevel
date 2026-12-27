@@ -1,3 +1,4 @@
+import { locPath } from './loc-path'
 import * as SecureStore from 'expo-secure-store'
 import { Platform } from 'react-native'
 
@@ -217,10 +218,10 @@ export const api = {
   },
 
   /** Any read under one business, for example `get(loc, 'tasks')`. */
-  get: (locationId: string, path: string) => apiFetch(`/api/loc/${locationId}/${path}`),
+  get: (locationId: string, path: string) => apiFetch(locPath(locationId, path)),
   /** Any change under one business. */
   change: (locationId: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: unknown = {}) =>
-    apiFetch(`/api/loc/${locationId}/${path}`, { method, body: JSON.stringify(body) }),
+    apiFetch(locPath(locationId, path), { method, body: JSON.stringify(body) }),
 
   sendMessage: async (locationId: string, conversationId: string, body: string, sendKey?: string) => {
     return apiFetch(`/api/loc/${locationId}/conversations/${conversationId}/messages`, {
