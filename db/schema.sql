@@ -63,6 +63,17 @@ ALTER TABLE contacts ADD COLUMN IF NOT EXISTS state text;
 -- merged_into naming where it went. Old links follow it. It never shows in the
 -- list or in Archived and cannot be restored. See ContactsRepo.merge.
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS merged_into text REFERENCES contacts(id) ON DELETE SET NULL;
+
+-- Pairs a person said are two different people, so they are not suggested as
+-- duplicates again. contact_a is always the smaller id.
+CREATE TABLE IF NOT EXISTS contacts_kept_separate (
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  contact_a   text NOT NULL,
+  contact_b   text NOT NULL,
+  operator_id text REFERENCES operators(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (location_id, contact_a, contact_b)
+);
 -- Contact owner: the one person on the team who looks after this contact. NULL =
 -- no owner. Only someone with access to the contact's location can be set
 -- (ContactsRepo.setOwner checks operator_locations in the same statement). If

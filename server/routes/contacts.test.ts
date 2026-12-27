@@ -64,6 +64,7 @@ test('creates a contact from name + phone and returns 201', async () => {
   expect(await res.json()).toEqual({
     ok: true,
     contact: { id: 'c9', name: 'Admin', phones: ['+15035550142'], emails: [] },
+    created: false,
   })
   // upsertByMatch params: [id, locationId, name, phones, emails, key, source, externalIds]
   expect(db.calls[0]?.params[1]).toBe('locA') // location scoped

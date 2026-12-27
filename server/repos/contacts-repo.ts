@@ -75,6 +75,15 @@ const withMain = (list: string[] | null, next: string | null): string[] => {
   return next ? [next, ...rest] : rest
 }
 
+/** Two contacts that may be one person, and what they have in common. */
+export interface PossibleDuplicate {
+  contacts: [Contact, Contact]
+  same: ('phone' | 'email' | 'name')[]
+}
+
+/** A full name shared by more contacts than this is a placeholder, such as "Unknown Caller". */
+const NAME_SHARED_BY_AT_MOST = 5
+
 export type MergeResult = { kind: 'merged'; contact: Contact } | { kind: 'same' } | { kind: 'not_found' }
 
 /** Every table that points at a contact. A test compares this with the real schema. */
@@ -312,6 +321,68 @@ export class ContactsRepo extends LocationScopedRepo {
    * hands back as a string, so the ::int cast keeps it a real number here and in
    * the FakeDatabase tests alike.
    */
+  /** A person typed details for someone already here: add the name and email if they were blank. Never for
+   *  details a stranger sent in, who could put their own email on someone else's phone number. */
+  async fillBlanks(contact: Contact, typed: { name?: string; email?: string }, operatorId: string): Promise<Contact> {
+    const name = contact.name ? undefined : typed.name
+    const email = contact.emails?.length ? undefined : (typed.email && normalizeEmail(typed.email)) || undefined
+    let now = contact
+    for (const edit of [{ name }, { email }]) {
+      if (!Object.values(edit)[0]) continue
+      const result = await this.editDetails(now.id, edit, shown(now), operatorId)
+      if (result.kind === 'saved') now = result.contact
+    }
+    return now
+  }
+
+  /** Pairs that share a phone, an email or a full name, strongest reason first. */
+  async possibleDuplicates(limit = 100): Promise<PossibleDuplicate[]> {
+    const rows = await this.scopedSelect<{ a: Contact; b: Contact; same: PossibleDuplicate['same'] }>(
+      `WITH live AS (
+         SELECT * FROM contacts WHERE location_id = $1 AND archived_at IS NULL AND merged_into IS NULL
+       ), traits AS (
+         SELECT DISTINCT id, 'phone' AS trait, unnest(phones) AS value FROM live
+         UNION SELECT id, 'email', unnest(emails) FROM live
+         UNION SELECT id, 'name', lower(regexp_replace(trim(name), '\\s+', ' ', 'g')) FROM live WHERE trim(name) ~ '\\s'
+       ), shared AS (
+         SELECT trait, value FROM traits GROUP BY trait, value
+         HAVING count(*) > 1 AND (trait <> 'name' OR count(*) <= $3)
+       ), pairs AS (
+         SELECT x.id AS a, y.id AS b,
+                array_agg(DISTINCT x.trait) AS same,
+                min(CASE x.trait WHEN 'phone' THEN 1 WHEN 'email' THEN 2 ELSE 3 END) AS strength
+           FROM shared s
+           JOIN traits x ON x.trait = s.trait AND x.value = s.value
+           JOIN traits y ON y.trait = s.trait AND y.value = s.value AND x.id < y.id
+          GROUP BY x.id, y.id
+       )
+       SELECT to_jsonb(one) AS a, to_jsonb(two) AS b, p.same
+         FROM pairs p JOIN live one ON one.id = p.a JOIN live two ON two.id = p.b
+        WHERE NOT EXISTS (SELECT 1 FROM contacts_kept_separate k
+                           WHERE k.location_id = $1 AND k.contact_a = p.a AND k.contact_b = p.b)
+        ORDER BY p.strength, GREATEST(one.updated_at, two.updated_at) DESC, p.a, p.b
+        LIMIT $2`,
+      [limit, NAME_SHARED_BY_AT_MOST],
+    )
+    return rows.map((r) => ({ contacts: [r.a, r.b], same: r.same }))
+  }
+
+  /** Two contacts someone says are different people. False when either is not in this business. */
+  async keepSeparate(ids: [string, string], operatorId: string): Promise<boolean> {
+    const [a, b] = [...ids].sort()
+    const rows = await this.scopedWrite<{ n: number }>(
+      `WITH both_here AS (
+         SELECT 1 WHERE (SELECT count(*) FROM contacts WHERE location_id = $1 AND id IN ($2, $3)) = 2
+       ), saved AS (
+         INSERT INTO contacts_kept_separate (location_id, contact_a, contact_b, operator_id)
+         SELECT $1, $2, $3, $4 FROM both_here ON CONFLICT DO NOTHING
+       )
+       SELECT count(*)::int AS n FROM both_here`,
+      [a, b, operatorId],
+    )
+    return (rows[0]?.n ?? 0) > 0
+  }
+
   async count(): Promise<number> {
     const rows = await this.scopedSelect<{ n: number }>(
       'SELECT COUNT(*)::int AS n FROM contacts WHERE archived_at IS NULL',

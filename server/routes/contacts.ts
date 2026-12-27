@@ -33,6 +33,9 @@ const createContactSchema = z
     message: 'provide a name, phone, or email',
   })
 
+const mergeSchema = z.object({ fromId: z.string().min(1) })
+const keepSeparateSchema = z.object({ ids: z.tuple([z.string().min(1), z.string().min(1)]) })
+
 const createNoteSchema = z.object({
   body: z.string().min(1),
   author: z.string().min(1).nullish(),
@@ -157,10 +160,13 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
   app.post('/', zValidator('json', createContactSchema), async (c) => {
     const loc = c.get('locationId')
     const { name, phone, email } = c.req.valid('json')
-    const { contact, created } = await new ContactsRepo(deps.db, loc).upsertByMatchReporting(
+    const repo = new ContactsRepo(deps.db, loc)
+    const found = await repo.upsertByMatchReporting(
       { name: name || undefined, phone: phone || undefined, email: email || undefined },
       'manual',
     )
+    const { created } = found
+    const contact = created ? found.contact : await repo.fillBlanks(found.contact, { name, email }, c.get('operatorId'))
     if (created) {
       await deps.dispatch?.({
         locationId: loc,
@@ -170,7 +176,27 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
         actorId: c.get('operatorId'),
       })
     }
-    return c.json({ ok: true, contact }, 201)
+    return c.json({ ok: true, contact, created }, 201)
+  })
+
+  // Contacts that may be the same person. Both paths sit before GET /:id. Contract: workflows/contact-merge/CONTEXT.md
+  app.get('/duplicates', async (c) => {
+    return c.json({ pairs: await new ContactsRepo(deps.db, c.get('locationId')).possibleDuplicates() })
+  })
+
+  app.post('/duplicates/keep-separate', zValidator('json', keepSeparateSchema), async (c) => {
+    const { ids } = c.req.valid('json')
+    const saved = await new ContactsRepo(deps.db, c.get('locationId')).keepSeparate(ids, c.get('operatorId'))
+    return saved ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404)
+  })
+
+  // A person merges another contact into this one. It cannot be undone. NOT an AI tool.
+  app.post('/:id/merge', zValidator('json', mergeSchema), async (c) => {
+    const repo = new ContactsRepo(deps.db, c.get('locationId'))
+    const result = await repo.merge(c.req.param('id'), c.req.valid('json').fromId, c.get('operatorId'))
+    if (result.kind === 'same') return c.json({ error: 'Pick a different contact to merge.' }, 400)
+    if (result.kind === 'not_found') return c.json({ error: 'One of these contacts is no longer here.' }, 404)
+    return c.json({ ok: true, contact: result.contact })
   })
 
   // Archived (soft-deleted) contacts — the "Archived" view, newest-archived
@@ -184,10 +210,12 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
 
   app.get('/:id', async (c) => {
     const loc = c.get('locationId')
-    const id = c.req.param('id')
-    const contact = await new ContactsRepo(deps.db, loc).get(id)
+    const repo = new ContactsRepo(deps.db, loc)
+    let contact = await repo.get(c.req.param('id'))
+    // A link to a contact that was merged opens the one that was kept.
+    if (contact?.merged_into) contact = await repo.get(contact.merged_into)
     if (!contact) return c.json({ error: 'not found' }, 404)
-    const timeline = await new TimelineRepo(deps.db, loc).listByContact(id)
+    const timeline = await new TimelineRepo(deps.db, loc).listByContact(contact.id)
     const opt_outs = await new OptOutsRepo(deps.db, loc).listFor(contact.phones ?? [], contact.emails ?? [])
     return c.json({ contact, timeline, opt_outs })
   })
