@@ -9,6 +9,7 @@ import { importThread } from '../lib/dm-import'
 import { draftConversationReply } from '../lib/draft'
 import { withSocialDetails } from '../lib/meta-inbox'
 import { approveReplyDraft, sendOutboundMessage } from '../lib/outbound'
+import { startText } from '../lib/start-text'
 import { textsBlocked } from '../lib/text-opt-out'
 import { resolveSecret } from '../lib/vault'
 import { ConversationsRepo } from '../repos/conversations-repo'
@@ -77,6 +78,13 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
   app.get('/reply-drafts/waiting', async (c) => {
     const drafts = await new ReplyDraftsRepo(deps.db, c.get('locationId')).listWaitingEverywhere()
     return c.json({ drafts })
+  })
+
+  // The text thread with a contact, opened if there is none. Sends nothing.
+  app.post('/start', zValidator('json', z.object({ contactId: z.string().min(1) })), async (c) => {
+    const result = await startText(deps.db, c.get('locationId'), c.req.valid('json').contactId)
+    if (!result.ok) return c.json({ error: result.error }, result.status)
+    return c.json({ ok: true, conversation: result.conversation })
   })
 
   // History copied in from another tool (Beeper). Saves only: no send, no draft, no automation.

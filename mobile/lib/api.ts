@@ -216,10 +216,16 @@ export const api = {
     return { ...data, conversation }
   },
 
-  sendMessage: async (locationId: string, conversationId: string, body: string) => {
+  /** Any read under one business, for example `get(loc, 'tasks')`. */
+  get: (locationId: string, path: string) => apiFetch(`/api/loc/${locationId}/${path}`),
+  /** Any change under one business. */
+  change: (locationId: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: unknown = {}) =>
+    apiFetch(`/api/loc/${locationId}/${path}`, { method, body: JSON.stringify(body) }),
+
+  sendMessage: async (locationId: string, conversationId: string, body: string, sendKey?: string) => {
     return apiFetch(`/api/loc/${locationId}/conversations/${conversationId}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body, sendKey }),
     })
   },
 

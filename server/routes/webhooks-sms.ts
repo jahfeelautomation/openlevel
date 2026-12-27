@@ -12,15 +12,11 @@ import { admitTwilio } from '../lib/twilio-webhook'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { ConversationsRepo } from '../repos/conversations-repo'
 import { MessagesRepo } from '../repos/messages-repo'
+import { smsThreadKey } from '../lib/sms-thread-key'
 import type { InboundEvent } from './webhooks-chatwoot'
 
 /** Twilio reads the reply to an inbound text as TwiML. An empty one means "no automatic reply". */
 const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
-
-/** The conversation thread for one customer number talking to one of the location's numbers. */
-export function smsThreadKey(customerPhone: string, ourNumber: string): string {
-  return `${customerPhone}|${ourNumber}`
-}
 
 export interface SmsWebhookDeps {
   db: Database

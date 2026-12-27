@@ -71,6 +71,16 @@ export class ConversationsRepo extends LocationScopedRepo {
     return rows[0]!
   }
 
+  /** The newest text thread with a contact. */
+  async latestText(contactId: string): Promise<Conversation | undefined> {
+    const rows = await this.db.query<Conversation>(
+      `SELECT * FROM conversations WHERE location_id=$1 AND contact_id=$2 AND channel='sms'
+        ORDER BY last_message_at DESC NULLS LAST LIMIT 1`,
+      [this.locationId, contactId],
+    )
+    return rows[0]
+  }
+
   async touch(id: string): Promise<void> {
     await this.db.query('UPDATE conversations SET last_message_at=now() WHERE location_id=$1 AND id=$2', [
       this.locationId,
