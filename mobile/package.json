@@ -26,6 +26,7 @@
     "expo-splash-screen": "~57.0.12",
     "expo-status-bar": "~57.0.1",
     "expo-symbols": "~57.0.3",
+    "expo-system-ui": "~57.0.4",
     "expo-task-manager": "~57.0.24",
     "expo-updates": "~57.0.29",
     "expo-web-browser": "~57.0.3",
