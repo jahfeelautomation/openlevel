@@ -14,6 +14,7 @@ import { CustomFieldsRepo } from '../repos/custom-fields-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
+import { contactImportRoute } from './contact-import'
 import { assigneeBefore, type Notify, tellAssigned } from '../notifications/people-alerts'
 
 /** The most contacts one location's list returns. */
@@ -178,6 +179,9 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
     }
     return c.json({ ok: true, contact, created }, 201)
   })
+
+  // Contacts from a spreadsheet. Contract: workflows/contact-import/CONTEXT.md
+  app.route('/import', contactImportRoute(deps))
 
   // Contacts that may be the same person. Both paths sit before GET /:id. Contract: workflows/contact-merge/CONTEXT.md
   app.get('/duplicates', async (c) => {

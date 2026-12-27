@@ -307,6 +307,23 @@ export class ContactsRepo extends LocationScopedRepo {
     return { contact, created: contact.id === id }
   }
 
+  /** Which contact each match key belongs to, found the way upsertByMatchReporting finds it. */
+  async idsByMatchKey(keys: string[]): Promise<Map<string, string>> {
+    const rows = await this.scopedSelect<{ key: string; id: string }>(
+      `WITH live AS (
+         SELECT * FROM contacts WHERE location_id = $1 AND merged_into IS NULL
+       ), known AS (
+         SELECT match_key AS key, id, 0 AS rank, archived_at, created_at FROM live WHERE match_key IS NOT NULL
+         UNION ALL SELECT $1 || '|phone|' || unnest(phones), id, 1, archived_at, created_at FROM live
+         UNION ALL SELECT $1 || '|email|' || unnest(emails), id, 1, archived_at, created_at FROM live
+       )
+       SELECT DISTINCT ON (key) key, id FROM known JOIN (SELECT DISTINCT unnest($2::text[]) AS key) wanted USING (key)
+        ORDER BY key, rank, archived_at NULLS FIRST, created_at`,
+      [keys],
+    )
+    return new Map(rows.map((r) => [r.key, r.id]))
+  }
+
   list(limit = 50): Promise<Contact[]> {
     return this.scopedSelect<Contact>(
       'SELECT * FROM contacts WHERE archived_at IS NULL ORDER BY updated_at DESC LIMIT $2',
@@ -314,13 +331,6 @@ export class ContactsRepo extends LocationScopedRepo {
     )
   }
 
-  /**
-   * Total contacts in this location. Backs the operator assistant's list_contacts
-   * tool — the headline answer to "how many leads/contacts do I have?", which the
-   * search-only surface could not give. COUNT(*) returns a bigint that node-pg
-   * hands back as a string, so the ::int cast keeps it a real number here and in
-   * the FakeDatabase tests alike.
-   */
   /** A person typed details for someone already here: add the name and email if they were blank. Never for
    *  details a stranger sent in, who could put their own email on someone else's phone number. */
   async fillBlanks(contact: Contact, typed: { name?: string; email?: string }, operatorId: string): Promise<Contact> {
@@ -383,6 +393,13 @@ export class ContactsRepo extends LocationScopedRepo {
     return (rows[0]?.n ?? 0) > 0
   }
 
+  /**
+   * Total contacts in this location. Backs the operator assistant's list_contacts
+   * tool — the headline answer to "how many leads/contacts do I have?", which the
+   * search-only surface could not give. COUNT(*) returns a bigint that node-pg
+   * hands back as a string, so the ::int cast keeps it a real number here and in
+   * the FakeDatabase tests alike.
+   */
   async count(): Promise<number> {
     const rows = await this.scopedSelect<{ n: number }>(
       'SELECT COUNT(*)::int AS n FROM contacts WHERE archived_at IS NULL',
