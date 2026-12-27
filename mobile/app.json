@@ -12,6 +12,9 @@
       "bundleIdentifier": "com.jahfeelautomation.openlevel",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
+      },
+      "entitlements": {
+        "com.apple.developer.usernotifications.time-sensitive": true
       }
     },
     "android": {
@@ -39,9 +42,63 @@
         }
       ],
       "expo-secure-store",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#3f6b53",
+          "defaultChannel": "message",
+          "mode": "production",
+          "sounds": [
+            "./assets/sounds/message.wav",
+            "./assets/sounds/lead.wav",
+            "./assets/sounds/call.wav",
+            "./assets/sounds/money.wav"
+          ],
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "expo-quick-actions",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "OpenLevel uses your photos so you can send pictures to a customer or add them to a contact.",
+          "cameraPermission": "OpenLevel uses the camera so you can send job photos to a customer or scan a business card.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "OpenLevel can bring in people you pick from your phone and save customers to it."
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": false,
+          "remindersPermission": false,
+          "writeOnlyCalendarPermission": "OpenLevel can add your appointments to this phone's calendar.",
+          "writeOnlyAccess": true
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "OpenLevel can use Face ID to keep your customers private if someone else has your phone."
+        }
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true
@@ -58,7 +115,10 @@
       }
     },
     "updates": {
-      "url": "https://u.expo.dev/b36c4ef3-6ab6-4457-b619-56fa21656398"
+      "url": "https://u.expo.dev/b36c4ef3-6ab6-4457-b619-56fa21656398",
+      "requestHeaders": {
+        "expo-channel-name": "production"
+      }
     }
   }
 }
