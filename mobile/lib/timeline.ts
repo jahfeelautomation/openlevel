@@ -14,7 +14,7 @@ export interface TimelineEvent {
   approved_by_name?: string | null
 }
 
-export type TimelineIcon = 'message' | 'email' | 'call' | 'missed' | 'voicemail' | 'money' | 'note'
+export type TimelineIcon = 'message' | 'email' | 'call' | 'missed' | 'voicemail' | 'money' | 'person' | 'note'
 
 export interface TimelineRow {
   id: string
@@ -130,6 +130,8 @@ export function timelineRow(ev: TimelineEvent, first: string): TimelineRow {
     }
     case 'contact_edited':
       return row('note', 'Contact details changed')
+    case 'contact_merged':
+      return row('person', 'Merged with a duplicate', mergedText(p.from))
     case 'agent_draft':
       return row('note', 'Old AI draft, never sent')
     case 'automation_action':
@@ -137,4 +139,12 @@ export function timelineRow(ev: TimelineEvent, first: string): TimelineRow {
     default:
       return row('note', humanize(ev.type))
   }
+}
+
+/** The contact that was folded in, as it was: name, phones, emails. */
+function mergedText(from: unknown): string | null {
+  const was = (from ?? {}) as { name?: unknown; phones?: unknown; emails?: unknown }
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  const parts = [text(was.name), ...list(was.phones).map(phoneLabel), ...list(was.emails)]
+  return parts.filter(Boolean).join(', ') || null
 }

@@ -69,3 +69,8 @@ export function searchPeople<T extends Person>(people: T[], search: string): T[]
 
 /** One key per message typed, so a retry after a lost connection never sends it twice. */
 export const sendKey = () => `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12).padEnd(10, '0')}`
+
+/** Why two contacts look like the same person: "Same phone, email and name". */
+export function sameText(same: string[]): string {
+  return `Same ${same.length > 1 ? `${same.slice(0, -1).join(', ')} and ${same[same.length - 1]}` : (same[0] ?? 'details')}`
+}

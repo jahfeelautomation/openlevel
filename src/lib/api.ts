@@ -82,6 +82,12 @@ export interface Contact {
   owner_id?: string | null
 }
 
+/** Two contacts that look like the same person, and what they share. */
+export interface PossibleDuplicate {
+  contacts: [Contact, Contact]
+  same: ('phone' | 'email' | 'name')[]
+}
+
 /** A phone number or email that must not get marketing messages (workflows/opt-outs/CONTEXT.md). */
 export interface OptOut {
   channel: 'sms' | 'email'
@@ -2073,10 +2079,18 @@ export const api = {
   // contact resolves to THAT record (no duplicate), so the caller navigates to
   // whatever comes back rather than assuming a brand-new row.
   createContact: (loc: string, input: { name?: string; phone?: string; email?: string }) =>
-    req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts`, {
+    req<{ ok: true; contact: Contact; created: boolean }>(`/loc/${loc}/contacts`, {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  // Pairs that share a phone, an email or a full name, strongest reason first.
+  duplicateContacts: (loc: string) => req<{ pairs: PossibleDuplicate[] }>(`/loc/${loc}/contacts/duplicates`),
+  /** These two are different people: stop suggesting them. */
+  keepContactsSeparate: (loc: string, ids: [string, string]) =>
+    req<{ ok: true }>(`/loc/${loc}/contacts/duplicates/keep-separate`, { method: 'POST', body: JSON.stringify({ ids }) }),
+  /** Folds `fromId` into `id`. Everything moves over; there is no undo. */
+  mergeContacts: (loc: string, id: string, fromId: string) =>
+    req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/merge`, { method: 'POST', body: JSON.stringify({ fromId }) }),
   contact: (loc: string, id: string) =>
     req<{ contact: Contact; timeline: TimelineEvent[]; opt_outs?: OptOut[] }>(`/loc/${loc}/contacts/${id}`),
   // Archived (soft-deleted) contacts — the "Archived" view, newest-archived first.

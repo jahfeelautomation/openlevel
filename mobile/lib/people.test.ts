@@ -1,4 +1,4 @@
-import { addressLinks, contactEdits, personName, searchPeople, sendKey } from './people'
+import { addressLinks, contactEdits, personName, sameText, searchPeople, sendKey } from './people'
 
 describe('personName', () => {
   it('uses the full name, then first and last, then phone, then email', () => {
@@ -67,5 +67,13 @@ describe('sendKey', () => {
     expect(a.length).toBeGreaterThanOrEqual(8)
     expect(a.length).toBeLessThanOrEqual(100)
     expect(sendKey()).not.toBe(a)
+  })
+})
+
+describe('sameText', () => {
+  it('says why two contacts look like the same person', () => {
+    expect(sameText(['phone'])).toBe('Same phone')
+    expect(sameText(['email', 'name'])).toBe('Same email and name')
+    expect(sameText(['phone', 'email', 'name'])).toBe('Same phone, email and name')
   })
 })

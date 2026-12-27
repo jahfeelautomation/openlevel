@@ -51,6 +51,10 @@ describe('what happened', () => {
   it('puts plain words on everything else', () => {
     expect(row('payment_received', { number: 'INV-7', total_cents: 12500 })).toMatchObject({ title: 'Payment received', detail: '$125 for invoice INV-7' })
     expect(row('contact_edited').title).toBe('Contact details changed')
+    expect(row('contact_merged', { from: { name: 'Mia Sample', phones: ['+15550100111'], emails: ['mia@example.test'] } })).toMatchObject({
+      title: 'Merged with a duplicate', detail: 'Mia Sample, (555) 010-0111, mia@example.test', icon: 'person',
+    })
+    expect(row('contact_merged').detail).toBeNull()
     expect(row('form_submitted').title).toBe('Form submitted')
     expect(row('').title).toBe('Activity')
   })
