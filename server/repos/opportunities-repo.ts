@@ -1,3 +1,4 @@
+import { CONTACT_NAME } from './contact-name'
 import { nanoid } from 'nanoid'
 import { LocationScopedRepo } from './base-repo'
 
@@ -15,6 +16,10 @@ export interface Opportunity {
   position: number
   created_at: string
   updated_at: string
+}
+
+export interface NamedOpportunity extends Opportunity {
+  contact_name: string | null
 }
 
 export interface OpportunityInput {
@@ -36,15 +41,19 @@ export interface OpportunityPatch {
 }
 
 export class OpportunitiesRepo extends LocationScopedRepo {
-  listByPipeline(pipelineId: string): Promise<Opportunity[]> {
-    return this.scopedSelect<Opportunity>(
-      'SELECT * FROM opportunities WHERE pipeline_id=$2 ORDER BY position, created_at DESC',
-      [pipelineId],
+  listByPipeline(pipelineId: string): Promise<NamedOpportunity[]> {
+    return this.db.query<NamedOpportunity>(
+      `SELECT t.*, ${CONTACT_NAME} FROM opportunities t
+       WHERE t.location_id=$1 AND t.pipeline_id=$2 ORDER BY t.position, t.created_at DESC`,
+      [this.locationId, pipelineId],
     )
   }
 
-  async get(id: string): Promise<Opportunity | undefined> {
-    const rows = await this.scopedSelect<Opportunity>('SELECT * FROM opportunities WHERE id=$2', [id])
+  async get(id: string): Promise<NamedOpportunity | undefined> {
+    const rows = await this.db.query<NamedOpportunity>(
+      `SELECT t.*, ${CONTACT_NAME} FROM opportunities t WHERE t.location_id=$1 AND t.id=$2`,
+      [this.locationId, id],
+    )
     return rows[0]
   }
 
