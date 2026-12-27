@@ -94,7 +94,7 @@ test('a task due on a day buzzes its owner at nine in the morning on their own c
   await task('t1', '2027-01-05T12:00:00Z', 'al')
   expect(await at('2027-01-05T13:59:00Z')).toEqual([])
   expect(await at('2027-01-05T14:00:00Z')).toEqual(['Tok[al] task_due: Task due today | Send the estimate · Dana Reed'])
-  expect(shop.sent[0]?.data).toMatchObject({ screen: 'task', id: 't1' })
+  expect(shop.sent[0]?.data).toMatchObject({ screen: 'task', id: 't1', contactId: 'c1' })
   expect(await at('2027-01-05T15:00:00Z')).toEqual([])
 
   await only('task_due', { timezone: 'America/Los_Angeles' })

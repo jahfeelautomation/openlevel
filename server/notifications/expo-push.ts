@@ -1,12 +1,17 @@
 export interface PushMessage {
   to: string
-  title: string
-  body: string
+  title?: string
+  body?: string
   data: Record<string, unknown>
   sound?: string
   badge?: number
   channelId?: string
   priority?: 'default' | 'normal' | 'high'
+  categoryId?: string
+  threadId?: string
+  interruptionLevel?: 'active' | 'critical' | 'passive' | 'time-sensitive'
+  /** A message with no words: it wakes the app to tidy up and shows nothing. */
+  contentAvailable?: boolean
 }
 
 /** Expo's answer for one phone, in the order the messages were sent. */

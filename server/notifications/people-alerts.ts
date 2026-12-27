@@ -53,13 +53,17 @@ export async function tellAssigned(
   await tell(deps, async () => {
     const [actor] = by ? await deps.db.query<{ name: string | null }>('SELECT name FROM operators WHERE id = $1', [by]) : []
     const giver = by ? actor?.name?.trim() || 'Someone' : 'An automation'
+    // Marking a task done from the alert needs the contact it belongs to.
+    const [task] = what === 'task'
+      ? await deps.db.query<{ contact_id: string }>('SELECT contact_id FROM contact_tasks WHERE location_id = $1 AND id = $2', [loc, id])
+      : []
     return {
       locationId: loc, kind: what === 'task' ? 'task_assigned' : 'assigned',
       // Made fresh each time: giving it back later alerts again, a retry of this one does not.
       eventKey: a.eventKey ?? `assigned:${what}:${id}:${nanoid()}`,
       title: oneLine(`${giver} ${ASSIGNED[what].words}`),
       body: await assignedBody(deps.db, what, loc, id, to),
-      target: { screen: what, id }, actorId: by, onlyTo: [to],
+      target: { screen: what, id, ...(task ? { contactId: task.contact_id } : {}) }, actorId: by, onlyTo: [to],
     }
   })
 }
@@ -170,7 +174,7 @@ export async function tellDraftWaiting(
     return {
       locationId: loc, kind: 'draft_waiting', eventKey: `draft:${draft.id}`,
       title: oneLine(`Reply ready for ${who(v)}`), body: oneLine(draft.draft_text),
-      target: { screen: 'conversation', id: draft.conversation_id }, assigneeId: v.assignee ?? v.p_owner,
+      target: { screen: 'conversation', id: draft.conversation_id, draftId: draft.id }, assigneeId: v.assignee ?? v.p_owner,
     }
   })
 }

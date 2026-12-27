@@ -79,8 +79,8 @@ async function appointments(db: Database, m: Member, choice: AlertSettings, now:
 async function tasks(db: Database, m: Member, choice: AlertSettings, now: Date): Promise<Found[]> {
   const today = localClock(now, choice.timezone)
   const key = `'due:' || t.id || ':' || extract(epoch FROM t.due_at)::bigint`
-  const rows = await db.query<{ id: string; key: string; title: string; day_only: boolean } & Person>(
-    `SELECT t.id, ${key} AS key, t.title, ${DAY_ONLY} AS day_only, ${PERSON}
+  const rows = await db.query<{ id: string; contact_id: string; key: string; title: string; day_only: boolean } & Person>(
+    `SELECT t.id, t.contact_id, ${key} AS key, t.title, ${DAY_ONLY} AS day_only, ${PERSON}
        FROM contact_tasks t
        LEFT JOIN contacts c ON c.location_id = t.location_id AND c.id = t.contact_id
       WHERE t.location_id = $2 AND t.completed_at IS NULL
@@ -92,7 +92,7 @@ async function tasks(db: Database, m: Member, choice: AlertSettings, now: Date):
     [m.operator_id, m.location_id, now, today.date, today.time >= DAY_TASKS_AT, choice.onlyMine ?? false],
   )
   return rows.map((t) => ({
-    kind: 'task_due', eventKey: t.key, target: { screen: 'task', id: t.id },
+    kind: 'task_due', eventKey: t.key, target: { screen: 'task', id: t.id, contactId: t.contact_id },
     title: t.day_only ? 'Task due today' : 'Task due now',
     body: join(t.title, t.p_name),
   }))

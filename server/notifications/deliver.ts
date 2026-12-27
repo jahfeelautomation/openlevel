@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Database } from '../db/database'
 import type { PushMessage, PushSender } from './expo-push'
-import { ALERT_KINDS, type AlertKind } from './kinds'
+import { ALERT_KINDS, type AlertKind, type AlertTarget, alertStyle } from './kinds'
 import { type AlertSettings, isQuiet, loadSettings } from './settings'
 
 export interface Alert {
@@ -12,7 +12,7 @@ export interface Alert {
   title: string
   body: string
   /** The app screen a tap opens. */
-  target: { screen: string; id?: string }
+  target: AlertTarget
   /** Whose work this is about, for people who only want their own. */
   assigneeId?: string | null
   /** Who did it. People are not alerted about their own actions. */
@@ -80,6 +80,7 @@ async function sendWaiting({ db, push, now }: DeliverDeps, alert: Alert): Promis
     channelId: alert.kind,
     priority: 'high',
     badge: r.unread,
+    ...alertStyle(alert.kind, alert.target, alert.locationId),
     data: { ...alert.target, locationId: alert.locationId, kind: alert.kind, notificationId: r.id },
   }))
   const tickets = messages.length ? await push(messages) : []

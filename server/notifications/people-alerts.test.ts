@@ -87,7 +87,7 @@ test('a new task tells the person it is for, with when it is due', async () => {
   const made = await call('POST', 'contacts/c1/tasks', { title: 'Call Dana back', assigneeId: 'al', dueAt: '2027-01-04T14:00:00Z' })
   expect(made.status).toBe(201)
   expect(alerts).toMatchObject([{
-    ...toAl, kind: 'task_assigned', title: 'Zoe gave you a task', target: { screen: 'task', id: made.json.task.id },
+    ...toAl, kind: 'task_assigned', title: 'Zoe gave you a task', target: { screen: 'task', id: made.json.task.id, contactId: 'c1' },
   }])
   expect(alerts[0]!.body).toMatch(/^Call Dana back · Dana Reed · Due Mon, Jan 4.*9:00 AM$/)
 })
@@ -155,7 +155,8 @@ test('an AI reply waiting for a yes tells the team what it says', async () => {
   )
   expect(result).toMatchObject({ drafted: true })
   expect(alerts).toMatchObject([{
-    kind: 'draft_waiting', title: 'Reply ready for Dana Reed', body: 'Yes, until 5.', assigneeId: 'al', target: { screen: 'conversation', id: 'v1' },
+    kind: 'draft_waiting', title: 'Reply ready for Dana Reed', body: 'Yes, until 5.', assigneeId: 'al',
+    target: { screen: 'conversation', id: 'v1', draftId: expect.any(String) },
   }])
 })
 

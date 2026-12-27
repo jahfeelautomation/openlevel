@@ -49,6 +49,17 @@ export function notificationsRoute({ db, push }: { db: Database; push?: PushSend
     return rows[0]?.n ?? 0
   }
 
+  /** Takes alerts off the person's phones once they are dealt with somewhere else. */
+  const tidyPhones = async (me: string, gone: string[] | 'all', left: number) => {
+    if (!push) return
+    try {
+      const phones = await db.query<{ token: string }>('SELECT token FROM push_tokens WHERE operator_id = $1 ORDER BY token', [me])
+      if (phones.length) await push(phones.map((p) => ({ to: p.token, contentAvailable: true, badge: left, data: { gone, unread: left } })))
+    } catch (err) {
+      console.error('Could not clear alerts from a phone:', err instanceof Error ? err.message : err)
+    }
+  }
+
   app.get('/', async (c) => {
     const me = c.get('operatorId')
     const asked = Number(c.req.query('limit'))
@@ -83,7 +94,9 @@ export function notificationsRoute({ db, push }: { db: Database; push?: PushSend
         WHERE operator_id = $1 AND read_at IS NULL AND ($2::text[] IS NULL OR id = ANY($2::text[]))`,
       [me, c.req.valid('json').ids ?? null],
     )
-    return c.json({ unread: await unread(me) })
+    const left = await unread(me)
+    await tidyPhones(me, c.req.valid('json').ids ?? 'all', left)
+    return c.json({ unread: left })
   })
 
   app.post('/clear', zValidator('json', which), async (c) => {
@@ -93,7 +106,9 @@ export function notificationsRoute({ db, push }: { db: Database; push?: PushSend
         WHERE operator_id = $1 AND cleared_at IS NULL AND ($2::text[] IS NULL OR id = ANY($2::text[]))`,
       [me, c.req.valid('json').ids ?? null],
     )
-    return c.json({ unread: await unread(me) })
+    const left = await unread(me)
+    await tidyPhones(me, c.req.valid('json').ids ?? 'all', left)
+    return c.json({ unread: left })
   })
 
   app.get('/settings', async (c) => {

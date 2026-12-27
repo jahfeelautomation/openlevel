@@ -68,6 +68,23 @@ test('the phone gets the words, the sound, the unread count and where to go', as
   expect(m?.data.notificationId).toBeTruthy()
 })
 
+test('an alert carries the buttons for its kind and stacks with others about the same thing', async () => {
+  await run()
+  expect(sent[0]).toMatchObject({ categoryId: 'message', threadId: 'conversation:c1' })
+  sent.length = 0
+  await run({ kind: 'review', eventKey: 'review:1', target: { screen: 'reviews' } })
+  expect(sent[0]).toMatchObject({ threadId: 'shop:reviews' })
+  expect(sent[0]).not.toHaveProperty('categoryId')
+})
+
+test('only the alerts that cannot wait may break through a phone set to Focus', async () => {
+  await run({ kind: 'missed_call', eventKey: 'call:1' })
+  expect(sent[0]).toMatchObject({ interruptionLevel: 'time-sensitive' })
+  sent.length = 0
+  await run({ kind: 'payment', eventKey: 'pay:1' })
+  expect(sent[0]).toMatchObject({ interruptionLevel: 'active' })
+})
+
 test('the same event twice buzzes once', async () => {
   await run()
   await run()

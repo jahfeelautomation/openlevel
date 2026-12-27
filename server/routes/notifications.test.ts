@@ -154,3 +154,23 @@ test('the test alert says when the push service cannot be reached', async () => 
   push = async () => { throw new Error('Expo push 503') }
   expect((await call('POST', '/test', { token: 'Tok[zoe]' })).body).toEqual({ phones: 1, sent: 0, problem: 'unreachable' })
 })
+
+test('reading or clearing an alert takes it off my phones and fixes the number on the icon', async () => {
+  await alert('a')
+  await alert('b')
+  const [first] = (await call('GET', '')).body.items
+  shop.sent.length = 0
+  await call('POST', '/read', { ids: [first.id] })
+  const mine = shop.sent.filter((m) => m.to.startsWith('Tok[zoe'))
+  expect(mine.length).toBe(shop.sent.length)
+  expect(mine[0]).toEqual({ to: mine[0]!.to, contentAvailable: true, badge: 1, data: { gone: [first.id], unread: 1 } })
+  shop.sent.length = 0
+  await call('POST', '/clear', {})
+  expect(shop.sent[0]).toMatchObject({ badge: 0, data: { gone: 'all', unread: 0 } })
+})
+
+test('reading an alert still works when the phones cannot be reached', async () => {
+  await alert('a')
+  push = async () => { throw new Error('down') }
+  expect(await call('POST', '/read', {})).toEqual({ status: 200, body: { unread: 0 } })
+})

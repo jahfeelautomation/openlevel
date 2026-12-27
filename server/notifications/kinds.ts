@@ -15,7 +15,7 @@ export const ALERT_KINDS = {
   message_failed: { label: 'Messages that did not send', group: 'Messages', sound: 'default' },
   new_lead: { label: 'New leads', group: 'Leads and deals', sound: 'lead.wav' },
   assigned: { label: 'Contacts and conversations given to you', group: 'Leads and deals', sound: 'default' },
-  deal_moved: { label: 'Deals moved', group: 'Leads and deals', sound: 'default' },
+  deal_moved: { label: 'Deals added or moved', group: 'Leads and deals', sound: 'default' },
   deal_won: { label: 'Deals won or lost', group: 'Leads and deals', sound: 'money.wav' },
   proposal_signed: { label: 'Proposals signed', group: 'Leads and deals', sound: 'money.wav' },
   missed_call: { label: 'Missed calls', group: 'Calls', sound: 'call.wav' },
@@ -32,3 +32,34 @@ export const ALERT_KINDS = {
 } as const satisfies Record<string, AlertKindInfo>
 
 export type AlertKind = keyof typeof ALERT_KINDS
+
+/** Where tapping an alert goes, plus what its buttons need to do their job. */
+export interface AlertTarget {
+  screen: string
+  id?: string
+  contactId?: string
+  draftId?: string
+}
+
+/** These lose their value within minutes, so they may break through Focus. Everything else waits. */
+const URGENT = new Set<AlertKind>(['new_lead', 'missed_call', 'voicemail', 'booking_reminder', 'task_due'])
+
+/** The set of buttons the app shows on an alert, or none. The names match `mobile/lib/alert-buttons.ts`. */
+function buttons(kind: AlertKind, target: AlertTarget): string | undefined {
+  if (kind === 'message') return 'message'
+  if (kind === 'draft_waiting' && target.draftId) return 'draft'
+  if (kind === 'booking') return 'booking'
+  if (target.screen === 'task' && target.contactId) return 'task'
+  if (target.screen === 'contact') return 'person'
+  return undefined
+}
+
+/** How a phone should show an alert: its buttons, what it stacks with, and whether it can wait. */
+export function alertStyle(kind: AlertKind, target: AlertTarget, locationId: string) {
+  const categoryId = buttons(kind, target)
+  return {
+    ...(categoryId ? { categoryId } : {}),
+    threadId: target.id ? `${target.screen}:${target.id}` : `${locationId}:${target.screen}`,
+    interruptionLevel: URGENT.has(kind) ? ('time-sensitive' as const) : ('active' as const),
+  }
+}
