@@ -136,7 +136,7 @@ export default function TodayScreen() {
         onClose={() => setPick(null)}
         onPick={(contact) => { const then = pick; setPick(null); router.push(`/contact/${contact.id}?then=${then}`) }}
       />
-      <ContactSheet open={adding} contact={null} locationId={loc} onClose={() => setAdding(false)} onSaved={(contact) => { setAdding(false); router.push(`/contact/${contact.id}`) }} />
+      <ContactSheet open={adding} contact={null} locationId={loc} onClose={() => setAdding(false)} onSaved={(contact, created) => { setAdding(false); router.push(`/contact/${contact.id}${created ? '' : '?already=1'}`) }} />
     </Screen>
   )
 }

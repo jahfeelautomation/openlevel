@@ -10,6 +10,8 @@ export type Contact = Person & {
   source?: string | null
   owner_id?: string | null
   archived_at?: string | null
+  created_at?: string
+  custom_fields?: Record<string, unknown> | null
 }
 
 export type ContactDraft = { name: string; phone: string; email: string }
@@ -24,7 +26,8 @@ export function ContactSheet({
   start?: ContactDraft | null
   locationId: string
   onClose: () => void
-  onSaved: (contact: Contact) => void
+  /** `created` is false when a new contact turned out to be someone already on the list. */
+  onSaved: (contact: Contact, created: boolean) => void
 }) {
   const [form, setForm] = useState<ContactDraft>({ name: '', phone: '', email: '' })
   const [busy, setBusy] = useState(false)
@@ -47,10 +50,11 @@ export function ContactSheet({
       if (contact) {
         const was = { name: contact.name ?? null, phone: contact.phones?.[0] ?? null, email: contact.emails?.[0] ?? null }
         const edits = contactEdits(was, form)
-        if (edits) onSaved((await api.change(locationId, 'PATCH', `/contacts/${contact.id}`, edits)).contact)
+        if (edits) onSaved((await api.change(locationId, 'PATCH', `/contacts/${contact.id}`, edits)).contact, false)
       } else {
         const filled = Object.fromEntries(Object.entries(form).flatMap(([key, value]) => (value.trim() ? [[key, value.trim()]] : [])))
-        onSaved((await api.change(locationId, 'POST', '/contacts', filled)).contact)
+        const saved = await api.change(locationId, 'POST', '/contacts', filled)
+        onSaved(saved.contact, saved.created !== false)
       }
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       onClose()

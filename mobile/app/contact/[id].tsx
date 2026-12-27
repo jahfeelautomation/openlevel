@@ -7,11 +7,13 @@ import { ActivityIndicator, Alert, Linking, Pressable, Text, View } from 'react-
 import { ContactSheet, type Contact } from '@/components/contact-form'
 import { Recording } from '@/components/files'
 import { icons } from '@/components/icons'
+import { PickContact } from '@/components/pick-contact'
 import type { IconName } from '@/components/ui'
 import { Button, Card, Choices, Empty, errorText, Field, Heading, Icon, LIME, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { type Member, type Task, TaskRow, TaskSheet, teamChoices } from '@/components/tasks'
 import { api } from '@/lib/api'
 import { ago } from '@/lib/format'
+import { mergeWarning } from '@/lib/merge'
 import { addressLinks, personName, phoneLabel } from '@/lib/people'
 import { type TimelineEvent, timelineRow } from '@/lib/timeline'
 import { useSession } from '../ctx'
@@ -50,7 +52,7 @@ function Action({ icon, label, onPress, disabled, busy }: { icon: IconName; labe
 }
 
 export default function ContactScreen() {
-  const params = useLocalSearchParams<{ id: string; then?: string }>()
+  const params = useLocalSearchParams<{ id: string; then?: string; already?: string }>()
   const id = params.id
   const { location, operator } = useSession()
   const loc = location?.id ?? ''
@@ -73,7 +75,7 @@ export default function ContactScreen() {
     }
   }, [loc, id])
 
-  const [open, setOpen] = useState<null | 'edit' | 'call' | 'note' | 'task' | 'tag' | 'owner' | 'more'>(null)
+  const [open, setOpen] = useState<null | 'edit' | 'call' | 'note' | 'task' | 'tag' | 'owner' | 'more' | 'merge'>(null)
   const [task, setTask] = useState<Task | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [words, setWords] = useState('')
@@ -84,6 +86,12 @@ export default function ContactScreen() {
   const contact = on.data?.contact
   const links = addressLinks(contact ?? {})
   const first = contact ? personName(contact).split(' ')[0]! : ''
+
+  // An old link to a contact that was merged away answers with the one that was kept.
+  const keptId = contact && contact.id !== id ? contact.id : null
+  useEffect(() => {
+    if (keptId) router.replace(`/contact/${keptId}`)
+  }, [keptId, router])
 
   const show = (sheet: typeof open) => {
     setProblem(null)
@@ -153,6 +161,20 @@ export default function ContactScreen() {
     }
   }
 
+  const mergeFrom = (other: Contact) =>
+    Alert.alert('Merge these two?', mergeWarning(contact!, other), [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Merge',
+        style: 'destructive',
+        onPress: () =>
+          void change(async () => {
+            await api.change(loc, 'POST', `/contacts/${id}/merge`, { fromId: other.id })
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+          }, true),
+      },
+    ])
+
   const archive = () =>
     Alert.alert(`Archive ${personName(contact)}?`, 'They leave your list. You can bring them back on the website.', [
       { text: 'Keep', style: 'cancel' },
@@ -186,6 +208,11 @@ export default function ContactScreen() {
     >
       {data && contact && (
         <>
+          {params.already && (
+            <Card className="mb-4">
+              <Text className="text-white">{first} was already in your contacts, so no second contact was made.</Text>
+            </Card>
+          )}
           <View className="flex-row gap-2 mb-4">
             <Action icon={icons.call} label="Call" onPress={() => show('call')} disabled={!links.call} />
             <Action icon={icons.message} label="Text" onPress={text} disabled={!links.text} busy={busy && !open} />
@@ -333,9 +360,19 @@ export default function ContactScreen() {
             <Problem text={problem} />
           </Sheet>
 
+          <PickContact
+            open={open === 'merge'}
+            title={`Who is also ${first}?`}
+            locationId={loc}
+            mergeInto={id}
+            onClose={() => setOpen(null)}
+            onPick={mergeFrom}
+          />
+
           <Sheet open={open === 'more'} title={personName(contact)} onClose={() => setOpen(null)}>
             <Problem text={problem} />
             <Button title="Save to my phone's contacts" tone="quiet" onPress={saveToPhone} />
+            <Button title="Merge with another contact" tone="quiet" onPress={() => show('merge')} className="mt-3" />
             <Button title="Archive contact" tone="danger" onPress={archive} className="mt-3" />
           </Sheet>
         </>

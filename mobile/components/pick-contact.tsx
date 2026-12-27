@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ActivityIndicator, Text } from 'react-native'
 
 import { api } from '@/lib/api'
+import { contactLine } from '@/lib/merge'
 import { personName, phoneLabel, searchPeople } from '@/lib/people'
 import { ContactSheet, type Contact } from './contact-form'
 import { icons } from './icons'
@@ -10,10 +11,12 @@ import { Button, errorText, Field, LIME, Problem, Row, Sheet } from './ui'
 const SHOWN = 30
 
 /** Choose a customer, or add the one that is missing without leaving. */
-export function PickContact({ open, title = 'Who is it for?', locationId, onClose, onPick }: {
+export function PickContact({ open, title = 'Who is it for?', locationId, mergeInto, onClose, onPick }: {
   open: boolean
   title?: string
   locationId: string
+  /** Choosing who to merge into this contact: leaves them out, and shows every phone and email to tell people apart. */
+  mergeInto?: string
   onClose: () => void
   onPick: (contact: Contact) => void
 }) {
@@ -34,7 +37,7 @@ export function PickContact({ open, title = 'Who is it for?', locationId, onClos
     return () => { current = false }
   }, [open, locationId])
 
-  const found = searchPeople(people ?? [], search)
+  const found = searchPeople((people ?? []).filter((person) => person.id !== mergeInto), search)
   return (
     <>
       <Sheet open={open && !adding} title={title} onClose={onClose}>
@@ -42,10 +45,10 @@ export function PickContact({ open, title = 'Who is it for?', locationId, onClos
         <Problem text={error} />
         {!people && !error && <ActivityIndicator color={LIME} />}
         {found.slice(0, SHOWN).map((person) => (
-          <Row key={person.id} title={personName(person)} detail={phoneLabel(person.phones?.[0] ?? '') || person.emails?.[0]} icon={icons.person} onPress={() => onPick(person)} />
+          <Row key={person.id} title={personName(person)} detail={mergeInto ? contactLine(person) : phoneLabel(person.phones?.[0] ?? '') || person.emails?.[0]} icon={icons.person} onPress={() => onPick(person)} />
         ))}
         {found.length > SHOWN && <Text className="text-zinc-400 text-sm py-3">Keep typing to narrow down {found.length} people.</Text>}
-        <Button title="Add someone new" tone="quiet" className="mt-4" onPress={() => setAdding(true)} />
+        {!mergeInto && <Button title="Add someone new" tone="quiet" className="mt-4" onPress={() => setAdding(true)} />}
       </Sheet>
       <ContactSheet
         open={open && adding}

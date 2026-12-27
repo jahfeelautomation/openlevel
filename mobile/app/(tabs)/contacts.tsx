@@ -18,6 +18,7 @@ export default function ContactsScreen() {
   const { location } = useSession()
   const loc = location?.id ?? ''
   const on = useLoad<Contact[]>(async () => (await api.getContacts(loc)).contacts, [loc])
+  const doubles = useLoad<number>(async () => (await api.get(loc, '/contacts/duplicates')).pairs.length, [loc])
   const [search, setSearch] = useState('')
   const [choosing, setChoosing] = useState(false)
   const [draft, setDraft] = useState<ContactDraft | null>(null)
@@ -90,6 +91,18 @@ export default function ContactsScreen() {
             />
           </View>
         )}
+        ListHeaderComponent={
+          doubles.data && !search ? (
+            <View className="px-4">
+              <Row
+                title="Possible duplicates"
+                detail={doubles.data === 1 ? '1 pair may be the same person' : `${doubles.data} pairs may be the same person`}
+                icon={icons.copy}
+                onPress={() => router.push('/duplicates')}
+              />
+            </View>
+          ) : null
+        }
         ListEmptyComponent={<Empty icon={icons.people} text={search ? 'Nobody matches that.' : 'No contacts yet.'} />}
       />
 
@@ -109,7 +122,7 @@ export default function ContactsScreen() {
         start={draft}
         locationId={loc}
         onClose={() => setDraft(null)}
-        onSaved={(contact) => router.push(`/contact/${contact.id}`)}
+        onSaved={(contact, created) => router.push(`/contact/${contact.id}${created ? '' : '?already=1'}`)}
       />
     </Screen>
   )

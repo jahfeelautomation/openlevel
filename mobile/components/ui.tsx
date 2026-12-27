@@ -1,12 +1,13 @@
 import { useFocusEffect, useRouter } from 'expo-router'
 import { SymbolView, type SymbolViewProps } from 'expo-symbols'
-import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput,
   View, type TextInputProps,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppLock } from '@/lib/lock-context'
+import { waitToOpen } from '@/lib/sheets'
 
 export const LIME = '#d5eca2'
 export type IconName = SymbolViewProps['name']
@@ -257,6 +258,8 @@ export function Choices<T extends string>({
   )
 }
 
+let sheetClosedAt = 0
+
 /** A panel that slides up from the bottom. */
 export function Sheet({
   open, title, onClose, children,
@@ -268,8 +271,19 @@ export function Sheet({
 }) {
   const insets = useSafeAreaInsets()
   const { locked } = useAppLock()
+  const wanted = open && !locked
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    if (!wanted) return
+    const timer = setTimeout(() => setReady(true), waitToOpen(Platform.OS, sheetClosedAt, Date.now()))
+    return () => {
+      clearTimeout(timer)
+      setReady(false)
+      sheetClosedAt = Date.now()
+    }
+  }, [wanted])
   return (
-    <Modal visible={open && !locked} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={wanted && ready} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable className="flex-1 bg-black/60" accessibilityLabel="Close" onPress={onClose} />
         <View className="bg-zinc-950 border-t border-zinc-800 max-h-[80%]">
