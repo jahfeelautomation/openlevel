@@ -9,8 +9,8 @@ import type { Alert } from './deliver'
 const MAX_BODY = 160
 
 /** The person an alert is about, joined onto every record below as p_*. */
-const PERSON = `c.name AS p_name, c.phones AS p_phones, c.emails AS p_emails, c.owner_id AS p_owner`
-interface Person {
+export const PERSON = `c.name AS p_name, c.phones AS p_phones, c.emails AS p_emails, c.owner_id AS p_owner`
+export interface Person {
   p_name: string | null
   p_phones: string[] | null
   p_emails: string[] | null
@@ -29,10 +29,10 @@ export function oneLine(text: string | null | undefined): string {
   return line.length > MAX_BODY ? `${line.slice(0, MAX_BODY - 1).trimEnd()}…` : line
 }
 
-const reach = (p: Person) => phoneText(p.p_phones?.[0]) || p.p_emails?.[0] || ''
-const who = (p: Person) => p.p_name?.trim() || reach(p) || 'Someone'
-const join = (...parts: (string | null | undefined)[]) => oneLine(parts.filter(Boolean).join(' · '))
-const money = (cents: number | string | null, currency?: string) => (Number(cents) > 0 ? formatMoneyCents(Number(cents), currency) : '')
+export const reach = (p: Person) => phoneText(p.p_phones?.[0]) || p.p_emails?.[0] || ''
+export const who = (p: Person) => p.p_name?.trim() || reach(p) || 'Someone'
+export const join = (...parts: (string | null | undefined)[]) => oneLine(parts.filter(Boolean).join(' · '))
+export const money = (cents: number | string | null, currency?: string) => (Number(cents) > 0 ? formatMoneyCents(Number(cents), currency) : '')
 
 export function whenText(at: string | Date, timezone: string): string {
   return new Intl.DateTimeFormat('en-US', {

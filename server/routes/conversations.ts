@@ -15,6 +15,7 @@ import { ConversationsRepo } from '../repos/conversations-repo'
 import { MessagesRepo } from '../repos/messages-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
+import { assigneeBefore, type Notify, tellAssigned } from '../notifications/people-alerts'
 
 export interface ConversationsDeps {
   db: Database
@@ -26,6 +27,8 @@ export interface ConversationsDeps {
   sendTimeoutMs?: number
   /** Claude client for the "Draft from agent" button. When unset, /draft is 501. */
   claude?: ClaudeClient
+  /** Tells a teammate something is now theirs. */
+  notify?: Notify
 }
 
 const sendSchema = z.object({ body: z.string().min(1), sendKey: z.string().min(8).max(100).optional() })
@@ -101,8 +104,13 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
   app.put('/:id/assignee', zValidator('json', assigneeSchema), async (c) => {
     const loc = c.get('locationId')
     const { operatorId } = c.req.valid('json')
-    const conversation = await new ConversationsRepo(deps.db, loc).assign(c.req.param('id'), operatorId)
-    if (conversation) return c.json({ ok: true, conversation })
+    const id = c.req.param('id')
+    const before = await assigneeBefore(deps, 'conversation', loc, id)
+    const conversation = await new ConversationsRepo(deps.db, loc).assign(id, operatorId)
+    if (conversation) {
+      await tellAssigned(deps, { what: 'conversation', loc, id, to: operatorId, before, by: c.get('operatorId') })
+      return c.json({ ok: true, conversation })
+    }
     if (operatorId && !(await new OperatorsRepo(deps.db).hasAccess(operatorId, loc))) {
       return c.json({ error: 'Pick someone on this team.' }, 400)
     }

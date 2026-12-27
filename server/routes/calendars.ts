@@ -11,6 +11,7 @@ import type { Appointment } from '../repos/appointments-repo'
 import { CalendarsRepo } from '../repos/calendars-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import type { Database } from '../db/database'
+import { type Notify, tellBookingChanged } from '../notifications/people-alerts'
 
 const APPOINTMENT_STATUS = ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'] as const
 
@@ -128,7 +129,7 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
  * GET /appointments?from&to (defaults: now .. +30d); POST /appointments books;
  * PATCH /appointments/:id reschedules ({startsAt,endsAt}) or sets {status}.
  */
-export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch }): Hono<AppEnv> {
+export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch; notify?: Notify }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   app.get('/', async (c) => {
@@ -228,6 +229,7 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
         )
 
       const repo = new AppointmentsRepo(deps.db, loc)
+      const before = deps.notify ? await repo.get(id) : undefined
       let appointment: Appointment | undefined
       try {
         appointment = await repo.edit(id, body)
@@ -235,7 +237,10 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
         // The same-start index refused it: another booking won at the same moment.
         if (!isUniqueViolation(err)) throw err
       }
-      if (appointment) return c.json({ ok: true, appointment })
+      if (appointment) {
+        await tellBookingChanged(deps, { loc, id, before, after: appointment, by: c.get('operatorId') })
+        return c.json({ ok: true, appointment })
+      }
 
       const current = await repo.get(id)
       if (!current) return c.json({ error: 'This appointment was not found. Nothing was changed.' }, 404)

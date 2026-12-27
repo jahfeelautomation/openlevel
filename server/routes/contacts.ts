@@ -14,6 +14,7 @@ import { CustomFieldsRepo } from '../repos/custom-fields-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
+import { assigneeBefore, type Notify, tellAssigned } from '../notifications/people-alerts'
 
 /** The most contacts one location's list returns. */
 const CONTACT_LIST_MAX = 10_000
@@ -132,7 +133,7 @@ const editContactSchema = z
  * /:id/notes, and operator to-dos (the "Tasks" panel), nested at /:id/tasks.
  * Both are operator-only and never move money or send anything.
  */
-export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch }): Hono<AppEnv> {
+export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch; notify?: Notify }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   app.get('/', async (c) => {
@@ -305,8 +306,13 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
   app.put('/:id/owner', zValidator('json', contactOwnerSchema), async (c) => {
     const loc = c.get('locationId')
     const { ownerId } = c.req.valid('json')
-    const contact = await new ContactsRepo(deps.db, loc).setOwner(c.req.param('id'), ownerId)
-    if (contact) return c.json({ ok: true, contact })
+    const id = c.req.param('id')
+    const before = await assigneeBefore(deps, 'contact', loc, id)
+    const contact = await new ContactsRepo(deps.db, loc).setOwner(id, ownerId)
+    if (contact) {
+      await tellAssigned(deps, { what: 'contact', loc, id, to: ownerId, before, by: c.get('operatorId') })
+      return c.json({ ok: true, contact })
+    }
     if (ownerId && !(await new OperatorsRepo(deps.db).hasAccess(ownerId, loc))) {
       return c.json({ error: 'Pick someone on this team.' }, 400)
     }
@@ -369,7 +375,10 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
       priority,
       repeat,
     })
-    if (task) return c.json({ ok: true, task }, 201)
+    if (task) {
+      await tellAssigned(deps, { what: 'task', loc, id: task.id, to: assigneeId, by: c.get('operatorId') })
+      return c.json({ ok: true, task }, 201)
+    }
     if (assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(assigneeId, loc))) {
       return c.json({ error: 'Pick someone on this team.' }, 400)
     }
@@ -378,6 +387,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
 
   app.patch('/:id/tasks/:taskId', zValidator('json', patchTaskSchema), async (c) => {
     const loc = c.get('locationId')
+    const before = await assigneeBefore(deps, 'task', loc, c.req.param('taskId'))
     const task = await new ContactTasksRepo(deps.db, loc).update(
       c.req.param('id'),
       c.req.param('taskId'),
@@ -390,6 +400,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
       }
       return c.json({ error: 'not found' }, 404)
     }
+    await tellAssigned(deps, { what: 'task', loc, id: task.id, to: c.req.valid('json').assigneeId, before, by: c.get('operatorId') })
     // Marking a repeating task done makes the next one, once (workflows/task-repeat/CONTEXT.md).
     if (c.req.valid('json').completed === true && task.completed_at && task.repeat !== 'none') {
       await new ContactTasksRepo(deps.db, loc).repeatNext(task.contact_id, task.id)

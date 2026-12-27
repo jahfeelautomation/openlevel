@@ -11,6 +11,7 @@ import { handleNotify } from './jobs/notify'
 import { dispatchWorkflowEvent } from './jobs/workflow-dispatcher'
 import { inboundMessageEvent } from './lib/event-key'
 import type { PushSender } from './notifications/expo-push'
+import type { Notify } from './notifications/people-alerts'
 import { runWorkflow } from './jobs/workflow-runner'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import type { sendChatwootMessage } from './lib/chatwoot-client'
@@ -162,6 +163,8 @@ async function main() {
   await prerunWelcomeWorkflow(db)
   startWorkflowSweeper({ db })
 
+  const notify: Notify = (alert) => handleNotify({ db, push: noPhones }, { alert })
+
   const app = createApp({
     db,
     sessionSecret: 'dev-only-change-me',
@@ -177,9 +180,10 @@ async function main() {
       await dispatchWorkflowEvent({ db }, e)
       await handleNotify({ db, push: noPhones }, { event: e })
     },
+    notify,
     // Production queues this job. Here it runs right away.
     onInbound: async (e) => {
-      await handleAgentReply({ db, claude: devClaude, sendMessage: devSendMessage }, e)
+      await handleAgentReply({ db, claude: devClaude, sendMessage: devSendMessage, notify }, e)
       await handleNotify({ db, push: noPhones }, { event: inboundMessageEvent(e) })
     },
   })

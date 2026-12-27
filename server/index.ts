@@ -12,7 +12,8 @@ import {
   registerWorkflowDispatchWorker,
   startBoss,
 } from './jobs/boss'
-import { raiseEvent, registerNotifyWorker } from './jobs/notify'
+import { raiseAlert, raiseEvent, registerNotifyWorker } from './jobs/notify'
+import type { Notify } from './notifications/people-alerts'
 import { sendExpoPush } from './notifications/expo-push'
 import type { WorkflowDispatch } from './jobs/workflow-dispatcher'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
@@ -104,6 +105,8 @@ export interface AppDeps {
   onInbound?: (e: InboundEvent) => void | Promise<void>
   /** Phase 7 hook: fan a trigger event out to its live workflows. */
   dispatch?: WorkflowDispatch
+  /** Raises a phone and bell alert (workflows/app-notifications/CONTEXT.md). Off when unset. */
+  notify?: Notify
   /** Claude client for the "Draft from agent" composer button. */
   claude?: ClaudeClient
   /** Injectable Chatwoot sender — dev-server stubs it so Send works offline. */
@@ -160,7 +163,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // URL. Mounted before the operatorAuth boundary so visitors never hit a login.
   app.route('/api/public/f', publicFunnelsRoute({ db: deps.db, dispatch: deps.dispatch }))
   app.route('/api/public/forms', publicFormsRoute({ db: deps.db, dispatch: deps.dispatch }))
-  app.route('/api/public/reviews', publicReviewsRoute({ db: deps.db }))
+  app.route('/api/public/reviews', publicReviewsRoute({ db: deps.db, notify: deps.notify }))
   // Campaign email unsubscribe links (workflows/opt-outs/CONTEXT.md). Asks on GET, opts out on POST.
   app.route('/api/public/unsubscribe', publicUnsubscribeRoute({ db: deps.db }))
   app.route('/api/public/courses', publicCoursesRoute({ db: deps.db }))
@@ -220,11 +223,12 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.use('/api/loc/:loc/*', operatorAuth(deps.sessionSecret))
   app.use('/api/loc/:loc/*', locationAccess(deps.db))
-  app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
   app.route('/api/loc/:loc/team', teamRoute({ db: deps.db }))
   app.route(
     '/api/loc/:loc/conversations',
     conversationsRoute({
+      notify: deps.notify,
       db: deps.db,
       claude: deps.claude,
       sendMessage: deps.sendMessage,
@@ -239,13 +243,13 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     '/api/loc/:loc/assistant',
     assistantRoute({ db: deps.db, claude: deps.claude, sendText: deps.sendText, dispatch: deps.dispatch }),
   )
-  app.route('/api/loc/:loc/opportunities', opportunitiesRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/loc/:loc/opportunities', opportunitiesRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
   // Pipeline + stage *structure* management (the Settings -> Pipelines area). The
   // opportunities route owns the board reads/writes; this owns create/rename/
   // delete of pipelines and their stages, with guarded deletes (never a silent
   // cascade over live deals).
   app.route('/api/loc/:loc/pipelines', pipelinesRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
   app.route('/api/loc/:loc/campaigns', campaignsRoute({ ...deps.campaignSenders, db: deps.db, sendTimeoutMs: deps.sendTimeoutMs }))
   app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
@@ -320,9 +324,10 @@ async function bootstrap() {
   // the webhook enqueue onto them.
   const boss = await startBoss(config.DATABASE_URL)
   const dispatch: WorkflowDispatch = (e) => raiseEvent(boss, e)
+  const notify: Notify = (alert) => raiseAlert(boss, alert)
   // The autonomous agent books/tags through real tools; thread the dispatcher so
   // an agent-booked appointment fires appointment_booked like the public page.
-  await registerAgentReplyWorker(boss, { db, claude: createAnthropicClient(), dispatch })
+  await registerAgentReplyWorker(boss, { db, claude: createAnthropicClient(), dispatch, notify })
   await registerWorkflowDispatchWorker(boss, { db })
   await registerNotifyWorker(boss, { db, push: sendExpoPush })
   // Waits and retries are saved in the database; this continues them when due.
@@ -343,6 +348,7 @@ async function bootstrap() {
       : undefined,
     claude: createAnthropicClient(),
     dispatch,
+    notify,
     // The approve-first text rail. Injected unconditionally — the env vars are the
     // deployment control, NOT a feature flag (no dormant texting toggle). When
     // GATEWAY_TEXT_URL/INTERNAL_PUSH_SECRET are unset, the rail honestly reports

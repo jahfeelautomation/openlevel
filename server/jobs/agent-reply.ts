@@ -8,6 +8,7 @@ import { ConversationsRepo } from '../repos/conversations-repo'
 import { LocationsRepo } from '../repos/locations-repo'
 import { MessagesRepo } from '../repos/messages-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
+import { type Notify, tellDraftWaiting } from '../notifications/people-alerts'
 import type { WorkflowDispatch } from './workflow-dispatcher'
 
 export type ReplyMode = 'approve-first' | 'autonomous'
@@ -39,6 +40,8 @@ export interface AgentReplyDeps {
   /** Fires `appointment_booked` when the agent books in autonomous mode, so a
    *  booking drives the same automation loop the public page does. */
   dispatch?: WorkflowDispatch
+  /** Tells the team a drafted reply is waiting for a yes. */
+  notify?: Notify
   /** Injectable clock for the agent's availability math (tests pin it). */
   now?: () => Date
 }
@@ -133,5 +136,6 @@ export async function handleAgentReply(
     false,
   )
   if (!draft) return { mode, text, skipped: 'a newer customer message or draft arrived first' }
+  await tellDraftWaiting(deps, payload.locationId, draft)
   return { mode, drafted: true, text }
 }

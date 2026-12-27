@@ -7,6 +7,7 @@ import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { dealStageEvent, dealStatusEvent, eventKey } from '../lib/event-key'
 import { OpportunitiesRepo } from '../repos/opportunities-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
+import { assigneeBefore, type Notify, tellAssigned } from '../notifications/people-alerts'
 
 /** A deal may only point at a contact in its own location. */
 const CONTACT_NOT_HERE = "That contact isn't in this location. Nothing was changed."
@@ -45,6 +46,7 @@ export function opportunitiesRoute(deps: {
   db: Database
   /** Fired after a new opportunity so live workflows can enroll the contact. */
   dispatch?: WorkflowDispatch
+  notify?: Notify
 }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
@@ -83,6 +85,7 @@ export function opportunitiesRoute(deps: {
       contactId: opportunity.contact_id ?? null,
       eventKey: eventKey('opportunity_created', 'opportunity', opportunity.id),
     })
+    await tellAssigned(deps, { what: 'deal', loc, id: opportunity.id, to: input.assignee, by: c.get('operatorId') })
     return c.json({ ok: true, opportunity }, 201)
   })
 
@@ -140,6 +143,7 @@ export function opportunitiesRoute(deps: {
         await deps.dispatch?.(dealStatusEvent(loc, changed.opportunity, changed.changeId))
       }
     } else {
+      const before = await assigneeBefore(deps, 'deal', loc, id)
       opportunity = await repo.update(id, {
         name: body.name,
         valueCents: body.valueCents,
@@ -147,6 +151,9 @@ export function opportunitiesRoute(deps: {
         source: body.source,
         assignee: body.assignee,
       })
+      if (opportunity) {
+        await tellAssigned(deps, { what: 'deal', loc, id, to: body.assignee, before, by: c.get('operatorId') })
+      }
       // Nothing saved: either the deal isn't here, or the new contact isn't.
       if (!opportunity && typeof body.contactId === 'string' && (await repo.get(id))) {
         return c.json({ error: CONTACT_NOT_HERE }, 400)
