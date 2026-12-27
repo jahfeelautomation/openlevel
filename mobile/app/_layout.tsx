@@ -1,6 +1,6 @@
 import { useFonts } from 'expo-font';
 import * as Notifications from 'expo-notifications';
-import { DarkTheme, Stack, ThemeProvider, useRouter, type Href } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
@@ -8,9 +8,9 @@ import { AppState, Platform } from 'react-native';
 import 'react-native-reanimated';
 import './global.css';
 
+import { useOpenAlert } from '@/components/use-open-alert';
 import { opensApp } from '@/lib/alert-buttons';
-import { alertPath, type AlertData } from '@/lib/alert-route';
-import { api } from '@/lib/api';
+import { type AlertData } from '@/lib/alert-route';
 import { finishButtons } from '@/lib/push';
 import { SessionProvider, useSession } from './ctx';
 
@@ -54,20 +54,16 @@ export default function RootLayout() {
   );
 }
 
-/** Opens what an alert is about, in the business it belongs to. */
+/** Opens an alert tapped on the phone, and finishes any buttons pressed while the app was closed. */
 function AlertTaps() {
-  const router = useRouter();
-  const { session, locations, selectLocation } = useSession();
+  const openAlert = useOpenAlert();
+  const { session, locations } = useSession();
   const response = Notifications.useLastNotificationResponse();
 
   useEffect(() => {
     if (!session || !response || !opensApp(response.actionIdentifier)) return;
-    const data = response.notification.request.content.data as AlertData;
     Notifications.clearLastNotificationResponse();
-    if (data?.notificationId) api.readAlerts([data.notificationId]).catch(() => {});
-    const known = !data?.locationId || locations.some((item) => item.id === data.locationId);
-    if (known && data?.locationId) selectLocation(data.locationId);
-    router.push((known ? alertPath(data, response.actionIdentifier) : '/notifications') as Href);
+    openAlert(response.notification.request.content.data as AlertData, response.actionIdentifier);
   }, [session, response, locations]);
 
   useEffect(() => {
