@@ -13,6 +13,9 @@ import {
   startBoss,
 } from './jobs/boss'
 import { raiseAlert, raiseEvent, registerNotifyWorker } from './jobs/notify'
+import { startNotifySweeper } from './jobs/notify-sweeper'
+import { checkReceipts } from './notifications/receipts'
+import { sendReminders } from './notifications/reminders'
 import type { Notify } from './notifications/people-alerts'
 import { type PushSender, sendExpoPush } from './notifications/expo-push'
 import type { WorkflowDispatch } from './jobs/workflow-dispatcher'
@@ -338,6 +341,8 @@ async function bootstrap() {
   await registerNotifyWorker(boss, { db, push: sendExpoPush })
   // Waits and retries are saved in the database; this continues them when due.
   startWorkflowSweeper({ db, notify })
+  // Appointment and task reminders, the morning summary, and forgetting phones that dropped the app.
+  startNotifySweeper([() => sendReminders({ db, push: sendExpoPush }), () => checkReceipts({ db })])
   // Instagram and Messenger: does nothing for a location until an owner connects it and turns it on.
   startMetaSweeper({ db })
 

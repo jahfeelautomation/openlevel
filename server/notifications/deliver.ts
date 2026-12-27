@@ -61,7 +61,7 @@ export async function deliverAlert(deps: DeliverDeps, alert: Alert): Promise<voi
   await sendWaiting(deps, alert)
 }
 
-async function sendWaiting({ db, push }: DeliverDeps, alert: Alert): Promise<void> {
+async function sendWaiting({ db, push, now }: DeliverDeps, alert: Alert): Promise<void> {
   const rows = await db.query<{ id: string; token: string; unread: number }>(
     `SELECT n.id, p.token,
             (SELECT count(*)::int FROM notifications u
@@ -92,4 +92,13 @@ async function sendWaiting({ db, push }: DeliverDeps, alert: Alert): Promise<voi
     t.status === 'error' && t.details?.error === 'DeviceNotRegistered' ? [messages[i]!.to] : [],
   )
   if (gone.length) await db.query('DELETE FROM push_tokens WHERE token = ANY($1::text[])', [gone])
+  // Kept so receipts.ts can ask later whether each phone really got it.
+  const taken = tickets.flatMap((t, i) => (t.status === 'ok' ? [{ id: t.id, token: messages[i]!.to }] : []))
+  if (taken.length) {
+    await db.query(
+      `INSERT INTO push_receipts (ticket_id, token, created_at)
+       SELECT id, token, $3 FROM unnest($1::text[], $2::text[]) AS x(id, token) ON CONFLICT DO NOTHING`,
+      [taken.map((t) => t.id), taken.map((t) => t.token), now?.() ?? new Date()],
+    )
+  }
 }

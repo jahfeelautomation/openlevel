@@ -8,6 +8,10 @@ export interface AlertSettings {
   onlyMine?: boolean
   /** Clock times such as 21:00. No buzzing in between; the bell still fills. */
   quiet?: { from: string; to: string } | null
+  /** Minutes before an appointment to remind this person. 30 when not set. */
+  remindBefore?: number
+  /** When the morning summary comes, such as 08:00. */
+  summaryAt?: string
   kinds?: Partial<Record<AlertKind, { push?: boolean; bell?: boolean }>>
 }
 
@@ -30,14 +34,25 @@ export async function saveSettings(db: Database, operatorId: string, settings: A
 }
 
 /** The time on the person's own clock, as HH:MM. A bad timezone falls back instead of losing the alert. */
-export function clockTime(now: Date, timezone = DEFAULT_TIMEZONE): string {
-  const read = (timeZone: string) =>
-    new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now)
+export function clockTime(now: Date, timezone?: string): string {
+  return localClock(now, timezone).time
+}
+
+export function safeTimezone(timezone = DEFAULT_TIMEZONE): string {
   try {
-    return read(timezone)
+    new Intl.DateTimeFormat('en-GB', { timeZone: timezone })
+    return timezone
   } catch {
-    return read(DEFAULT_TIMEZONE)
+    return DEFAULT_TIMEZONE
   }
+}
+
+/** The day (2027-01-05) and time (09:00) on the person's own clock. */
+export function localClock(now: Date, timezone?: string): { date: string; time: string } {
+  const [date = '', time = ''] = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: safeTimezone(timezone), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).format(now).split(' ')
+  return { date, time }
 }
 
 export function isQuiet(settings: AlertSettings, now: Date): boolean {

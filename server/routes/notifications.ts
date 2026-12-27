@@ -23,6 +23,8 @@ const settingsBody = z.object({
   timezone: z.string().refine(isTimezone).optional(),
   onlyMine: z.boolean().optional(),
   quiet: z.object({ from: clock, to: clock }).nullable().optional(),
+  remindBefore: z.number().int().min(5).max(10_080).optional(),
+  summaryAt: clock.optional(),
   kinds: z
     .record(z.string(), z.object({ push: z.boolean().optional(), bell: z.boolean().optional() }))
     .refine((kinds) => Object.keys(kinds).every(isKind))

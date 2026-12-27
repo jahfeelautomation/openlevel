@@ -16,6 +16,12 @@ export type PushTicket =
 
 export type PushSender = (messages: PushMessage[]) => Promise<PushTicket[]>
 
+/** What Apple or Google said later about each ticket. Tickets with no answer yet are missing. */
+export type PushReceipts = (
+  ticketIds: string[],
+) => Promise<Record<string, { status: 'ok' } | { status: 'error'; message?: string; details?: { error?: string } }>>
+
+const RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts'
 const SEND_URL = 'https://exp.host/--/api/v2/push/send'
 /** Expo takes at most this many messages in one request. */
 const GROUP = 100
@@ -35,4 +41,16 @@ export async function sendExpoPush(messages: PushMessage[], fetchFn: typeof fetc
     tickets.push(...body.data)
   }
   return tickets
+}
+
+export async function fetchExpoReceipts(ids: string[], fetchFn: typeof fetch = fetch): ReturnType<PushReceipts> {
+  const res = await fetchFn(RECEIPTS_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ ids }),
+    signal: AbortSignal.timeout(10_000),
+  })
+  const body = (await res.json().catch(() => null)) as { data?: Awaited<ReturnType<PushReceipts>> } | null
+  if (!res.ok || !body?.data) throw new Error(`Expo receipts ${res.status}`)
+  return body.data
 }

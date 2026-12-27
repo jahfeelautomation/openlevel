@@ -1,0 +1,72 @@
+# App alerts: the right people hear about it once, on every phone they use
+
+One job: when something happens that a teammate should know about, put it in their bell and buzz their phones, once.
+
+## Inputs
+
+- This run: what happened (a message, lead, call, booking, payment and so on), or the clock reaching a reminder
+- Every run: who is on the business's team, each person's alert choices, and the phones they signed in on
+
+Do not load: campaign text, the contact's texting consent (these alerts go to the team, never to contacts), other
+businesses.
+
+To change this workflow, start with these files:
+
+- [server/notifications/kinds.ts](../../server/notifications/kinds.ts): every kind of alert, its name, group and sound
+- [server/notifications/from-event.ts](../../server/notifications/from-event.ts): the words for things contacts do
+- [server/notifications/people-alerts.ts](../../server/notifications/people-alerts.ts): the words for things teammates do
+- [server/notifications/reminders.ts](../../server/notifications/reminders.ts): appointments coming up, tasks due and
+  the morning summary
+- [server/notifications/deliver.ts](../../server/notifications/deliver.ts): who gets it, and sending it once
+- [server/notifications/receipts.ts](../../server/notifications/receipts.ts): forgetting phones that dropped the app
+- [server/notifications/settings.ts](../../server/notifications/settings.ts): each person's choices
+- [server/routes/notifications.ts](../../server/routes/notifications.ts): the bell, the choices and the test alert
+- [server/jobs/notify.ts](../../server/jobs/notify.ts) and
+  [server/jobs/notify-sweeper.ts](../../server/jobs/notify-sweeper.ts): the queue and the once-a-minute run
+
+## Steps
+
+No AI takes part. The AI's waiting reply drafts raise an alert, but code writes the words.
+
+| Step | Code | AI | Person |
+|---|---|---|---|
+| 1. Notice | A route, a webhook, an automation step or the clock raises an alert | None | None |
+| 2. Queue | Saves it on its own queue, so a slow phone service never slows a reply or an automation | None | None |
+| 3. Choose who | Everyone on the team, minus the person who did it, minus anyone who turned that kind off or asked for only their own work | None | Sets their choices |
+| 4. Bell | Saves one bell row per person before sending. The same thing can never make two | None | Reads, marks read, clears |
+| 5. Phones | Sends to every phone the person signed in on, unless it is their quiet hours | None | Taps it |
+| 6. Check | About 15 minutes later asks whether each phone got it, and forgets phones that no longer have the app | None | None |
+
+## Rules
+
+Tested against the real routes and SQL (PGlite). Paths are under `server/`.
+
+| # | Rule | Tested in |
+|---|---|---|
+| 1 | One thing makes one alert per person, even when a webhook or a job runs twice | `notifications/deliver.test.ts` |
+| 2 | Nobody is alerted about what they did themselves | `notifications/people-alerts.test.ts`, `notifications/deliver.test.ts` |
+| 3 | A person hears from every business they are on, and never from one they are not | `notifications/deliver.test.ts` |
+| 4 | Turning a kind off, "only mine" and quiet hours are each person's own choice | `notifications/deliver.test.ts` |
+| 5 | A blank or unknown caller never makes an empty contact or a "new lead" alert | `routes/phone-triggers.test.ts` |
+| 6 | Importing old Instagram or Messenger chats never alerts | `routes/meta-inbox.test.ts` |
+| 7 | An appointment reminder comes 30 minutes before, or as early as the person picks, and again if it moves | `notifications/reminders.test.ts` |
+| 8 | A task due on a day comes at 9 AM on the person's own clock. One with a time comes at that time | `notifications/reminders.test.ts` |
+| 9 | The morning summary comes once a day, and not at all on an empty day | `notifications/reminders.test.ts` |
+| 10 | A phone that dropped the app is forgotten. One that signed in again is kept | `notifications/receipts.test.ts` |
+| 11 | The test alert really goes to the phone and says in plain words what went wrong | `routes/notifications.test.ts` |
+| 12 | Signing out stops alerts to that phone | `routes/push-tokens.test.ts` |
+
+## Outputs
+
+- `notifications`: one row per person per alert, with when it was read or cleared
+- `notification_settings`: each person's choices
+- `push_receipts`: alerts waiting to hear whether the phone got them. Rows last a day at most
+
+## When something goes wrong
+
+| What happened | What is saved | What a person does |
+|---|---|---|
+| The phone service is down | The bell row, still waiting to send. The queue tries again, then keeps it in `notify.dead` | Nothing. It is in the bell |
+| The phone dropped the app | The phone is forgotten | Signs in on the app again |
+| The app was built without a phone alert key | The reason, in the server log and in the test alert's answer | Adds the key for that kind of phone |
+| A reminder failed | Nothing is marked done, so the next minute tries it again | Nothing |

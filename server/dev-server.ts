@@ -13,6 +13,8 @@ import { inboundMessageEvent } from './lib/event-key'
 import type { PushSender } from './notifications/expo-push'
 import type { Notify } from './notifications/people-alerts'
 import { runWorkflow } from './jobs/workflow-runner'
+import { startNotifySweeper } from './jobs/notify-sweeper'
+import { sendReminders } from './notifications/reminders'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import type { sendChatwootMessage } from './lib/chatwoot-client'
 import { ProviderError } from './lib/provider-call'
@@ -163,6 +165,7 @@ async function main() {
   await prerunWelcomeWorkflow(db)
   const notify: Notify = (alert) => handleNotify({ db, push: noPhones }, { alert })
   startWorkflowSweeper({ db, notify })
+  startNotifySweeper([() => sendReminders({ db, push: noPhones })])
 
   const app = createApp({
     db,

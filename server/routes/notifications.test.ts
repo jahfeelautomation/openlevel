@@ -121,6 +121,8 @@ test('saved settings are used for the next alert', async () => {
 
 test.each([
   [{ timezone: 'Mars/Base' }],
+  [{ remindBefore: 0 }],
+  [{ summaryAt: '8am' }],
   [{ quiet: { from: '9pm', to: '07:00' } }],
   [{ quiet: { from: '25:00', to: '07:00' } }],
   [{ kinds: { nonsense: { push: false } } }],

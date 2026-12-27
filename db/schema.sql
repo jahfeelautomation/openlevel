@@ -1463,6 +1463,13 @@ CREATE INDEX IF NOT EXISTS notifications_by_operator
   ON notifications(operator_id, created_at DESC);
 
 -- Each person's alert choices (server/notifications/settings.ts). No row means everything is on.
+-- One row per alert Expo accepted, until we learn whether the phone got it.
+CREATE TABLE IF NOT EXISTS push_receipts (
+  ticket_id  text PRIMARY KEY,
+  token      text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS notification_settings (
   operator_id text PRIMARY KEY REFERENCES operators(id) ON DELETE CASCADE,
   settings    jsonb NOT NULL DEFAULT '{}'::jsonb,
