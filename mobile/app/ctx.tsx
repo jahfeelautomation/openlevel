@@ -3,6 +3,7 @@ import { api, getSavedLocationId, getToken, removeSavedLocationId, saveLocationI
 import { signInWithGoogle } from '../lib/google'
 import { finishButtons, forgetAlerts, registerForPushNotificationsAsync } from '../lib/push'
 import { forgetFiles } from '../lib/shared-files'
+import { showOnHomeScreen } from '@/lib/home-widget'
 
 interface AuthContextType {
   signIn: (email: string, password: string) => Promise<void>
@@ -66,6 +67,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
 
   const clearSession = () => {
     setSession(null)
+    showOnHomeScreen(null)
     setOperator(null)
     setLocation(null)
     setLocations([])

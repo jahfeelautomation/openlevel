@@ -33,6 +33,7 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "./plugins/live-alerts",
       "expo-router",
       [
         "expo-splash-screen",
@@ -99,7 +100,22 @@
           "faceIDPermission": "OpenLevel can use Face ID to keep your customers private if someone else has your phone."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.jahfeelautomation.openlevel.widgets",
+          "groupIdentifier": "group.com.jahfeelautomation.openlevel",
+          "widgets": [
+            {
+              "name": "Today",
+              "displayName": "Today",
+              "description": "Who is waiting on you, visits, tasks and open deals.",
+              "ios": { "supportedFamilies": ["systemSmall", "systemMedium", "accessoryRectangular"] }
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

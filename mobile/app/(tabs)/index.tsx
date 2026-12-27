@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { ContactSheet } from '@/components/contact-form'
 import { icons } from '@/components/icons'
@@ -7,7 +7,9 @@ import { PickContact } from '@/components/pick-contact'
 import { Heading, Icon, type IconName, LIME, Row, Screen, useLoad } from '@/components/ui'
 import { api } from '@/lib/api'
 import { ago } from '@/lib/format'
+import { showOnHomeScreen } from '@/lib/home-widget'
 import { type Chat, inboxList, inboxRow } from '@/lib/inbox'
+import { useAppLock } from '@/lib/lock-context'
 import { type TodayCard, todayCards } from '@/lib/today'
 import { useSession } from '../ctx'
 
@@ -23,6 +25,7 @@ interface Draft { id: string; conversation_id: string; contact_name: string | nu
 export default function TodayScreen() {
   const router = useRouter()
   const { location, operator } = useSession()
+  const lock = useAppLock()
   const loc = location?.id ?? ''
   const [pick, setPick] = useState<'text' | 'call' | null>(null)
   const [adding, setAdding] = useState(false)
@@ -36,6 +39,7 @@ export default function TodayScreen() {
       api.getDeals(loc),
     ])
     return {
+      business: location?.name ?? '',
       waiting: inboxList(inbox.conversations as Chat[], 'waiting'),
       drafts: ready.drafts as Draft[],
       tasks: tasks.tasks,
@@ -43,6 +47,13 @@ export default function TodayScreen() {
       deals,
     }
   }, [loc])
+
+  const today = on.data
+  const covered = lock.on || lock.locked
+  useEffect(() => {
+    if (!today) return
+    showOnHomeScreen({ business: today.business, cards: todayCards({ ...today, me: operator?.id }), locked: covered })
+  }, [today, covered, operator?.id])
 
   const actions: { label: string; icon: IconName; go: () => void }[] = [
     { label: 'Text', icon: icons.message, go: () => setPick('text') },
