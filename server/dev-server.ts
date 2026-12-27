@@ -7,7 +7,10 @@ import type { SiteStatsSource } from './lib/site-stats'
 import { PgliteDatabase } from './db/pglite-database'
 import { type AppDeps, createApp } from './index'
 import { type ClaudeClient, handleAgentReply } from './jobs/agent-reply'
+import { handleNotify } from './jobs/notify'
 import { dispatchWorkflowEvent } from './jobs/workflow-dispatcher'
+import { inboundMessageEvent } from './lib/event-key'
+import type { PushSender } from './notifications/expo-push'
 import { runWorkflow } from './jobs/workflow-runner'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import type { sendChatwootMessage } from './lib/chatwoot-client'
@@ -143,6 +146,9 @@ async function prerunWelcomeWorkflow(db: PgliteDatabase): Promise<void> {
   }
 }
 
+/** Alerts fill the bell here but never leave this machine. */
+const noPhones: PushSender = async (messages) => messages.map(() => ({ status: 'ok', id: 'dev' }))
+
 async function main() {
   const pg = new PGlite() // in-memory; fresh on every boot
   await pg.exec(SCHEMA)
@@ -169,10 +175,12 @@ async function main() {
     // right here. The sweeper above continues runs after their `wait` steps.
     dispatch: async (e) => {
       await dispatchWorkflowEvent({ db }, e)
+      await handleNotify({ db, push: noPhones }, { event: e })
     },
     // Production queues this job. Here it runs right away.
     onInbound: async (e) => {
       await handleAgentReply({ db, claude: devClaude, sendMessage: devSendMessage }, e)
+      await handleNotify({ db, push: noPhones }, { event: inboundMessageEvent(e) })
     },
   })
 

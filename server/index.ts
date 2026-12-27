@@ -8,11 +8,12 @@ import { createPool } from './db/pool'
 import type { ClaudeClient } from './jobs/agent-reply'
 import {
   enqueueAgentReply,
-  enqueueWorkflowEvent,
   registerAgentReplyWorker,
   registerWorkflowDispatchWorker,
   startBoss,
 } from './jobs/boss'
+import { raiseEvent, registerNotifyWorker } from './jobs/notify'
+import { sendExpoPush } from './notifications/expo-push'
 import type { WorkflowDispatch } from './jobs/workflow-dispatcher'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import { createAnthropicClient } from './lib/anthropic'
@@ -318,11 +319,12 @@ async function bootstrap() {
   // Jobs: pg-boss runs the agent-reply + workflow-dispatch workers; routes and
   // the webhook enqueue onto them.
   const boss = await startBoss(config.DATABASE_URL)
-  const dispatch: WorkflowDispatch = (e) => enqueueWorkflowEvent(boss, e)
+  const dispatch: WorkflowDispatch = (e) => raiseEvent(boss, e)
   // The autonomous agent books/tags through real tools; thread the dispatcher so
   // an agent-booked appointment fires appointment_booked like the public page.
   await registerAgentReplyWorker(boss, { db, claude: createAnthropicClient(), dispatch })
   await registerWorkflowDispatchWorker(boss, { db })
+  await registerNotifyWorker(boss, { db, push: sendExpoPush })
   // Waits and retries are saved in the database; this continues them when due.
   startWorkflowSweeper({ db })
   // Instagram and Messenger: does nothing for a location until an owner connects it and turns it on.
@@ -362,7 +364,7 @@ async function bootstrap() {
         contactId: e.contactId,
         messageId: e.messageId,
       })
-      await enqueueWorkflowEvent(boss, inboundMessageEvent(e))
+      await raiseEvent(boss, inboundMessageEvent(e))
       // Nudge the Hub Android app out-of-process: a fresh inbound just landed.
       // Fire-and-forget — a down/unconfigured gateway must never block ingestion.
       void notifyPush(
