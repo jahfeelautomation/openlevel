@@ -37,6 +37,16 @@ export function pushTokensRoute(deps: { db: Database }) {
     },
   )
 
+  // The app removes its own phone at sign-out. The address goes in the body because
+  // Expo addresses contain brackets, and a web address can end up in server logs.
+  app.post('/remove', zValidator('json', z.object({ token: z.string() })), async (c) => {
+    await deps.db.query(`DELETE FROM push_tokens WHERE operator_id = $1 AND token = $2`, [
+      c.get('operatorId'),
+      c.req.valid('json').token,
+    ])
+    return c.json({ ok: true })
+  })
+
   app.delete(
     '/:token',
     async (c) => {

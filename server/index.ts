@@ -213,7 +213,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.use('/api/locations', operatorAuth(deps.sessionSecret))
   app.route('/api/locations', locationsRoute({ db: deps.db }))
 
-  app.use('/api/push-tokens', operatorAuth(deps.sessionSecret))
+  // The /* also covers /api/push-tokens itself, so removing a phone is signed in too.
+  app.use('/api/push-tokens/*', operatorAuth(deps.sessionSecret))
   app.route('/api/push-tokens', pushTokensRoute({ db: deps.db }))
 
   app.use('/api/loc/:loc/*', operatorAuth(deps.sessionSecret))
