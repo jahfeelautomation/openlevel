@@ -167,6 +167,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
         triggerType: 'contact_created',
         contactId: contact.id,
         eventKey: eventKey('contact_created', 'contact', contact.id),
+        actorId: c.get('operatorId'),
       })
     }
     return c.json({ ok: true, contact }, 201)
@@ -409,9 +410,10 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
     // the time it was first marked done, so marking it done again starts nothing new,
     // and if the first start failed, marking it done again starts it.
     if (c.req.valid('json').completed === true && task.completed_at) {
-      await deps.dispatch?.(
-        taskCompletedEvent(loc, { id: task.id, contact_id: task.contact_id, completed_at: task.completed_at }),
-      )
+      await deps.dispatch?.({
+        ...taskCompletedEvent(loc, { id: task.id, contact_id: task.contact_id, completed_at: task.completed_at }),
+        actorId: c.get('operatorId'),
+      })
     }
     return c.json({ ok: true, task })
   })
@@ -439,7 +441,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
     )
     if (!contact) return c.json({ error: 'not found' }, 404)
     // Only a tag the contact didn't have starts the "Tag added" automations.
-    if (addId) await deps.dispatch?.(tagAddedEvent(loc, contact.id, tag, addId))
+    if (addId) await deps.dispatch?.({ ...tagAddedEvent(loc, contact.id, tag, addId), actorId: c.get('operatorId') })
     return c.json({ ok: true, contact })
   })
 

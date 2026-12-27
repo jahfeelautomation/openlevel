@@ -4,10 +4,11 @@ import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { recordFinishedCall } from '../lib/call-triggers'
 import { hangupTwiml, inboundSettings, openNow, ringTwiml, twilioMediaUrl, voicemailTwiml } from '../lib/inbound-calls'
-import { normalizePhone } from '../lib/contact-match'
+import { callerPhone } from '../lib/contact-match'
 import { missedCallTextback } from '../lib/missed-call-textback'
 import { publicOrigin } from '../lib/public-origin'
 import { admitTwilio } from '../lib/twilio-webhook'
+import type { Notify } from '../notifications/people-alerts'
 import { CallsRepo } from '../repos/calls-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 
@@ -17,6 +18,7 @@ const xmlResponse = (c: { text: (b: string, s: 200, h: Record<string, string>) =
 export interface InboundVoiceDeps {
   db: Database
   dispatch?: WorkflowDispatch
+  notify?: Notify
   /** Injectable for tests: the HTTP call to Twilio for the missed-call text. */
   fetchImpl?: typeof fetch
   /** Injectable for tests: the clock. */
@@ -81,12 +83,13 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
           durationSeconds: Number.isFinite(secs) && secs > 0 ? secs : null,
         })
         // A first-time caller who was answered is a contact too, so the call is on a contact and starts automations.
-        if (!call.contact_id && call.from_number) {
-          const contact = await new ContactsRepo(deps.db, a.locationId).upsertByMatch({ phone: normalizePhone(call.from_number) }, 'twilio-call')
+        const phone = callerPhone(call.from_number)
+        if (!call.contact_id && phone) {
+          const contact = await new ContactsRepo(deps.db, a.locationId).upsertByMatch({ phone }, 'twilio-call')
           await calls.linkContact(call.id, contact.id)
           call = { ...call, contact_id: contact.id }
         }
-        await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch)
+        await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch, deps.notify)
       }
       return xmlResponse(c, hangupTwiml())
     }
@@ -116,15 +119,16 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
     // The caller is a contact before the history row is written, so an unknown caller's message is on a contact too.
     // Nothing after this point may stop the history row or the hang-up: a failed text-back is only a missing text.
     try {
-      if (call.from_number) {
-        const contact = await new ContactsRepo(deps.db, a.locationId).upsertByMatch({ phone: normalizePhone(call.from_number) }, 'twilio-call')
+      const phone = callerPhone(call.from_number)
+      if (phone) {
+        const contact = await new ContactsRepo(deps.db, a.locationId).upsertByMatch({ phone }, 'twilio-call')
         await calls.linkContact(call.id, contact.id)
+        await missedCallTextback(deps.db, a.locationId, call, { fetchImpl: deps.fetchImpl, now: deps.now?.() })
       }
-      await missedCallTextback(deps.db, a.locationId, call, { fetchImpl: deps.fetchImpl, now: deps.now?.() })
     } catch (err) {
       console.error('inbound call follow-up failed', err instanceof Error ? err.message : 'unknown error')
     }
-    await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch)
+    await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch, deps.notify)
     return xmlResponse(c, hangupTwiml())
   })
 
@@ -142,7 +146,7 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
       status: 'voicemail',
       transcript: text,
     })
-    await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch)
+    await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch, deps.notify)
     return c.json({ ok: true })
   })
 

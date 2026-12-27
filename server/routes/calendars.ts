@@ -204,6 +204,7 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
         triggerType: 'appointment_booked',
         contactId: appointment.contact_id ?? null,
         eventKey: eventKey('appointment_booked', 'appointment', appointment.id),
+        actorId: c.get('operatorId'),
       })
       return c.json({ ok: true, appointment }, 201)
     },

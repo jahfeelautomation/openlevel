@@ -13,6 +13,16 @@ export function normalizePhone(raw: string): string {
   return '+' + digits
 }
 
+// What Twilio sends for a caller who hid their number: ANONYMOUS, RESTRICTED, UNKNOWN, BLOCKED and UNAVAILABLE spelled
+// on a phone keypad.
+const HIDDEN_CALLERS = new Set(['266696687', '7378742833', '8656696', '2562533', '86282452253'])
+
+/** The number someone called from, or null when they hid it, so a hidden call never becomes a blank contact. */
+export function callerPhone(raw: string | null | undefined): string | null {
+  const digits = (raw ?? '').replace(/\D/g, '')
+  return raw && digits && !HIDDEN_CALLERS.has(digits) ? normalizePhone(raw) : null
+}
+
 export function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase()
 }

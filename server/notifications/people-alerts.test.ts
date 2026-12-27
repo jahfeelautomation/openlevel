@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { createApp } from '../index'
 import { handleAgentReply } from '../jobs/agent-reply'
+import type { WorkflowEvent } from '../jobs/workflow-dispatcher'
 import { createSession } from '../lib/session'
 import { SESSION_COOKIE } from '../middleware/auth'
 import { ReviewRequestsRepo } from '../repos/review-requests-repo'
@@ -29,9 +30,11 @@ async function shop(notify?: (a: Alert) => Promise<void>) {
        VALUES ('a1','shop','k1','c1','Roof check','2027-01-05T15:00:00Z','2027-01-05T16:00:00Z')`,
   )
   const alerts: Alert[] = []
+  const events: WorkflowEvent[] = []
   const app = createApp({
     db, sessionSecret: SECRET, webhookSecret: 'hook', secure: false,
     notify: notify ?? (async (a) => { alerts.push(a) }),
+    dispatch: async (e) => { events.push(e) },
   })
   const call = async (method: string, path: string, body?: unknown, who = 'zoe') => {
     const res = await app.request(path.startsWith('/') ? path : `/api/loc/shop/${path}`, {
@@ -41,7 +44,7 @@ async function shop(notify?: (a: Alert) => Promise<void>) {
     })
     return { status: res.status, json: (await res.json().catch(() => null)) as any }
   }
-  return { db, alerts, call }
+  return { db, alerts, events, call }
 }
 
 const toAl = { locationId: 'shop', actorId: 'zoe', onlyTo: ['al'] }
@@ -162,4 +165,28 @@ test('an alert that cannot be raised never breaks the work itself', async () => 
   expect((await call('PUT', 'contacts/c1/owner', { ownerId: 'al' })).status).toBe(200)
   expect(await db.query("SELECT owner_id FROM contacts WHERE id = 'c1'")).toEqual([{ owner_id: 'al' }])
   expect(log).toHaveBeenCalledOnce()
+})
+
+// The person who did it is named on the event, so they are never alerted about their own work.
+test.each([
+  ['books an appointment', 'appointment_booked', 'POST', 'calendars/appointments',
+    { calendarId: 'k1', contactId: 'c1', title: 'Visit', startsAt: '2027-02-05T15:00:00Z', endsAt: '2027-02-05T16:00:00Z' }],
+  ['adds a contact', 'contact_created', 'POST', 'contacts', { name: 'New Person' }],
+  ['tags a contact', 'tag_added', 'POST', 'contacts/c1/tags', { tag: 'vip' }],
+  ['finishes a task', 'task_completed', 'PATCH', 'contacts/c1/tasks/t1', { completed: true }],
+  ['adds a deal', 'opportunity_created', 'POST', 'opportunities', { pipelineId: 'p1', stageId: 's1', contactId: 'c1', name: 'Fence' }],
+  ['moves a deal', 'deal_stage_changed', 'PATCH', 'opportunities/d1', { stageId: 's2' }],
+  ['wins a deal', 'deal_status_changed', 'PATCH', 'opportunities/d1', { status: 'won' }],
+  ['records a payment', 'payment_received', 'POST', 'invoices/i1/record-payment', {}],
+  ['confirms an assistant change', 'tag_added', 'POST', 'assistant/confirm', { verb: 'tag_contact', params: { contactId: 'c1', tag: 'vip' } }],
+])('when someone %s, the event says who did it', async (_what, triggerType, method, path, body) => {
+  const { db, events, call } = await shop()
+  await db.query("INSERT INTO pipeline_stages (id, location_id, pipeline_id, name, position) VALUES ('s2','shop','p1','Quoted',1)")
+  await db.query("INSERT INTO contact_tasks (id, location_id, contact_id, title) VALUES ('t1','shop','c1','Call back')")
+  await db.query(
+    `INSERT INTO invoices (id, location_id, contact_id, number, status, items)
+       VALUES ('i1','shop','c1','INV-1','sent','[{"description":"Visit","quantity":1,"unit_amount":5000}]')`,
+  )
+  expect((await call(method, path, body)).status).toBeLessThan(300)
+  expect(events).toMatchObject([{ triggerType, actorId: 'zoe' }])
 })

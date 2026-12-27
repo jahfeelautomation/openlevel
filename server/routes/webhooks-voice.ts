@@ -5,6 +5,7 @@ import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { recordFinishedCall } from '../lib/call-triggers'
 import { deliveredUrl } from '../lib/twilio-signature'
 import { resolveVoiceProvider } from '../lib/voice/resolve'
+import type { Notify } from '../notifications/people-alerts'
 import { CallsRepo } from '../repos/calls-repo'
 
 /**
@@ -23,6 +24,7 @@ import { CallsRepo } from '../repos/calls-repo'
 export function voiceWebhookRoute(deps: {
   db: Database
   dispatch?: WorkflowDispatch
+  notify?: Notify
   /** Injectable for tests — defaults to the real settings+vault resolver. */
   resolveVoice?: typeof resolveVoiceProvider
 }): Hono<AppEnv> {
@@ -61,7 +63,7 @@ export function voiceWebhookRoute(deps: {
       transcript: event.transcript ?? null,
       summary: event.summary ?? null,
     })
-    await recordFinishedCall(deps.db, locationId, call.id, deps.dispatch)
+    await recordFinishedCall(deps.db, locationId, call.id, deps.dispatch, deps.notify)
     return c.json({ ok: true, applied: true, inserted })
   })
 

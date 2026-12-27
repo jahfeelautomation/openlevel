@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FakeDatabase } from '../../db/fake-database'
+import type { Alert } from '../../notifications/deliver'
 import type { ResolvedReviewSource } from './resolve'
 import { syncReviews } from './review-sync'
 
@@ -90,5 +91,37 @@ describe('syncReviews', () => {
     const results = await syncReviews({ db, resolveSource }, 'locA')
     expect(results[0]).toEqual({ source: 'google', ok: true, imported: 0, updated: 0 })
     expect(db.calls).toHaveLength(0) // nothing fabricated
+  })
+})
+
+describe('alerts for reviews that came in', () => {
+  const review = (id: string, rating: number, body: string | null, reviewerName: string | null) =>
+    ({ externalId: id, rating, body, reviewerName, createdAt: null })
+  async function sync(reviews: ReturnType<typeof review>[], inserted: boolean[]) {
+    const db = new FakeDatabase()
+    reviews.forEach((r, i) => db.enqueue([{
+      id: `rv${i}`, location_id: 'locA', contact_id: null, rating: r.rating, body: r.body, reviewer_name: r.reviewerName, inserted: inserted[i],
+    }]))
+    const alerts: Alert[] = []
+    const resolveSource = resolverFor({
+      google: { ok: true, reviewSource: { source: 'google', fetchReviews: async () => reviews } },
+      facebook: { ok: false, reason: 'not connected' },
+    })
+    await syncReviews({ db, resolveSource, notify: async (a) => void alerts.push(a), by: 'zoe' }, 'locA')
+    return alerts
+  }
+
+  it('one new review says who and what, and leaves out the person who pressed Sync', async () => {
+    const alerts = await sync([review('g1', 5, 'Great work', 'Mia'), review('g2', 4, null, null)], [true, false])
+    expect(alerts).toMatchObject([{ kind: 'review', actorId: 'zoe', title: '5 star review from Mia', body: 'Great work', target: { screen: 'reviews' } }])
+  })
+
+  it('a first import of many is one alert, not one each', async () => {
+    const alerts = await sync([review('g1', 5, 'a', 'Mia'), review('g2', 2, 'b', 'Bo'), review('g3', 4, 'c', 'Cy')], [true, true, true])
+    expect(alerts).toMatchObject([{ kind: 'review', actorId: 'zoe', title: '3 new reviews', body: 'Lowest is 2 stars', target: { screen: 'reviews' } }])
+  })
+
+  it('nothing new is no alert', async () => {
+    expect(await sync([review('g1', 5, 'a', 'Mia')], [false])).toEqual([])
   })
 })

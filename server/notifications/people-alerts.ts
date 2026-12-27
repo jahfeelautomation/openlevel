@@ -1,7 +1,8 @@
 import { nanoid } from 'nanoid'
 import type { Database } from '../db/database'
+import type { WorkflowEvent } from '../jobs/workflow-dispatcher'
 import type { Alert } from './deliver'
-import { join, money, oneLine, PERSON, type Person, reach, whenText, who } from './from-event'
+import { alertForEvent, join, money, oneLine, PERSON, type Person, reach, whenText, who } from './from-event'
 import { loadSettings, DEFAULT_TIMEZONE } from './settings'
 
 // Alerts for things people (or the AI) do in the app that no automation event covers.
@@ -45,17 +46,18 @@ export async function assigneeBefore(deps: Deps, what: Assignable, loc: string, 
 /** Tell the new person, and only them, that something is now theirs. */
 export async function tellAssigned(
   deps: Deps,
-  a: { what: Assignable; loc: string; id: string; to: string | null | undefined; before?: string | null; by: string },
+  a: { what: Assignable; loc: string; id: string; to: string | null | undefined; before?: string | null; by?: string; eventKey?: string },
 ): Promise<void> {
   const { what, loc, id, to, by } = a
   if (!to || to === (a.before ?? null)) return
   await tell(deps, async () => {
-    const [actor] = await deps.db.query<{ name: string | null }>('SELECT name FROM operators WHERE id = $1', [by])
+    const [actor] = by ? await deps.db.query<{ name: string | null }>('SELECT name FROM operators WHERE id = $1', [by]) : []
+    const giver = by ? actor?.name?.trim() || 'Someone' : 'An automation'
     return {
       locationId: loc, kind: what === 'task' ? 'task_assigned' : 'assigned',
       // Made fresh each time: giving it back later alerts again, a retry of this one does not.
-      eventKey: `assigned:${what}:${id}:${nanoid()}`,
-      title: oneLine(`${actor?.name?.trim() || 'Someone'} ${ASSIGNED[what].words}`),
+      eventKey: a.eventKey ?? `assigned:${what}:${id}:${nanoid()}`,
+      title: oneLine(`${giver} ${ASSIGNED[what].words}`),
       body: await assignedBody(deps.db, what, loc, id, to),
       target: { screen: what, id }, actorId: by, onlyTo: [to],
     }
@@ -116,9 +118,32 @@ export async function tellBookingChanged(
   })
 }
 
+export interface NewReview {
+  id: string; contact_id: string | null; rating: number; body: string | null; reviewer_name: string | null
+}
+
+/** A first import can bring in years of reviews, so more than one is told as one alert. */
+export async function tellReviews(deps: Deps, loc: string, reviews: NewReview[], actorId?: string): Promise<void> {
+  if (reviews.length <= 1) {
+    if (reviews[0]) await tellReview(deps, loc, reviews[0], actorId)
+    return
+  }
+  const lowest = Math.min(...reviews.map((r) => r.rating))
+  await tell(deps, async () => ({
+    locationId: loc, kind: 'review', eventKey: `reviews:${nanoid()}`,
+    title: `${reviews.length} new reviews`, body: `Lowest is ${lowest} ${lowest === 1 ? 'star' : 'stars'}`,
+    target: { screen: 'reviews' }, actorId,
+  }))
+}
+
+/** For something the team must hear about that starts no automation, worded the same as when it does. */
+export async function tellEvent(deps: Deps, event: WorkflowEvent): Promise<void> {
+  await tell(deps, () => alertForEvent(deps.db, event))
+}
+
 export async function tellReview(
   deps: Deps, loc: string,
-  review: { id: string; contact_id: string | null; rating: number; body: string | null; reviewer_name: string | null },
+  review: NewReview, actorId?: string,
 ): Promise<void> {
   await tell(deps, async () => {
     const [person] = review.contact_id
@@ -128,7 +153,7 @@ export async function tellReview(
       locationId: loc, kind: 'review', eventKey: `review:${review.id}`,
       title: oneLine(`${review.rating} star review from ${review.reviewer_name || (person ? who(person) : 'a customer')}`),
       body: oneLine(review.body) || 'They left no comment',
-      target: { screen: 'reviews' }, assigneeId: person?.p_owner,
+      target: { screen: 'reviews' }, assigneeId: person?.p_owner, actorId,
     }
   })
 }

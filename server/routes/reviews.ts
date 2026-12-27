@@ -7,6 +7,7 @@ import type { Database } from '../db/database'
 import { reviewStats } from '../lib/review-math'
 import { REVIEW_SYNC_SOURCES, resolveReviewSource } from '../lib/reviews/resolve'
 import { syncReviews } from '../lib/reviews/review-sync'
+import type { Notify } from '../notifications/people-alerts'
 import { ReviewRequestsRepo } from '../repos/review-requests-repo'
 import { ReviewsRepo } from '../repos/reviews-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
@@ -51,6 +52,7 @@ export function reviewsRoute(deps: {
   db: Database
   /** Injectable for tests — defaults to the real settings+vault resolver. */
   resolveReviews?: typeof resolveReviewSource
+  notify?: Notify
 }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
   const resolveReviews = deps.resolveReviews ?? resolveReviewSource
@@ -90,7 +92,7 @@ export function reviewsRoute(deps: {
   // `results`, so one unconnected platform never masks the other's real import.
   app.post('/sync', async (c) => {
     const loc = c.get('locationId')
-    const results = await syncReviews({ db: deps.db, resolveSource: resolveReviews }, loc)
+    const results = await syncReviews({ db: deps.db, resolveSource: resolveReviews, notify: deps.notify, by: c.get('operatorId') }, loc)
     return c.json({ ok: true, results })
   })
 

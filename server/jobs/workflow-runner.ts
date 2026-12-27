@@ -9,6 +9,7 @@ import {
   planSend,
   unsubscribeLink,
 } from '../lib/sending/automation-send'
+import { type Notify, tellAssigned } from '../notifications/people-alerts'
 import { type Contact, ContactsRepo } from '../repos/contacts-repo'
 import { CustomValuesRepo } from '../repos/custom-values-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
@@ -45,6 +46,8 @@ export interface WorkflowRunnerDeps {
   publicOrigin?: string
   /** How long to wait for a provider before calling a send uncertain. */
   sendTimeoutMs?: number
+  /** Tells a teammate that an automation made them the owner. */
+  notify?: Notify
 }
 
 /** Tries a step gets, counting ones where the worker died, before its run fails. */
@@ -498,6 +501,12 @@ async function executeRun(
       // which case hold does nothing.
       if (!saved) return orCurrent(await runsRepo.hold(claim(), now()))
       run = saved
+      if (effect?.kind === 'assign_owner') {
+        await tellAssigned(deps, {
+          what: 'contact', loc: run.location_id, id: effect.contactId, to: effect.operatorId,
+          eventKey: `assigned:contact:${effect.contactId}:run:${run.id}:${position}`,
+        })
+      }
       contact = withTagChange(contact, effect)
       position += 1
       attempts = 1

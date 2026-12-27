@@ -189,14 +189,14 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // Voice-provider webhooks (Twilio status callbacks / Vapi call reports).
   // Signature-verified per location; events keep the call log honest.
   app.route('/api/public/voice/dialer', dialerWebhookRoute({ db: deps.db }))
-  app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch }))
-  app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
+  app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
   // Twilio text webhooks (a customer's text, and the carrier's delivery word). Signature-verified per location,
   // and 404 until an owner switches texting on (workflows/two-way-sms/CONTEXT.md).
   app.route('/api/public/sms', smsWebhookRoute({ db: deps.db, onInbound: deps.onInbound, dispatch: deps.dispatch }))
   // Instagram and Messenger: deliveries and the return from the Facebook sign-in. No onInbound and no dispatch, so
-  // nothing is drafted, automated or sent (workflows/social-inbox/CONTEXT.md).
-  const meta = { db: deps.db, sessionSecret: deps.sessionSecret, metaFetch: deps.metaFetch }
+  // nothing is drafted, automated or sent. The team is still alerted (workflows/social-inbox/CONTEXT.md).
+  const meta = { db: deps.db, sessionSecret: deps.sessionSecret, metaFetch: deps.metaFetch, notify: deps.notify }
   app.route('/api/public/meta', metaWebhookRoute(meta))
 
   // The Acme Hub federation surface. Mounted OUTSIDE the operator-session
@@ -279,7 +279,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/calls', callsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/dialer', dialerRoute({ db: deps.db }))
   app.route('/api/loc/:loc/phone-numbers', phoneNumbersRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/reviews', reviewsRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/reviews', reviewsRoute({ db: deps.db, notify: deps.notify }))
   app.route('/api/loc/:loc/courses', coursesRoute({ db: deps.db }))
   app.route('/api/loc/:loc/blog', blogRoute({ db: deps.db }))
   app.route('/api/loc/:loc/communities', communitiesRoute({ db: deps.db }))
@@ -328,10 +328,10 @@ async function bootstrap() {
   // The autonomous agent books/tags through real tools; thread the dispatcher so
   // an agent-booked appointment fires appointment_booked like the public page.
   await registerAgentReplyWorker(boss, { db, claude: createAnthropicClient(), dispatch, notify })
-  await registerWorkflowDispatchWorker(boss, { db })
+  await registerWorkflowDispatchWorker(boss, { db, notify })
   await registerNotifyWorker(boss, { db, push: sendExpoPush })
   // Waits and retries are saved in the database; this continues them when due.
-  startWorkflowSweeper({ db })
+  startWorkflowSweeper({ db, notify })
   // Instagram and Messenger: does nothing for a location until an owner connects it and turns it on.
   startMetaSweeper({ db })
 

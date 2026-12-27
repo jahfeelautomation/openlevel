@@ -84,6 +84,7 @@ export function opportunitiesRoute(deps: {
       triggerType: 'opportunity_created',
       contactId: opportunity.contact_id ?? null,
       eventKey: eventKey('opportunity_created', 'opportunity', opportunity.id),
+      actorId: c.get('operatorId'),
     })
     await tellAssigned(deps, { what: 'deal', loc, id: opportunity.id, to: input.assignee, by: c.get('operatorId') })
     return c.json({ ok: true, opportunity }, 201)
@@ -133,14 +134,14 @@ export function opportunitiesRoute(deps: {
       opportunity = moved.opportunity
       // Only a move into a different stage starts the "Deal moved to a stage" automations.
       if (moved.opportunity && moved.moveId) {
-        await deps.dispatch?.(dealStageEvent(loc, moved.opportunity, moved.moveId))
+        await deps.dispatch?.({ ...dealStageEvent(loc, moved.opportunity, moved.moveId), actorId: c.get('operatorId') })
       }
     } else if (body.status !== undefined) {
       const changed = await repo.setStatusReporting(id, body.status, 'manual', lostReason?.trim() || null)
       opportunity = changed.opportunity
       // Only a change to a different status starts the "Deal status changed" automations.
       if (changed.opportunity && changed.changeId) {
-        await deps.dispatch?.(dealStatusEvent(loc, changed.opportunity, changed.changeId))
+        await deps.dispatch?.({ ...dealStatusEvent(loc, changed.opportunity, changed.changeId), actorId: c.get('operatorId') })
       }
     } else {
       const before = await assigneeBefore(deps, 'deal', loc, id)

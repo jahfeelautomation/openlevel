@@ -6,6 +6,7 @@ import { Hono } from 'hono'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import type { Alert } from '../notifications/deliver'
 import { PgliteDatabase } from '../db/pglite-database'
 import { type WorkflowEvent, dispatchWorkflowEvent } from '../jobs/workflow-dispatcher'
 import { TRIGGER_LABELS, TRIGGER_TYPES } from '../lib/automation-vocab'
@@ -47,6 +48,8 @@ async function setup() {
   await setPhoneFeature(db, LOC, 'inbound_calls', true, 'own')
   await setPhoneFeature(db, LOC, 'texting', true, 'own')
   const events: WorkflowEvent[] = []
+  const alerts: Alert[] = []
+  const notify = async (a: Alert) => void alerts.push(a)
   const dispatch = async (e: WorkflowEvent) => {
     events.push(e)
     await dispatchWorkflowEvent({ db }, e)
@@ -60,9 +63,9 @@ async function setup() {
     ids[t] = wf.id
   }
   const voice = new Hono<AppEnv>()
-  voice.route('/api/public/voice/inbound', inboundVoiceRoute({ db, dispatch, now: () => new Date('2026-12-08T17:00:00Z') }))
-  const app = createApp({ db, sessionSecret: 's', webhookSecret: 'w', secure: false, dispatch })
-  return { db, voice, app, events, ids }
+  voice.route('/api/public/voice/inbound', inboundVoiceRoute({ db, dispatch, notify, now: () => new Date('2026-12-08T17:00:00Z') }))
+  const app = createApp({ db, sessionSecret: 's', webhookSecret: 'w', secure: false, dispatch, notify })
+  return { db, voice, app, events, alerts, ids }
 }
 type Ctx = Awaited<ReturnType<typeof setup>>
 
@@ -144,6 +147,27 @@ test('the status callback of the existing call webhook cannot start a second run
   expect(await recordFinishedCall(ctx.db, LOC, id, (e) => dispatchWorkflowEvent({ db: ctx.db }, e).then(() => undefined))).toBe(false)
   expect(await runs(ctx.db, ctx.ids.voicemail_left!)).toBe(1)
   expect(await runs(ctx.db, ctx.ids.call_received!)).toBe(0)
+})
+
+// Twilio sends a word, or that word spelled on a phone keypad, when the caller hides their number.
+test.each(['anonymous', '+266696687'])('a missed call from a hidden number (%s) makes no blank contact and still alerts the team', async (From) => {
+  const ctx = await setup()
+  const before = await ctx.db.query('SELECT id FROM contacts')
+  const hidden = { CallSid: 'CA9', From }
+  await post(ctx.voice, VOICE, call(hidden))
+  await post(ctx.voice, `${VOICE}/voicemail-done`, call({ ...hidden, RecordingDuration: '0' }))
+  expect(ctx.events).toEqual([])
+  expect(ctx.alerts).toMatchObject([{ locationId: LOC, kind: 'missed_call', target: { screen: 'calls' } }])
+  expect(`${ctx.alerts[0]!.title} ${ctx.alerts[0]!.body}`).toContain('Unknown caller')
+  expect(await ctx.db.query('SELECT id FROM contacts')).toEqual(before)
+})
+
+test('a missed call from a contact is left to its event, so the team is not alerted twice', async () => {
+  const ctx = await setup()
+  await post(ctx.voice, VOICE, call())
+  await post(ctx.voice, `${VOICE}/voicemail-done`, call({ RecordingDuration: '0' }))
+  expect(keys(ctx)).toHaveLength(1)
+  expect(ctx.alerts).toEqual([])
 })
 
 // ---- text_failed ----

@@ -63,8 +63,14 @@ export function assistantRoute(deps: AssistantRouteDeps): Hono<AppEnv> {
   app.post('/confirm', zValidator('json', confirmSchema), async (c) => {
     const loc = c.get('locationId')
     const { verb, params } = c.req.valid('json')
+    const { dispatch } = deps
+    const actorId = c.get('operatorId')
     const result = await confirmOperatorWrite(
-      { db: deps.db, locationId: loc, sendText: deps.sendText, workflowDispatch: deps.dispatch },
+      {
+        db: deps.db, locationId: loc, sendText: deps.sendText,
+        // The person who confirmed it did it, so they are not alerted about it.
+        workflowDispatch: dispatch && ((event) => dispatch({ ...event, actorId })),
+      },
       { verb, params },
     )
     if (!result.ok) return c.json({ error: result.message }, result.status)

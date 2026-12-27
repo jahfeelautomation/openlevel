@@ -1,5 +1,6 @@
 import type { Database } from '../db/database'
 import type { WorkflowEvent } from '../jobs/workflow-dispatcher'
+import { callerPhone } from '../lib/contact-match'
 import { invoiceTotalCents } from '../lib/invoice-math'
 import { formatMoneyCents, proposalTotalCents, readLineItems } from '../lib/proposal-math'
 import { isTestSubmission } from '../lib/sending/lead-alert'
@@ -161,7 +162,7 @@ export async function alertForEvent(db: Database, event: WorkflowEvent): Promise
           WHERE k.location_id = $1 AND k.id = $2`,
       )
       if (!k) return null
-      const number = phoneText(k.from_number)
+      const number = phoneText(callerPhone(k.from_number))
       const caller = k.p_name || number || 'Unknown caller'
       const voicemail = event.triggerType === 'voicemail_left'
       return make({

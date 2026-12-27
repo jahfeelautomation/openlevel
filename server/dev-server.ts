@@ -161,9 +161,8 @@ async function main() {
 
   await seedDatabase(db)
   await prerunWelcomeWorkflow(db)
-  startWorkflowSweeper({ db })
-
   const notify: Notify = (alert) => handleNotify({ db, push: noPhones }, { alert })
+  startWorkflowSweeper({ db, notify })
 
   const app = createApp({
     db,
