@@ -41,6 +41,8 @@ const patchApptSchema = z
     startsAt: z.string().datetime().optional(),
     endsAt: z.string().datetime().optional(),
     status: z.enum(APPOINTMENT_STATUS).optional(),
+    /** The status the person was looking at. A phone alert can be hours old. */
+    was: z.enum(APPOINTMENT_STATUS).optional(),
   })
   // Only enforce ordering when a reschedule supplies both ends; a status-only
   // patch leaves both undefined and passes untouched.
@@ -210,6 +212,11 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
     },
   )
 
+  app.get('/appointments/:id', async (c) => {
+    const appointment = await new AppointmentsRepo(deps.db, c.get('locationId')).get(c.req.param('id'))
+    return appointment ? c.json({ appointment }) : c.json({ error: 'This appointment was not found.' }, 404)
+  })
+
   // Change the times, the status, or both. A change saves all of its parts or
   // none. Rules: workflows/appointments/CONTEXT.md.
   app.patch(
@@ -230,7 +237,9 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
         )
 
       const repo = new AppointmentsRepo(deps.db, loc)
-      const before = deps.notify ? await repo.get(id) : undefined
+      const before = deps.notify || body.was ? await repo.get(id) : undefined
+      if (body.was && before && before.status !== body.was)
+        return c.json({ error: 'This appointment has changed since. Nothing was changed.' }, 409)
       let appointment: Appointment | undefined
       try {
         appointment = await repo.edit(id, body)

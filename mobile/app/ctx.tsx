@@ -1,7 +1,7 @@
 import { useContext, createContext, type PropsWithChildren, useState, useEffect } from 'react'
 import { api, getSavedLocationId, getToken, removeSavedLocationId, saveLocationId, setSignedOutHandler } from '../lib/api'
 import { signInWithGoogle } from '../lib/google'
-import { registerForPushNotificationsAsync } from '../lib/push'
+import { finishButtons, forgetAlerts, registerForPushNotificationsAsync } from '../lib/push'
 
 interface AuthContextType {
   signIn: (email: string, password: string) => Promise<void>
@@ -38,6 +38,17 @@ export function useSession() {
   return value
 }
 
+/** Turns alerts on for this phone. Never stops anyone from using the app. */
+async function startAlerts() {
+  try {
+    await finishButtons()
+    const pushToken = await registerForPushNotificationsAsync()
+    if (pushToken) await api.registerPushToken(pushToken)
+  } catch (e) {
+    console.warn('Push registration failed', e)
+  }
+}
+
 export function SessionProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<string | null>(null)
   const [operator, setOperator] = useState<any | null>(null)
@@ -64,12 +75,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
     await applyLocations(locRes.locations)
     setOperator(data.operator)
     setSession(data.token)
-    try {
-      const pushToken = await registerForPushNotificationsAsync()
-      if (pushToken) await api.registerPushToken(pushToken)
-    } catch (e) {
-      console.warn('Push registration failed', e)
-    }
+    void startAlerts()
   }
 
   useEffect(() => {
@@ -85,12 +91,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
           await applyLocations(locRes.locations)
           setOperator(meRes.operator)
           setSession(token)
-          try {
-            const pushToken = await registerForPushNotificationsAsync()
-            if (pushToken) await api.registerPushToken(pushToken)
-          } catch (e) {
-            console.warn('Push registration failed', e)
-          }
+          void startAlerts()
         }
       } catch (e) {
         // Token invalid or network error
@@ -115,6 +116,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
         },
         signOut: () => {
           clearSession()
+          forgetAlerts().catch(() => {})
           removeSavedLocationId().catch(() => {})
           api.logout().catch(() => {})
         },
