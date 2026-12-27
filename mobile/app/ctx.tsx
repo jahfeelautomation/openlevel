@@ -2,6 +2,7 @@ import { useContext, createContext, type PropsWithChildren, useState, useEffect 
 import { api, getSavedLocationId, getToken, removeSavedLocationId, saveLocationId, setSignedOutHandler } from '../lib/api'
 import { signInWithGoogle } from '../lib/google'
 import { finishButtons, forgetAlerts, registerForPushNotificationsAsync } from '../lib/push'
+import { forgetFiles } from '../lib/shared-files'
 
 interface AuthContextType {
   signIn: (email: string, password: string) => Promise<void>
@@ -117,6 +118,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
         signOut: () => {
           clearSession()
           forgetAlerts().catch(() => {})
+          forgetFiles()
           removeSavedLocationId().catch(() => {})
           api.logout().catch(() => {})
         },

@@ -1,134 +1,350 @@
-import { useEffect, useState, useRef } from 'react'
-import { View, Text, FlatList, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { SymbolView } from 'expo-symbols'
-import { useSession } from '../../app/ctx'
-import { api } from '../../lib/api'
-import { messageStatusLabel } from '../../lib/message-status'
-import { channelLabel, isSocial, socialName } from '../../lib/social'
+import * as Haptics from 'expo-haptics'
+import * as Notifications from 'expo-notifications'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, FlatList, KeyboardAvoidingView, Pressable, Text, TextInput, View } from 'react-native'
 
-export default function ConversationDetail() {
+import { useSession } from '@/app/ctx'
+import { type Attachment, TextedFile } from '@/components/files'
+import { icons } from '@/components/icons'
+import { Button, Choices, Icon, Problem, Row, Screen, Sheet, errorText, useLoad } from '@/components/ui'
+import { api } from '@/lib/api'
+import { dayLabel, timeLabel } from '@/lib/format'
+import { messageStatusLabel } from '@/lib/message-status'
+import { personName, sendKey } from '@/lib/people'
+import { setOpenConversation } from '@/lib/push'
+import { channelLabel, isSocial, socialName } from '@/lib/social'
+
+interface Message {
+  id: string
+  direction: 'inbound' | 'outbound'
+  body: string
+  author_type?: string
+  attachments?: Attachment[] | null
+  created_at: string
+  status?: string | null
+  needs_check?: boolean
+  resolved_at?: string | null
+}
+interface Draft {
+  id: string
+  draft_text: string
+}
+
+/** How often an open conversation looks for new messages, for a phone with alerts switched off. */
+const CHECK_EVERY_MS = 15_000
+
+export default function ConversationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const router = useRouter()
   const { location } = useSession()
-  
-  const [conversation, setConversation] = useState<any>(null)
-  const [messages, setMessages] = useState<any[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [replyBody, setReplyBody] = useState('')
-  const [isSending, setIsSending] = useState(false)
-  const flatListRef = useRef<FlatList>(null)
+  const router = useRouter()
+  const loc = location?.id ?? ''
 
-  const loadData = async () => {
-    if (!location?.id || !id) return
-    try {
-      const data = await api.getConversation(location.id, id)
-      setConversation(data.conversation)
-      setMessages(data.messages || [])
-    } catch (e) {
-      console.warn('Failed to load conversation', e)
-    } finally {
-      setIsLoading(false)
-    }
-  }
+  const on = useLoad(async () => {
+    const [thread, waiting] = await Promise.all([
+      api.getConversation(loc, id),
+      api.get(loc, `conversations/${id}/reply-drafts`),
+    ])
+    return { ...thread, drafts: waiting.drafts as Draft[] }
+  }, [loc, id])
+  const { reload } = on
+  const conversation = on.data?.conversation
+  const contact = conversation?.contact
+  const draft: Draft | undefined = on.data?.drafts?.[0]
 
+  // While this is open its alerts stay quiet and the new message just appears.
+  useFocusEffect(
+    useCallback(() => {
+      setOpenConversation(id)
+      const arrived = Notifications.addNotificationReceivedListener((shown) => {
+        if (shown.request.content.data?.id === id) void reload()
+      })
+      const timer = setInterval(() => {
+        if (AppState.currentState === 'active') void reload()
+      }, CHECK_EVERY_MS)
+      return () => {
+        setOpenConversation(null)
+        arrived.remove()
+        clearInterval(timer)
+      }
+    }, [id, reload]),
+  )
+
+  const [text, setText] = useState('')
+  const [draftOpen, setDraftOpen] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [menu, setMenu] = useState(false)
+  const [team, setTeam] = useState<{ id: string; label: string }[] | null>(null)
+  const key = useRef(sendKey())
+
+  // The AI's draft waits in the box, marked as a draft, until a person sends or drops it.
   useEffect(() => {
-    loadData()
-  }, [location?.id, id])
+    if (draft && draftOpen !== draft.id && !text) {
+      setDraftOpen(draft.id)
+      setText(draft.draft_text)
+    }
+    if (!draft && draftOpen) setDraftOpen(null)
+  }, [draft?.id])
 
-  const handleSend = async () => {
-    if (!replyBody.trim() || isSending || !location?.id || !id) return
-    
-    setIsSending(true)
+  const run = async (name: string, work: () => Promise<unknown>) => {
+    if (busy) return false
+    setBusy(name)
+    setProblem(null)
     try {
-      await api.sendMessage(location.id, id, replyBody)
-      setReplyBody('')
-      loadData()
+      await work()
+      return true
     } catch (e) {
-      console.warn('Failed to send message', e)
-      // A refused message is saved as not sent. Reload so it shows.
-      loadData()
+      setProblem(errorText(e))
+      // No answer at all: keep the key, so trying again cannot send it twice.
+      if (!(e instanceof TypeError)) key.current = sendKey()
+      return false
     } finally {
-      setIsSending(false)
+      setBusy(null)
+      void reload()
     }
   }
 
-  const renderMessage = ({ item }: { item: any }) => {
-    const isOutbound = item.direction === 'outbound'
-    const status = messageStatusLabel(item)
-    return (
-      <View className={`w-full mb-4 px-4 ${isOutbound ? 'items-end' : 'items-start'}`}>
-        <View className={`max-w-[80%] rounded-2xl px-4 py-3 ${isOutbound ? 'bg-brand rounded-br-none' : 'bg-zinc-800 rounded-bl-none'}`}>
-          <Text className="text-white text-base leading-5">{item.body}</Text>
-        </View>
-        <Text className="text-zinc-500 text-xs mt-1">
-          {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-          {status ? <Text className="font-semibold text-amber-400"> · {status}</Text> : null}
-        </Text>
-      </View>
+  const send = async () => {
+    const body = text.trim()
+    if (!body) return
+    const sent = await run('send', () =>
+      draftOpen
+        ? api.change(loc, 'POST', `conversations/${id}/reply-drafts/${draftOpen}/approve`, { text: body })
+        : api.sendMessage(loc, id, body, key.current),
     )
+    if (!sent) return
+    setText('')
+    setDraftOpen(null)
+    key.current = sendKey()
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
   }
 
-  const contactName = socialName(conversation) || conversation?.contact?.name || conversation?.contact?.phones?.[0] || 'Contact'
+  const dropDraft = async () => {
+    if (await run('drop', () => api.change(loc, 'POST', `conversations/${id}/reply-drafts/${draftOpen}/reject`))) {
+      setText('')
+      setDraftOpen(null)
+    }
+  }
+
+  const writeDraft = () =>
+    run('write', async () => {
+      const made = await api.change(loc, 'POST', `conversations/${id}/draft`)
+      setText(made.text)
+      setDraftOpen(made.draft?.id ?? null)
+    })
+
+  const openMenu = async () => {
+    setMenu(true)
+    if (team) return
+    try {
+      const people = await api.get(loc, 'team')
+      setTeam([
+        { id: '', label: 'Nobody' },
+        ...people.team.map((p: { id: string; name: string }) => ({ id: p.id, label: p.name })),
+      ])
+    } catch {
+      setTeam([])
+    }
+  }
+
+  const closed = conversation?.status === 'closed'
+  const cannotSend =
+    conversation && isSocial(conversation)
+      ? `Reply in the ${channelLabel(conversation)} app. OpenLevel cannot send this yet.`
+      : on.data?.textOptedOut
+        ? 'This person texted STOP, so OpenLevel will not text them.'
+        : null
+
+  // Newest first, because the list is drawn from the bottom up.
+  const messages: Message[] = [...(on.data?.messages ?? [])].reverse()
 
   return (
-    <SafeAreaView className="flex-1 bg-zinc-950" edges={['top', 'bottom']}>
-      <View className="px-4 py-3 flex-row items-center border-b border-zinc-800">
-        <TouchableOpacity onPress={() => router.back()} className="mr-3">
-          <SymbolView name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={24} tintColor="#d5eca2" />
-        </TouchableOpacity>
-        <Text className="text-xl font-bold text-white flex-1">{contactName}</Text>
-      </View>
-
-      {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#d5eca2" />
-        </View>
-      ) : (
-        <KeyboardAvoidingView 
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          className="flex-1"
-        >
-          <FlatList
-            ref={flatListRef}
-            data={messages}
-            keyExtractor={(item) => item.id}
-            renderItem={renderMessage}
-            className="flex-1 pt-4"
-            contentContainerStyle={{ paddingBottom: 16 }}
-            onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-          />
-          
-          {isSocial(conversation) ? (
-            <Text className="p-4 border-t border-zinc-800 text-zinc-400 text-sm">
-              Reply in the {channelLabel(conversation)} app. OpenLevel cannot send this yet.
-            </Text>
-          ) : (
-            <View className="p-4 border-t border-zinc-800 flex-row items-end">
-              <TextInput
-                className="flex-1 bg-zinc-900 border border-zinc-800 rounded-2xl px-4 py-3 text-white text-base max-h-32"
-                placeholder="Type a message..."
-                placeholderTextColor="#52525b"
-                multiline
-                value={replyBody}
-                onChangeText={setReplyBody}
-              />
-              <TouchableOpacity 
-                className={`ml-3 w-12 h-12 rounded-full items-center justify-center ${replyBody.trim() ? 'bg-brand' : 'bg-zinc-800'}`}
-                onPress={handleSend}
-                disabled={!replyBody.trim() || isSending}
+    <KeyboardAvoidingView className="flex-1 bg-zinc-950" behavior="padding">
+      <Screen
+        title={(conversation && socialName(conversation)) || personName(contact)}
+        on={on}
+        scroll={false}
+        right={
+          <View className="flex-row">
+            {contact?.phones?.[0] ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Call ${personName(contact)}`}
+                className="w-12 h-12 items-center justify-center"
+                onPress={() => router.push(`/contact/${contact.id}?then=call`)}
               >
-                {isSending ? (
-                  <ActivityIndicator color="white" />
-                ) : (
-                  <SymbolView name={{ ios: 'paperplane.fill', android: 'send', web: 'send' }} size={20} tintColor={replyBody.trim() ? "white" : "#52525b"} />
-                )}
-              </TouchableOpacity>
-            </View>
+                <Icon name={icons.call} color="#ffffff" />
+              </Pressable>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Conversation options"
+              className="w-12 h-12 items-center justify-center"
+              onPress={openMenu}
+            >
+              <Icon name={icons.more} color="#ffffff" />
+            </Pressable>
+          </View>
+        }
+      >
+        <FlatList
+          className="flex-1"
+          contentContainerStyle={{ padding: 16 }}
+          inverted
+          data={messages}
+          keyExtractor={(m) => m.id}
+          keyboardShouldPersistTaps="handled"
+          renderItem={({ item, index }) => {
+            const before = messages[index + 1]
+            const newDay = !before || dayLabel(before.created_at) !== dayLabel(item.created_at)
+            return (
+              <View>
+                {newDay ? (
+                  <Text className="text-zinc-400 text-xs text-center my-3">{dayLabel(item.created_at)}</Text>
+                ) : null}
+                <Bubble
+                  message={item}
+                  loc={loc}
+                  path={`conversations/${id}/messages/${item.id}/files`}
+                  onSettle={(outcome) =>
+                    run('settle', () =>
+                      api.change(loc, 'POST', `conversations/${id}/messages/${item.id}/resolve`, { outcome }),
+                    )
+                  }
+                />
+              </View>
+            )
+          }}
+        />
+
+        <View className="px-4 pt-3 pb-2 border-t border-zinc-800">
+          <Problem text={problem} />
+          {cannotSend ? (
+            <Text className="text-zinc-300 text-sm py-3 text-center">{cannotSend}</Text>
+          ) : (
+            <>
+              {draftOpen ? (
+                <View className="flex-row items-center mb-2">
+                  <Icon name={icons.draft} size={18} />
+                  <Text className="text-lime text-sm flex-1 ml-2">AI draft. Check it, then send.</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    className="min-h-[44px] justify-center px-3"
+                    disabled={!!busy}
+                    onPress={dropDraft}
+                  >
+                    <Text className="text-zinc-300 text-sm font-semibold">Drop it</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              <View className="flex-row items-end">
+                {!text ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Write a reply with AI"
+                    className="w-12 h-12 items-center justify-center mr-1"
+                    disabled={!!busy}
+                    onPress={writeDraft}
+                  >
+                    <Icon name={icons.draft} color={busy === 'write' ? '#71717a' : undefined} />
+                  </Pressable>
+                ) : null}
+                <TextInput
+                  accessibilityLabel="Message"
+                  className="flex-1 bg-zinc-900 text-white rounded-2xl px-4 py-3 text-base min-h-[48px] max-h-40"
+                  placeholder={busy === 'write' ? 'Writing a reply...' : 'Message'}
+                  placeholderTextColor="#a1a1aa"
+                  multiline
+                  value={text}
+                  onChangeText={setText}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Send"
+                  accessibilityState={{ disabled: !text.trim() || !!busy }}
+                  className={`w-12 h-12 rounded-full items-center justify-center ml-2 ${text.trim() && !busy ? 'bg-brand' : 'bg-zinc-800'}`}
+                  disabled={!text.trim() || !!busy}
+                  onPress={send}
+                >
+                  <Icon name={{ ios: 'paperplane.fill', android: 'send', web: 'send' }} size={20} color="#ffffff" />
+                </Pressable>
+              </View>
+            </>
           )}
-        </KeyboardAvoidingView>
-      )}
-    </SafeAreaView>
+        </View>
+      </Screen>
+
+      <Sheet open={menu} title="Conversation" onClose={() => setMenu(false)}>
+        {contact ? (
+          <Row
+            title={`Open ${personName(contact)}`}
+            icon={icons.person}
+            onPress={() => {
+              setMenu(false)
+              router.push(`/contact/${contact.id}`)
+            }}
+          />
+        ) : null}
+        <Text className="text-zinc-400 text-sm font-semibold mt-4 mb-2">Who is handling this</Text>
+        {team?.length ? (
+          <Choices
+            options={team}
+            value={conversation?.assignee ?? ''}
+            onChange={(who) =>
+              run('assign', () => api.change(loc, 'PUT', `conversations/${id}/assignee`, { operatorId: who || null }))
+            }
+          />
+        ) : null}
+        <Button
+          title={closed ? 'Reopen conversation' : 'Close conversation'}
+          tone="quiet"
+          busy={busy === 'close'}
+          onPress={async () => {
+            const done = await run('close', () =>
+              api.change(loc, 'POST', `conversations/${id}/${closed ? 'reopen' : 'close'}`),
+            )
+            setMenu(false)
+            if (done && !closed && router.canGoBack()) router.back()
+          }}
+        />
+      </Sheet>
+    </KeyboardAvoidingView>
+  )
+}
+
+function Bubble({ message, loc, path, onSettle }: {
+  message: Message
+  loc: string
+  path: string
+  onSettle: (outcome: 'sent' | 'not_sent') => void
+}) {
+  const mine = message.direction === 'outbound'
+  const status = messageStatusLabel(message)
+  return (
+    <View className={`mb-3 ${mine ? 'items-end' : 'items-start'}`}>
+      <View
+        className={`max-w-[80%] rounded-2xl px-4 py-3 ${mine ? 'bg-brand rounded-br-none' : 'bg-zinc-800 rounded-bl-none'}`}
+      >
+        {message.body ? (
+          <Text selectable className="text-white text-base">
+            {message.body}
+          </Text>
+        ) : null}
+        {(message.attachments ?? []).map((file, n) => (
+          <TextedFile key={n} locationId={loc} path={`${path}/${n}`} name={`${message.id}-${n}`} type={file.contentType} />
+        ))}
+      </View>
+      <Text className="text-zinc-400 text-xs mt-1 mx-1">
+        {timeLabel(message.created_at)}
+        {status ? <Text className="text-amber-400"> {status}</Text> : null}
+      </Text>
+      {status === 'Not confirmed' ? (
+        <View className="flex-row mt-1">
+          <Button title="It was sent" tone="quiet" className="mr-2" onPress={() => onSettle('sent')} />
+          <Button title="It was not" tone="quiet" onPress={() => onSettle('not_sent')} />
+        </View>
+      ) : null}
+    </View>
   )
 }

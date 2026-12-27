@@ -58,11 +58,26 @@ function CheckSend({ onAnswer }: { onAnswer: (outcome: 'sent' | 'not_sent') => P
   )
 }
 
+/** What a customer texted. OpenLevel fetches it from Twilio for the signed-in person. */
+function Files({ message, locationId }: { message: Message; locationId: string }) {
+  return (message.attachments ?? []).map((file, n) => {
+    const address = `/api/loc/${locationId}/conversations/${message.conversation_id}/messages/${message.id}/files/${n}`
+    const picture = file.contentType?.startsWith('image/')
+    return (
+      <a key={n} href={address} target="_blank" rel="noreferrer" className="mt-1 block underline">
+        {picture ? <img src={address} alt="Sent by the customer" loading="lazy" className="max-h-64 rounded-lg" /> : 'Open the file'}
+      </a>
+    )
+  })
+}
+
 function Bubble({
   message,
+  locationId,
   onAnswer,
 }: {
   message: Message
+  locationId: string
   onAnswer: (outcome: 'sent' | 'not_sent') => Promise<void>
 }) {
   const outbound = message.direction === 'outbound'
@@ -84,6 +99,7 @@ function Bubble({
           )}
         >
           {message.body}
+          <Files message={message} locationId={locationId} />
         </div>
         <div
           className={cn(
@@ -135,7 +151,7 @@ export function Thread({
       {messages.length === 0 ? (
         <p className="py-8 text-center text-sm text-slate-400">No messages yet.</p>
       ) : (
-        messages.map((m) => <Bubble key={m.id} message={m} onAnswer={(o) => answer(m.id, o)} />)
+        messages.map((m) => <Bubble key={m.id} message={m} locationId={locationId} onAnswer={(o) => answer(m.id, o)} />)
       )}
       <div ref={endRef} />
     </div>

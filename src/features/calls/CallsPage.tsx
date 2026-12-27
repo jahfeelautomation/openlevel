@@ -177,6 +177,7 @@ export function CallsPage() {
               <CallCard
                 key={call.id}
                 call={call}
+                recording={`/api/loc/${loc}/calls/${call.id}/recording`}
                 name={contactName(call.contact_id)}
                 expanded={expanded === call.id}
                 onToggle={() => setExpanded(expanded === call.id ? null : call.id)}
@@ -221,11 +222,13 @@ function Kpi({
 
 function CallCard({
   call,
+  recording,
   name,
   expanded,
   onToggle,
 }: {
   call: CallRow
+  recording: string
   name: string | null
   expanded: boolean
   onToggle: () => void
@@ -305,7 +308,7 @@ function CallCard({
             <p className="text-xs text-slate-400">
               Recording:{' '}
               <a
-                href={call.recording_url}
+                href={recording}
                 target="_blank"
                 rel="noreferrer"
                 className="text-brand-600 underline"

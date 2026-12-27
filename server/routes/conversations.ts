@@ -13,6 +13,7 @@ import { startText } from '../lib/start-text'
 import { textsBlocked } from '../lib/text-opt-out'
 import { resolveSecret } from '../lib/vault'
 import { ConversationsRepo } from '../repos/conversations-repo'
+import { twilioFile } from '../lib/twilio-file'
 import { MessagesRepo } from '../repos/messages-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
@@ -26,6 +27,8 @@ export interface ConversationsDeps {
   resolveSecret?: typeof resolveSecret
   /** Injectable for tests — how long to wait for the provider. */
   sendTimeoutMs?: number
+  /** Fetches a texted picture from Twilio. Injectable for tests. */
+  fetchFile?: typeof fetch
   /** Claude client for the "Draft from agent" button. When unset, /draft is 501. */
   claude?: ClaudeClient
   /** Tells a teammate something is now theirs. */
@@ -93,6 +96,14 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
     const result = await importThread(deps.db, c.get('locationId'), c.req.valid('json'))
     if (!result.ok) return c.json({ error: result.error }, result.status)
     return c.json(result)
+  })
+
+  // A picture or file a customer texted, fetched from Twilio for the signed-in person.
+  app.get('/:id/messages/:messageId/files/:n', async (c) => {
+    const loc = c.get('locationId')
+    const messages = await new MessagesRepo(deps.db, loc).listByConversation(c.req.param('id'))
+    const files = messages.find((m) => m.id === c.req.param('messageId'))?.attachments as { url?: string }[] | undefined
+    return twilioFile(deps.db, loc, files?.[Number(c.req.param('n'))]?.url, deps.fetchFile)
   })
 
   app.get('/:id', async (c) => {
