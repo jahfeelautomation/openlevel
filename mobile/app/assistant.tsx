@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics'
 import * as Crypto from 'expo-crypto'
 import { useRef, useState } from 'react'
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
@@ -140,6 +141,7 @@ function Suggestion({ loc, proposal, onSkip, onDone }: {
     setError(null)
     try {
       const done = await api.change(loc, 'POST', 'assistant/confirm', { verb: proposal.verb, params: proposal.params })
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       onDone(done.message)
     } catch (e) {
       setError(errorText(e))

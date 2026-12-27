@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics'
 import * as Clipboard from 'expo-clipboard'
 import { useState } from 'react'
 import { FlatList, Share, Text, View } from 'react-native'
@@ -26,6 +27,7 @@ export default function ReviewsScreen() {
     setError(null)
     try {
       setLink((await api.change(loc, 'POST', 'reviews/request', { contactId })).link)
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
     } catch (e) {
       setError(errorText(e))
     }

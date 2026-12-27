@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics'
 import { useState } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 
@@ -51,6 +52,7 @@ export default function NewDealScreen() {
         ...(form.contactId ? { contactId: form.contactId } : {}),
         ...(form.assignee ? { assignee: form.assignee } : {}),
       })
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       router.replace(`/deal/${opportunity.id}`)
     } catch (e) {
       setError(errorText(e))

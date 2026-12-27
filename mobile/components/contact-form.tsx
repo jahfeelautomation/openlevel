@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics'
 import { useEffect, useState } from 'react'
 
 import { api } from '@/lib/api'
@@ -51,6 +52,7 @@ export function ContactSheet({
         const filled = Object.fromEntries(Object.entries(form).flatMap(([key, value]) => (value.trim() ? [[key, value.trim()]] : [])))
         onSaved((await api.change(locationId, 'POST', '/contacts', filled)).contact)
       }
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       onClose()
     } catch (e) {
       setProblem(errorText(e))
