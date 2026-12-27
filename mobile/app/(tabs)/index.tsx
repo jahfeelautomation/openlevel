@@ -1,99 +1,131 @@
-import { useEffect, useState } from 'react'
-import { View, Text, FlatList, ActivityIndicator, TouchableOpacity, RefreshControl } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { useSession } from '../ctx'
-import { channelLabel, socialName } from '../../lib/social'
-import { api } from '../../lib/api'
-import { SymbolView } from 'expo-symbols'
 import { useRouter } from 'expo-router'
+import { useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
+import { ContactSheet } from '@/components/contact-form'
+import { icons } from '@/components/icons'
+import { PickContact } from '@/components/pick-contact'
+import { Heading, Icon, type IconName, LIME, Row, Screen, useLoad } from '@/components/ui'
+import { api } from '@/lib/api'
+import { ago } from '@/lib/format'
+import { type Chat, inboxList, inboxRow } from '@/lib/inbox'
+import { type TodayCard, todayCards } from '@/lib/today'
+import { useSession } from '../ctx'
 
-export default function ConversationsScreen() {
-  const { location, signOut } = useSession()
+const LOOK: Record<TodayCard['id'], { icon: IconName; path: '/inbox' | '/calendar' | '/tasks' | '/pipelines' }> = {
+  waiting: { icon: icons.message, path: '/inbox' },
+  visits: { icon: icons.calendar, path: '/calendar' },
+  tasks: { icon: icons.task, path: '/tasks' },
+  deals: { icon: icons.deal, path: '/pipelines' },
+}
+
+interface Draft { id: string; conversation_id: string; contact_name: string | null; draft_text: string }
+
+export default function TodayScreen() {
   const router = useRouter()
-  const [conversations, setConversations] = useState<any[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  const { location, operator } = useSession()
+  const loc = location?.id ?? ''
+  const [pick, setPick] = useState<'text' | 'call' | null>(null)
+  const [adding, setAdding] = useState(false)
 
-  const loadConversations = async () => {
-    if (!location?.id) return
-    try {
-      const data = await api.getConversations(location.id)
-      setConversations(data.conversations || [])
-    } catch (e) {
-      console.warn('Failed to load conversations', e)
-    } finally {
-      setIsLoading(false)
-      setRefreshing(false)
+  const on = useLoad(async () => {
+    const [inbox, ready, tasks, visits, deals] = await Promise.all([
+      api.getConversations(loc),
+      api.get(loc, 'conversations/reply-drafts/waiting'),
+      api.get(loc, 'tasks'),
+      api.getAppointments(loc),
+      api.getDeals(loc),
+    ])
+    return {
+      waiting: inboxList(inbox.conversations as Chat[], 'waiting'),
+      drafts: ready.drafts as Draft[],
+      tasks: tasks.tasks,
+      visits: visits.appointments,
+      deals,
     }
-  }
+  }, [loc])
 
-  useEffect(() => {
-    loadConversations()
-  }, [location?.id])
-
-  const onRefresh = () => {
-    setRefreshing(true)
-    loadConversations()
-  }
-
-  const renderItem = ({ item }: { item: any }) => {
-    // Determine contact name or fallback
-    const name = socialName(item) || item.contact?.name || item.contact?.phones?.[0] || 'Unknown Contact'
-    const statusColor = item.status === 'open' ? 'bg-green-500' : 'bg-zinc-500'
-
-    return (
-      <TouchableOpacity 
-        className="px-4 py-4 border-b border-zinc-800 flex-row items-center"
-        onPress={() => router.push(`/conversation/${item.id}`)}
-      >
-        <View className="w-12 h-12 rounded-full bg-zinc-800 items-center justify-center mr-4">
-          <Text className="text-white text-lg font-bold">{name.charAt(0).toUpperCase()}</Text>
-        </View>
-        <View className="flex-1">
-          <View className="flex-row justify-between items-center mb-1">
-            <Text className="text-white font-semibold text-base">{name}</Text>
-            <View className={`w-2 h-2 rounded-full ${statusColor}`} />
-          </View>
-          <Text className="text-zinc-400 text-sm" numberOfLines={1}>
-            {channelLabel(item)}
-          </Text>
-        </View>
-      </TouchableOpacity>
-    )
-  }
+  const actions: { label: string; icon: IconName; go: () => void }[] = [
+    { label: 'Text', icon: icons.message, go: () => setPick('text') },
+    { label: 'Call', icon: icons.call, go: () => setPick('call') },
+    { label: 'Contact', icon: icons.addPerson, go: () => setAdding(true) },
+    { label: 'Book', icon: icons.calendar, go: () => router.push('/appointment/new') },
+    { label: 'Deal', icon: icons.deal, go: () => router.push('/deal/new') },
+    { label: 'Task', icon: icons.task, go: () => router.push('/tasks') },
+  ]
 
   return (
-    <SafeAreaView className="flex-1 bg-zinc-950" edges={['top']}>
-      <View className="px-4 py-3 border-b border-zinc-800 flex-row justify-between items-center">
-        <Text className="text-2xl font-bold text-white">Inbox</Text>
-        <TouchableOpacity onPress={signOut}>
-          <Text className="text-red-400">Sign Out</Text>
-        </TouchableOpacity>
+    <Screen tab title="Today" on={on}>
+      <View className="flex-row flex-wrap -mx-1.5">
+        {on.data && todayCards({ ...on.data, me: operator?.id }).map((card) => (
+          <View key={card.id} className="w-1/2 p-1.5">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${card.title}: ${card.value}. ${card.detail}`}
+              onPress={() => router.push(LOOK[card.id].path)}
+              className="bg-zinc-900 rounded-2xl p-4 min-h-[128px] active:bg-zinc-800"
+            >
+              <View className="flex-row items-center">
+                <Text className="text-zinc-400 text-sm flex-1" numberOfLines={1}>{card.title}</Text>
+                <Icon name={LOOK[card.id].icon} color={LIME} size={18} />
+              </View>
+              <Text className="text-white text-3xl font-bold mt-2" numberOfLines={1} adjustsFontSizeToFit>{card.value}</Text>
+              <Text className={`text-sm mt-1 ${card.late ? 'text-red-300' : 'text-zinc-400'}`} numberOfLines={2}>{card.detail}</Text>
+            </Pressable>
+          </View>
+        ))}
       </View>
 
-      {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#d5eca2" />
+      <View className="flex-row flex-wrap mt-4 -mx-1">
+        {actions.map((action) => (
+          <View key={action.label} className="w-1/3 p-1">
+            <Pressable accessibilityRole="button" onPress={action.go} className="bg-zinc-900 rounded-xl min-h-[72px] items-center justify-center active:bg-zinc-800">
+              <Icon name={action.icon} color="#ffffff" />
+              <Text className="text-white text-sm mt-1">{action.label}</Text>
+            </Pressable>
+          </View>
+        ))}
+      </View>
+
+      {!!on.data?.drafts.length && (
+        <View className="mt-6">
+          <Heading>Replies ready to check</Heading>
+          <View className="-mx-4">
+            {on.data.drafts.slice(0, 3).map((draft) => (
+              <Row key={draft.id} icon={icons.draft} title={draft.contact_name || 'Customer'} detail={draft.draft_text} onPress={() => router.push(`/conversation/${draft.conversation_id}`)} />
+            ))}
+          </View>
         </View>
-      ) : conversations.length === 0 ? (
-        <View className="flex-1 items-center justify-center">
-          <SymbolView name={{ ios: 'tray', android: 'inbox', web: 'inbox' }} size={48} tintColor="#52525b" />
-          <Text className="text-zinc-500 mt-4 text-base">No conversations found</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={conversations}
-          keyExtractor={(item) => item.id}
-          renderItem={renderItem}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor="#d5eca2"
-            />
-          }
-        />
       )}
-    </SafeAreaView>
+
+      {!!on.data?.waiting.length && (
+        <View className="mt-6">
+          <Heading>Waiting longest</Heading>
+          <View className="-mx-4">
+            {on.data.waiting.slice(0, 5).map((chat) => {
+              const row = inboxRow(chat)
+              return (
+                <Row
+                  key={chat.id}
+                  icon={icons.message}
+                  title={row.who}
+                  detail={row.what}
+                  right={chat.last_message_at ? <Text className="text-zinc-400 text-xs">{ago(chat.last_message_at)}</Text> : undefined}
+                  onPress={() => router.push(`/conversation/${chat.id}`)}
+                />
+              )
+            })}
+          </View>
+        </View>
+      )}
+
+      <PickContact
+        open={pick !== null}
+        title={pick === 'call' ? 'Who do you want to call?' : 'Who do you want to text?'}
+        locationId={loc}
+        onClose={() => setPick(null)}
+        onPick={(contact) => { const then = pick; setPick(null); router.push(`/contact/${contact.id}?then=${then}`) }}
+      />
+      <ContactSheet open={adding} contact={null} locationId={loc} onClose={() => setAdding(false)} onSaved={(contact) => { setAdding(false); router.push(`/contact/${contact.id}`) }} />
+    </Screen>
   )
 }

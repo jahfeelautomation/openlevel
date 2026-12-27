@@ -42,6 +42,10 @@ export const removeSavedLocationId = () => store.remove(LOCATION_KEY)
 export const loadOutbox = () => store.get(OUTBOX_KEY)
 export const saveOutbox = (text: string) => store.set(OUTBOX_KEY, text)
 
+/** Small things this phone remembers, such as the last searches. */
+export const recall = (key: string) => store.get(`ol_${key}`)
+export const remember = (key: string, text: string) => store.set(`ol_${key}`, text)
+
 /** Saves both tokens from a sign-in or a refresh. */
 export async function saveTokens(data: { token?: string; refreshToken?: string }) {
   if (data.refreshToken) await store.set(REFRESH_KEY, data.refreshToken)
@@ -215,6 +219,13 @@ export const api = {
     const data = await apiFetch(`/api/loc/${locationId}/conversations/${conversationId}`)
     const [conversation] = await withContacts(locationId, [data.conversation])
     return { ...data, conversation }
+  },
+
+  /** Every deal in the business, across all its pipelines. */
+  getDeals: async (locationId: string): Promise<any[]> => {
+    const { pipelines } = await api.getPipelines(locationId)
+    const lists = await Promise.all(pipelines.map((p: { id: string }) => api.getOpportunities(locationId, p.id)))
+    return lists.flatMap((list) => list.opportunities)
   },
 
   /** Any read under one business, for example `get(loc, 'tasks')`. */

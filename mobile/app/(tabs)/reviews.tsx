@@ -1,103 +1,108 @@
-import { useEffect, useState } from 'react'
-import { View, Text, FlatList, ActivityIndicator, RefreshControl } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import * as Clipboard from 'expo-clipboard'
+import { useState } from 'react'
+import { FlatList, Share, Text, View } from 'react-native'
+
 import { useSession } from '../ctx'
-import { api } from '../../lib/api'
-import { SymbolView } from 'expo-symbols'
+import { icons } from '@/components/icons'
+import { PickContact } from '@/components/pick-contact'
+import { Button, Card, Empty, errorText, Heading, Icon, Problem, pull, Screen, useLoad } from '@/components/ui'
+import { api } from '@/lib/api'
+import { dayLabel } from '@/lib/format'
+
+type Review = { id: string; rating: number; body: string | null; author: string | null; source: string; created_at: string }
+type Reviews = { reviews: Review[]; stats: { average: number; total: number } }
 
 export default function ReviewsScreen() {
   const { location } = useSession()
-  const [reviews, setReviews] = useState<any[]>([])
-  const [stats, setStats] = useState<any>(null)
-  
-  const [isLoading, setIsLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  const loc = location?.id ?? ''
+  const on = useLoad<Reviews>(async () => api.getReviews(loc), [loc])
+  const [picking, setPicking] = useState(false)
+  const [link, setLink] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const stats = on.data?.stats
 
-  const loadData = async () => {
-    if (!location?.id) return
+  const ask = async (contactId: string) => {
+    setPicking(false)
+    setError(null)
     try {
-      const data = await api.getReviews(location.id)
-      setReviews(data.reviews || [])
-      setStats(data.stats || null)
+      setLink((await api.change(loc, 'POST', 'reviews/request', { contactId })).link)
     } catch (e) {
-      console.warn('Failed to load reviews', e)
-    } finally {
-      setIsLoading(false)
-      setRefreshing(false)
+      setError(errorText(e))
     }
   }
 
-  useEffect(() => {
-    loadData()
-  }, [location?.id])
-
-  const onRefresh = () => {
-    setRefreshing(true)
-    loadData()
-  }
-
-  const renderReview = ({ item }: { item: any }) => {
-    return (
-      <View className="bg-zinc-900 rounded-xl p-4 mb-3 mx-4 border border-zinc-800">
-        <View className="flex-row justify-between mb-2">
-          <View className="flex-row items-center">
-            <SymbolView name={{ ios: 'star.fill', android: 'star', web: 'star' }} size={16} tintColor="#eab308" />
-            <Text className="text-white font-bold text-lg ml-1">{item.rating}</Text>
-          </View>
-          <Text className="text-zinc-500 text-sm">
-            {new Date(item.created_at).toLocaleDateString()}
-          </Text>
-        </View>
-
-        <Text className="text-white text-base mb-3 leading-6">
-          {item.body || 'No review text provided.'}
-        </Text>
-
-        <View className="flex-row justify-between items-center mt-2 pt-2 border-t border-zinc-800/50">
-          <Text className="text-zinc-400 font-semibold">{item.author}</Text>
-          <Text className="text-zinc-600 text-xs uppercase">{item.source}</Text>
-        </View>
-      </View>
-    )
-  }
-
   return (
-    <SafeAreaView className="flex-1 bg-zinc-950" edges={['top']}>
-      <View className="px-4 py-3 border-b border-zinc-800 flex-row justify-between items-center">
-        <Text className="text-2xl font-bold text-white">Reviews</Text>
-        {stats && (
-          <View className="flex-row items-center">
-            <SymbolView name={{ ios: 'star.fill', android: 'star', web: 'star' }} size={16} tintColor="#eab308" style={{ marginRight: 4 }} />
-            <Text className="text-white font-bold text-lg">{stats.average.toFixed(1)}</Text>
-            <Text className="text-zinc-500 ml-1">({stats.total})</Text>
+    <Screen title="Reviews" on={on} scroll={false} tab>
+      <FlatList
+        data={on.data?.reviews ?? []}
+        keyExtractor={(review) => review.id}
+        refreshControl={pull(on)}
+        contentContainerStyle={{ padding: 16, paddingBottom: 48, flexGrow: 1 }}
+        ListHeaderComponent={
+          <View className="mb-4">
+            {stats && stats.total > 0 ? (
+              <Card className="mb-3">
+                <View accessible accessibilityLabel={`${Number(stats.average).toFixed(1)} stars from ${stats.total} reviews`} className="flex-row items-center">
+                  <Text className="text-white text-3xl font-bold mr-3">{Number(stats.average).toFixed(1)}</Text>
+                  <Stars rating={Math.round(stats.average)} />
+                  <Text className="text-zinc-400 ml-3">{stats.total === 1 ? '1 review' : `${stats.total} reviews`}</Text>
+                </View>
+              </Card>
+            ) : null}
+            <Button title="Ask for a review" onPress={() => setPicking(true)} />
+            {error ? <Problem text={error} /> : null}
+            {link ? <ReviewLink link={link} /> : null}
           </View>
+        }
+        renderItem={({ item }) => (
+          <Card className="mb-3">
+            <View className="flex-row justify-between items-center mb-2">
+              <Stars rating={item.rating} />
+              <Text className="text-zinc-400 text-sm">{dayLabel(item.created_at)}</Text>
+            </View>
+            {item.body ? <Text className="text-white text-base mb-2">{item.body}</Text> : null}
+            <Text className="text-zinc-400 text-sm">{[item.author || 'No name', item.source].join(' on ')}</Text>
+          </Card>
         )}
-      </View>
+        ListEmptyComponent={<Empty icon={icons.star} text="No reviews yet. Ask a happy customer for the first one." />}
+      />
+      <PickContact
+        open={picking}
+        title="Who should leave a review?"
+        locationId={loc}
+        onClose={() => setPicking(false)}
+        onPick={(contact) => ask(contact.id)}
+      />
+    </Screen>
+  )
+}
 
-      {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#d5eca2" />
-        </View>
-      ) : reviews.length === 0 ? (
-        <View className="flex-1 items-center justify-center">
-          <SymbolView name={{ ios: 'star.bubble.fill', android: 'reviews', web: 'reviews' }} size={48} tintColor="#52525b" />
-          <Text className="text-zinc-500 mt-4 text-base">No reviews yet</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={reviews}
-          keyExtractor={(item) => item.id}
-          renderItem={renderReview}
-          className="pt-4"
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor="#d5eca2"
-            />
-          }
-        />
-      )}
-    </SafeAreaView>
+function ReviewLink({ link }: { link: string }) {
+  const [copied, setCopied] = useState<string | null>(null)
+  return (
+    <Card className="mt-3">
+      <Heading>Review link ready</Heading>
+      <Text className="text-zinc-300 text-base mb-4">Nothing has been sent yet. Share this link with your customer and their review lands here.</Text>
+      <Text selectable className="text-white bg-zinc-950 rounded-xl p-3 mb-4">{link}</Text>
+      <Button title="Share it" onPress={() => Share.share({ message: link })} />
+      <Button
+        className="mt-2"
+        tone="quiet"
+        title={copied === link ? 'Copied' : 'Copy it'}
+        onPress={async () => {
+          if (await Clipboard.setStringAsync(link)) setCopied(link)
+        }}
+      />
+    </Card>
+  )
+}
+
+function Stars({ rating }: { rating: number }) {
+  return (
+    <View accessible accessibilityLabel={`${rating} out of 5 stars`} className="flex-row">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Icon key={n} name={icons.star} size={18} color={n <= rating ? '#eab308' : '#3f3f46'} />
+      ))}
+    </View>
   )
 }

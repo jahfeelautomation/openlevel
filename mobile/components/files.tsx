@@ -4,6 +4,7 @@ import { ActivityIndicator, Image, Modal, Pressable, Text, View } from 'react-na
 
 import { icons } from '@/components/icons'
 import { Icon, LIME } from '@/components/ui'
+import { useAppLock } from '@/lib/lock-context'
 import { getFile } from '@/lib/shared-files'
 
 export interface Attachment {
@@ -16,6 +17,7 @@ export function TextedFile({ locationId, path, name, type }: { locationId: strin
   const picture = !type || type.startsWith('image/')
   const [uri, setUri] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
+  const { locked } = useAppLock()
   const [open, setOpen] = useState(false)
   const [tries, setTries] = useState(0)
 
@@ -57,7 +59,7 @@ export function TextedFile({ locationId, path, name, type }: { locationId: strin
       <Pressable accessibilityRole="imagebutton" accessibilityLabel="Picture from the customer. Opens full screen." onPress={() => setOpen(true)}>
         <Image source={{ uri }} className="w-56 h-56 rounded-xl" resizeMode="cover" onError={() => setFailed(true)} />
       </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal visible={open && !locked} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close picture" className="flex-1 bg-black" onPress={() => setOpen(false)}>
           <Image source={{ uri }} className="flex-1" resizeMode="contain" />
         </Pressable>

@@ -1,95 +1,40 @@
-import { SymbolView } from 'expo-symbols';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router'
+import type { ColorValue } from 'react-native'
+import { BusinessBar } from '@/components/BusinessBar'
+import { icons } from '@/components/icons'
+import { Icon, type IconName, LIME } from '@/components/ui'
+import { useSession } from '../ctx'
 
-import Colors from '@/constants/Colors';
-import { BusinessBar } from '@/components/BusinessBar';
-import { useSession } from '../ctx';
-import { Redirect } from 'expo-router';
+const tab = (title: string, name: IconName) => ({
+  title,
+  tabBarIcon: ({ color }: { color: ColorValue }) => <Icon name={name} color={color as string} size={24} />,
+})
 
 export default function TabLayout() {
-  const { session, isLoading, location } = useSession();
-
-  if (isLoading) {
-    return null;
-  }
-
-  if (!session) {
-    return <Redirect href="/login" />;
-  }
+  const { session, isLoading, location } = useSession()
+  if (isLoading) return null
+  if (!session) return <Redirect href="/login" />
 
   return (
     // A new key per business, so nothing from the last one stays on screen.
     <Tabs
       key={location?.id ?? 'none'}
+      backBehavior="history"
       screenOptions={{
-        tabBarActiveTintColor: Colors.dark.tint,
+        tabBarActiveTintColor: LIME,
+        tabBarInactiveTintColor: '#a1a1aa',
+        tabBarStyle: { backgroundColor: '#09090b', borderTopColor: '#27272a' },
         header: () => <BusinessBar />,
-      }}>
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Inbox',
-          tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{ ios: 'tray.fill', android: 'inbox', web: 'inbox' }}
-              tintColor={color}
-              size={24}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="contacts"
-        options={{
-          title: 'Contacts',
-          tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{ ios: 'person.2.fill', android: 'people', web: 'people' }}
-              tintColor={color}
-              size={24}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="calendar"
-        options={{
-          title: 'Calendar',
-          tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{ ios: 'calendar', android: 'event', web: 'event' }}
-              tintColor={color}
-              size={24}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="pipelines"
-        options={{
-          title: 'Pipelines',
-          tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{ ios: 'chart.bar.fill', android: 'bar_chart', web: 'bar_chart' }}
-              tintColor={color}
-              size={24}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="reviews"
-        options={{
-          title: 'Reviews',
-          tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{ ios: 'star.fill', android: 'star', web: 'star' }}
-              tintColor={color}
-              size={24}
-            />
-          ),
-        }}
-      />
+      }}
+    >
+      <Tabs.Screen name="index" options={tab('Today', icons.home)} />
+      <Tabs.Screen name="inbox" options={tab('Inbox', icons.inbox)} />
+      <Tabs.Screen name="contacts" options={tab('Contacts', icons.people)} />
+      <Tabs.Screen name="calendar" options={tab('Calendar', icons.calendar)} />
+      <Tabs.Screen name="more" options={tab('More', icons.more)} />
+      {/* Reached from Today, More and alerts. The bottom bar keeps five. */}
+      <Tabs.Screen name="pipelines" options={{ ...tab('Deals', icons.deal), href: null }} />
+      <Tabs.Screen name="reviews" options={{ ...tab('Reviews', icons.star), href: null }} />
     </Tabs>
-  );
+  )
 }

@@ -6,6 +6,7 @@ import {
   View, type TextInputProps,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useAppLock } from '@/lib/lock-context'
 
 export const LIME = '#d5eca2'
 export type IconName = SymbolViewProps['name']
@@ -266,8 +267,9 @@ export function Sheet({
   children: ReactNode
 }) {
   const insets = useSafeAreaInsets()
+  const { locked } = useAppLock()
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={open && !locked} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable className="flex-1 bg-black/60" accessibilityLabel="Close" onPress={onClose} />
         <View className="bg-zinc-950 border-t border-zinc-800 max-h-[80%]">
