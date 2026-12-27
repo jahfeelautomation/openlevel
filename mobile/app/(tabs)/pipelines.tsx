@@ -1,115 +1,93 @@
-import { useEffect, useState } from 'react'
-import { View, Text, FlatList, ActivityIndicator, RefreshControl, ScrollView } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useState } from 'react'
+import { Pressable, SectionList, Text, View } from 'react-native'
+import { useRouter } from 'expo-router'
+
+import { icons } from '@/components/icons'
+import { Choices, Empty, Icon, pull, Row, Screen, useLoad } from '@/components/ui'
+import { api } from '@/lib/api'
+import { board, startPipeline, type Deal, type Pipeline, type Show } from '@/lib/deals'
+import { money } from '@/lib/format'
 import { useSession } from '../ctx'
-import { api } from '../../lib/api'
-import { SymbolView } from 'expo-symbols'
 
-export default function PipelinesScreen() {
-  const { location } = useSession()
-  const [pipelines, setPipelines] = useState<any[]>([])
-  const [activePipeline, setActivePipeline] = useState<any>(null)
-  const [opportunities, setOpportunities] = useState<any[]>([])
-  
-  const [isLoading, setIsLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+export default function DealsScreen() {
+  const { location, operator } = useSession()
+  const loc = location?.id ?? ''
+  const router = useRouter()
+  const [pipelineId, setPipelineId] = useState<string | null>(null)
+  const [show, setShow] = useState<Show | 'mine'>('open')
 
-  const loadData = async () => {
-    if (!location?.id) return
-    try {
-      const data = await api.getPipelines(location.id)
-      setPipelines(data.pipelines || [])
-      if (data.pipelines?.length > 0) {
-        const pipeline = data.pipelines[0]
-        setActivePipeline(pipeline)
-        const oppsData = await api.getOpportunities(location.id, pipeline.id)
-        setOpportunities(oppsData.opportunities || [])
-      }
-    } catch (e) {
-      console.warn('Failed to load pipelines', e)
-    } finally {
-      setIsLoading(false)
-      setRefreshing(false)
-    }
-  }
+  const on = useLoad<{ pipelines: Pipeline[]; pipeline: Pipeline | null; deals: Deal[] }>(async () => {
+    const { pipelines } = await api.getPipelines(loc)
+    const pipeline = startPipeline(pipelines, pipelineId)
+    const deals = pipeline ? (await api.getOpportunities(loc, pipeline.id)).opportunities : []
+    return { pipelines, pipeline, deals }
+  }, [loc, pipelineId])
 
-  useEffect(() => {
-    loadData()
-  }, [location?.id])
-
-  const onRefresh = () => {
-    setRefreshing(true)
-    loadData()
-  }
-
-  const renderOpportunity = ({ item }: { item: any }) => {
-    return (
-      <View className="bg-zinc-900 rounded-xl p-4 mb-3 mx-4 border border-zinc-800">
-        <View className="flex-row justify-between mb-2">
-          <Text className="text-white font-semibold text-lg">{item.name}</Text>
-          <View className={`px-2 py-1 rounded ${item.status === 'open' ? 'bg-brand/40' : 'bg-zinc-800'}`}>
-            <Text className={`text-xs uppercase font-bold ${item.status === 'open' ? 'text-lime' : 'text-zinc-400'}`}>
-              {item.status}
-            </Text>
-          </View>
-        </View>
-        
-        {item.value_cents > 0 && (
-          <Text className="text-green-400 font-medium mb-2">
-            ${(item.value_cents / 100).toFixed(2)}
-          </Text>
-        )}
-
-        {item.contact && (
-          <View className="flex-row items-center mt-1">
-            <SymbolView name={{ ios: 'person.fill', android: 'person', web: 'person' }} size={14} tintColor="#9ca3af" style={{ marginRight: 6 }} />
-            <Text className="text-zinc-400 text-sm">
-              {item.contact.name || item.contact.phones?.[0] || 'Unknown Contact'}
-            </Text>
-          </View>
-        )}
-      </View>
-    )
-  }
+  const { pipelines = [], pipeline = null, deals = [] } = on.data ?? {}
+  const sections = board(pipeline?.stages ?? [], deals, { show: show === 'mine' ? 'open' : show, onlyFor: show === 'mine' ? operator?.id : undefined })
+  const total = sections.reduce((sum, one) => sum + one.cents, 0)
+  const count = sections.reduce((sum, one) => sum + one.count, 0)
 
   return (
-    <SafeAreaView className="flex-1 bg-zinc-950" edges={['top']}>
-      <View className="px-4 py-3 border-b border-zinc-800">
-        <Text className="text-2xl font-bold text-white">Pipelines</Text>
-        {activePipeline && (
-          <Text className="text-lime mt-1">{activePipeline.name}</Text>
+    <Screen
+      tab
+      title="Deals"
+      on={on}
+      scroll={false}
+      right={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add a deal"
+          className="w-12 h-12 items-center justify-center"
+          onPress={() => router.push(pipeline ? `/deal/new?pipelineId=${pipeline.id}` : '/deal/new')}
+        >
+          <Icon name={icons.add} color="#ffffff" />
+        </Pressable>
+      }
+    >
+      <View className="px-4 pt-3 gap-2">
+        {pipelines.length > 1 && (
+          <Choices options={pipelines.map((one) => ({ id: one.id, label: one.name }))} value={pipeline?.id ?? ''} onChange={setPipelineId} />
         )}
-      </View>
-
-      {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#d5eca2" />
-        </View>
-      ) : pipelines.length === 0 ? (
-        <View className="flex-1 items-center justify-center">
-          <SymbolView name={{ ios: 'chart.bar.fill', android: 'bar_chart', web: 'bar_chart' }} size={48} tintColor="#52525b" />
-          <Text className="text-zinc-500 mt-4 text-base">No pipelines found</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={opportunities}
-          keyExtractor={(item) => item.id}
-          renderItem={renderOpportunity}
-          className="pt-4"
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor="#d5eca2"
-            />
-          }
-          ListEmptyComponent={
-            <View className="flex-1 items-center justify-center pt-20">
-              <Text className="text-zinc-500 text-base">No opportunities in this pipeline</Text>
-            </View>
-          }
+        <Choices
+          options={[{ id: 'open', label: 'Open' }, { id: 'mine', label: 'Mine' }, { id: 'won', label: 'Won' }, { id: 'lost', label: 'Lost' }]}
+          value={show}
+          onChange={(id) => setShow(id as Show | 'mine')}
         />
-      )}
-    </SafeAreaView>
+      </View>
+      <SectionList
+        sections={count ? sections : []}
+        keyExtractor={(deal) => deal.id}
+        refreshControl={pull(on)}
+        stickySectionHeadersEnabled={false}
+        contentContainerStyle={{ paddingBottom: 48, flexGrow: 1 }}
+        ListHeaderComponent={count ? (
+          <Text className="px-4 pt-4 text-white text-lg font-semibold">{money(total)} in {count} {count === 1 ? 'deal' : 'deals'}</Text>
+        ) : null}
+        renderSectionHeader={({ section }) => (
+          <View className="flex-row justify-between px-4 pt-5 pb-1">
+            <Text accessibilityRole="header" className="text-sm font-semibold text-zinc-400">{section.title} ({section.count})</Text>
+            {section.cents > 0 && <Text className="text-sm text-zinc-400">{money(section.cents)}</Text>}
+          </View>
+        )}
+        renderItem={({ item }) => (
+          <View className="px-4">
+            <Row
+              title={item.name}
+              detail={item.contact_name ?? undefined}
+              right={Number(item.value_cents) > 0 ? <Text className="text-lime font-semibold">{money(Number(item.value_cents))}</Text> : undefined}
+              onPress={() => router.push(`/deal/${item.id}`)}
+            />
+          </View>
+        )}
+        ListEmptyComponent={
+          <Empty
+            icon={icons.deal}
+            text={!pipeline ? 'Set up a pipeline on the website and your deals show here.'
+              : show === 'won' ? 'No deals won yet.' : show === 'lost' ? 'No deals lost.' : show === 'mine' ? 'You have no open deals.' : 'No open deals. Tap the plus to add one.'}
+          />
+        }
+      />
+    </Screen>
   )
 }
