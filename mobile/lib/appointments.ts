@@ -1,0 +1,60 @@
+import { dayId, type Choice } from './when'
+
+export type AppointmentStatus = 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'no_show'
+
+interface Visit {
+  status: string
+  starts_at: string
+  ends_at: string
+}
+
+const LABELS: Record<string, string> = {
+  scheduled: 'Booked', confirmed: 'Confirmed', completed: 'Done', cancelled: 'Cancelled', no_show: 'No show',
+}
+export const statusLabel = (status: string) => LABELS[status] ?? status
+
+/** What a person may sensibly do to a booking right now. */
+export function nextSteps(visit: Visit, now: Date): AppointmentStatus[] {
+  const started = new Date(visit.starts_at) <= now
+  switch (visit.status) {
+    case 'cancelled': return started ? [] : ['scheduled']
+    case 'completed': return ['no_show']
+    case 'no_show': return ['completed']
+  }
+  if (started) return ['completed', 'no_show', 'cancelled']
+  return visit.status === 'confirmed' ? ['cancelled'] : ['confirmed', 'cancelled']
+}
+
+/** Bookings grouped by day. A cancelled one is never "coming". */
+export function agenda<T extends Visit>(visits: T[], now: Date, show: 'coming' | 'past'): { day: string; data: T[] }[] {
+  const start = (visit: T) => new Date(visit.starts_at).getTime()
+  const coming = (visit: T) => visit.status !== 'cancelled' && new Date(visit.ends_at) > now
+  const wanted = visits
+    .filter((visit) => coming(visit) === (show === 'coming'))
+    .sort((a, b) => (show === 'coming' ? start(a) - start(b) : start(b) - start(a)))
+
+  const days: { day: string; data: T[] }[] = []
+  for (const visit of wanted) {
+    const day = dayId(new Date(visit.starts_at))
+    const last = days[days.length - 1]
+    if (last?.day === day) last.data.push(visit)
+    else days.push({ day, data: [visit] })
+  }
+  return days
+}
+
+function lengthLabel(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  if (rest === 30) return `${hours}.5 hours`
+  const text = `${hours} ${hours === 1 ? 'hour' : 'hours'}`
+  return rest ? `${text} ${rest} min` : text
+}
+
+/** How long a booking can be. The calendar's own length is always a choice. */
+export function lengthChoices(own: number): Choice[] {
+  return [...new Set([15, 30, 45, 60, 90, 120, 180, 240, own])]
+    .sort((a, b) => a - b)
+    .map((minutes) => ({ id: String(minutes), label: lengthLabel(minutes) }))
+}

@@ -1,102 +1,71 @@
-import { useEffect, useState } from 'react'
-import { View, Text, FlatList, ActivityIndicator, RefreshControl } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useRouter } from 'expo-router'
+import { useState } from 'react'
+import { Pressable, SectionList, Text, View } from 'react-native'
+
+import { icons } from '@/components/icons'
+import { Choices, Empty, Icon, pull, Row, Screen, useLoad } from '@/components/ui'
+import { api } from '@/lib/api'
+import { agenda, statusLabel } from '@/lib/appointments'
+import { dayLabel, timeLabel } from '@/lib/format'
 import { useSession } from '../ctx'
-import { api } from '../../lib/api'
-import { SymbolView } from 'expo-symbols'
+
+const DAY = 86_400_000
+
+interface Visit {
+  id: string
+  title: string
+  starts_at: string
+  ends_at: string
+  status: string
+  contact_name: string | null
+}
 
 export default function CalendarScreen() {
   const { location } = useSession()
-  const [appointments, setAppointments] = useState<any[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
-
-  const loadAppointments = async () => {
-    if (!location?.id) return
-    try {
-      const data = await api.getAppointments(location.id)
-      setAppointments(data.appointments || [])
-    } catch (e) {
-      console.warn('Failed to load appointments', e)
-    } finally {
-      setIsLoading(false)
-      setRefreshing(false)
-    }
-  }
-
-  useEffect(() => {
-    loadAppointments()
-  }, [location?.id])
-
-  const onRefresh = () => {
-    setRefreshing(true)
-    loadAppointments()
-  }
-
-  const renderItem = ({ item }: { item: any }) => {
-    const startsAt = new Date(item.starts_at)
-    const endsAt = new Date(item.ends_at)
-    const isPast = endsAt < new Date()
-    
-    return (
-      <View className={`px-4 py-4 border-b border-zinc-800 ${isPast ? 'opacity-50' : ''}`}>
-        <View className="flex-row justify-between mb-2">
-          <Text className="text-white font-semibold text-lg">{item.title}</Text>
-          <View className={`px-2 py-1 rounded ${item.status === 'scheduled' ? 'bg-brand/40' : 'bg-zinc-800'}`}>
-            <Text className={`text-xs uppercase font-bold ${item.status === 'scheduled' ? 'text-lime' : 'text-zinc-400'}`}>
-              {item.status.replace('_', ' ')}
-            </Text>
-          </View>
-        </View>
-        
-        <View className="flex-row items-center mb-1">
-          <SymbolView name={{ ios: 'clock.fill', android: 'schedule', web: 'schedule' }} size={16} tintColor="#9ca3af" style={{ marginRight: 8 }} />
-          <Text className="text-zinc-300">
-            {startsAt.toLocaleDateString()} • {startsAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-          </Text>
-        </View>
-
-        {item.contact && (
-          <View className="flex-row items-center mt-1">
-            <SymbolView name={{ ios: 'person.fill', android: 'person', web: 'person' }} size={16} tintColor="#9ca3af" style={{ marginRight: 8 }} />
-            <Text className="text-zinc-400">
-              {item.contact.name || item.contact.phones?.[0] || 'Unknown Contact'}
-            </Text>
-          </View>
-        )}
-      </View>
-    )
-  }
+  const loc = location?.id ?? ''
+  const router = useRouter()
+  const [show, setShow] = useState<'coming' | 'past'>('coming')
+  const on = useLoad<Visit[]>(async () => {
+    const now = Date.now()
+    const { appointments } = await api.getAppointments(loc, new Date(now - 90 * DAY).toISOString(), new Date(now + 180 * DAY).toISOString())
+    return appointments
+  }, [loc])
 
   return (
-    <SafeAreaView className="flex-1 bg-zinc-950" edges={['top']}>
-      <View className="px-4 py-3 border-b border-zinc-800">
-        <Text className="text-2xl font-bold text-white">Calendar</Text>
+    <Screen
+      tab
+      title="Calendar"
+      on={on}
+      scroll={false}
+      right={
+        <Pressable accessibilityRole="button" accessibilityLabel="Book an appointment" className="w-12 h-12 items-center justify-center" onPress={() => router.push('/appointment/new')}>
+          <Icon name={icons.add} color="#ffffff" />
+        </Pressable>
+      }
+    >
+      <View className="px-4 pt-3">
+        <Choices options={[{ id: 'coming', label: 'Coming up' }, { id: 'past', label: 'Past' }]} value={show} onChange={(id) => setShow(id as typeof show)} />
       </View>
-
-      {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#d5eca2" />
-        </View>
-      ) : appointments.length === 0 ? (
-        <View className="flex-1 items-center justify-center">
-          <SymbolView name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} size={48} tintColor="#52525b" />
-          <Text className="text-zinc-500 mt-4 text-base">No appointments</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={appointments}
-          keyExtractor={(item) => item.id}
-          renderItem={renderItem}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor="#d5eca2"
-            />
-          }
-        />
-      )}
-    </SafeAreaView>
+      <SectionList
+        sections={agenda(on.data ?? [], new Date(), show)}
+        keyExtractor={(item) => item.id}
+        refreshControl={pull(on)}
+        stickySectionHeadersEnabled={false}
+        contentContainerStyle={{ paddingBottom: 48, flexGrow: 1 }}
+        renderSectionHeader={({ section }) => (
+          <Text accessibilityRole="header" className="px-4 pt-5 pb-1 text-sm font-semibold text-zinc-400">{dayLabel(section.data[0]!.starts_at)}</Text>
+        )}
+        renderItem={({ item }) => (
+          <Row
+            title={item.title}
+            detail={[`${timeLabel(item.starts_at)} to ${timeLabel(item.ends_at)}`, item.contact_name, item.status === 'scheduled' ? null : statusLabel(item.status)].filter(Boolean).join(', ')}
+            icon={icons.calendar}
+            dim={item.status === 'cancelled'}
+            onPress={() => router.push(`/appointment/${item.id}`)}
+          />
+        )}
+        ListEmptyComponent={<Empty icon={icons.calendar} text={show === 'coming' ? 'Nothing is booked.' : 'Nothing in the last 90 days.'} />}
+      />
+    </Screen>
   )
 }

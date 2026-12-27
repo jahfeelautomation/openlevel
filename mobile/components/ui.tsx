@@ -74,9 +74,11 @@ export const pull = (on: Loaded) => (
 
 /** A screen with a back button and a title. `scroll` is off for screens that bring their own list. */
 export function Screen({
-  title, right, children, on, scroll = true, footer,
+  title, right, children, on, scroll = true, footer, tab = false,
 }: {
   title: string
+  /** One of the bottom tabs: nothing to go back to. */
+  tab?: boolean
   right?: ReactNode
   children?: ReactNode
   on?: Loaded
@@ -86,17 +88,17 @@ export function Screen({
   const router = useRouter()
   const ready = !on || on.data !== null
   return (
-    <SafeAreaView className="flex-1 bg-zinc-950" edges={['top', 'bottom']}>
+    <SafeAreaView className="flex-1 bg-zinc-950" edges={tab ? ['top'] : ['top', 'bottom']}>
       <View className="px-2 border-b border-zinc-800 flex-row items-center min-h-[56px]">
-        <Pressable
+        {tab ? <View className="w-2" /> : <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back"
           className="w-12 h-12 items-center justify-center"
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
         >
           <Icon name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} color="#ffffff" />
-        </Pressable>
-        <Text className="text-white text-lg font-bold flex-1" numberOfLines={1} accessibilityRole="header">
+        </Pressable>}
+        <Text className={`text-white font-bold flex-1 ${tab ? 'text-2xl' : 'text-lg'}`} numberOfLines={1} accessibilityRole="header">
           {title}
         </Text>
         {right}

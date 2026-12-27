@@ -1,0 +1,101 @@
+import * as Haptics from 'expo-haptics'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useEffect, useState } from 'react'
+
+import type { Contact } from '@/components/contact-form'
+import { icons } from '@/components/icons'
+import { PickContact } from '@/components/pick-contact'
+import { Button, Choices, Empty, errorText, Field, Heading, Problem, Row, Screen, useLoad } from '@/components/ui'
+import { When } from '@/components/when'
+import { api } from '@/lib/api'
+import { lengthChoices } from '@/lib/appointments'
+import { personName } from '@/lib/people'
+import { nextSlot } from '@/lib/when'
+import { useSession } from '../ctx'
+
+interface Calendar {
+  id: string
+  name: string
+  duration_min: number
+}
+
+export default function NewAppointmentScreen() {
+  const { contactId } = useLocalSearchParams<{ contactId?: string }>()
+  const { location } = useSession()
+  const loc = location?.id ?? ''
+  const router = useRouter()
+
+  const on = useLoad<{ calendars: Calendar[]; contact: Contact | null }>(async () => {
+    const [calendars, contact] = await Promise.all([
+      api.getCalendars(loc),
+      contactId ? api.getContact(loc, contactId) : null,
+    ])
+    return { calendars: calendars.calendars, contact: contact?.contact ?? null }
+  }, [loc, contactId])
+
+  const [picked, setPicked] = useState<Contact | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [calendarId, setCalendarId] = useState('')
+  const [title, setTitle] = useState('')
+  const [start, setStart] = useState<Date | null>(() => nextSlot(new Date(), 30))
+  const [length, setLength] = useState('')
+  const [place, setPlace] = useState('')
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+
+  const calendars = on.data?.calendars ?? []
+  const calendar = calendars.find((c) => c.id === calendarId) ?? calendars[0]
+  const own = calendar?.duration_min ?? 60
+  const contact = picked ?? on.data?.contact ?? null
+  useEffect(() => setLength(String(own)), [own])
+
+  const book = async () => {
+    if (!calendar || !start) return
+    setBusy(true)
+    setProblem(null)
+    try {
+      const { appointment } = await api.change(loc, 'POST', '/calendars/appointments', {
+        calendarId: calendar.id,
+        title: title.trim() || (contact ? `${calendar.name}: ${personName(contact)}` : calendar.name),
+        startsAt: start.toISOString(),
+        endsAt: new Date(start.getTime() + Number(length) * 60_000).toISOString(),
+        ...(contact ? { contactId: contact.id } : {}),
+        ...(place.trim() ? { locationText: place.trim() } : {}),
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
+      })
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      router.replace(`/appointment/${appointment.id}`)
+    } catch (e) {
+      setProblem(errorText(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Screen title="Book an appointment" on={on}>
+      {!calendar ? (
+        <Empty icon={icons.calendar} text="This business has no calendar yet. Add one on the website under Calendars, then book from here." />
+      ) : (
+        <>
+          <Row title={contact ? personName(contact) : 'Choose a customer'} detail={contact ? 'Tap to change' : 'Optional'} icon={icons.person} onPress={() => setPicking(true)} />
+          {calendars.length > 1 && (
+            <>
+              <Heading>Calendar</Heading>
+              <Choices options={calendars.map((c) => ({ id: c.id, label: c.name }))} value={calendar.id} onChange={setCalendarId} />
+            </>
+          )}
+          <Field label="What is it for?" value={title} onChangeText={setTitle} placeholder={calendar.name} maxLength={200} />
+          <When label="When" value={start} onChange={setStart} />
+          <Heading>How long</Heading>
+          <Choices options={lengthChoices(own)} value={length} onChange={setLength} />
+          <Field label="Where" value={place} onChangeText={setPlace} placeholder="Address or meeting link" />
+          <Field label="Notes" value={notes} onChangeText={setNotes} multiline />
+          <Problem text={problem} />
+          <Button title="Book it" onPress={book} busy={busy} disabled={!start} className="mt-4" />
+        </>
+      )}
+      <PickContact open={picking} locationId={loc} onClose={() => setPicking(false)} onPick={(c) => { setPicked(c); setPicking(false) }} />
+    </Screen>
+  )
+}
