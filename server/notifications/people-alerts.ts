@@ -178,3 +178,22 @@ export async function tellDraftWaiting(
     }
   })
 }
+
+/** An automation's "Alert the team" step. `only` names one person; without it the whole team hears,
+ *  less anyone who asked for just their own contacts. */
+export async function tellTeam(
+  deps: Deps,
+  a: {
+    loc: string; contact: { id: string; name: string | null } | null; body: string
+    only: string | null; contactOwner: string | null; eventKey: string
+  },
+): Promise<void> {
+  const { loc, contact, only } = a
+  await tell(deps, async () => ({
+    locationId: loc, kind: 'team_alert', eventKey: a.eventKey,
+    title: oneLine(contact?.name?.trim() || 'Automation alert'),
+    body: oneLine(a.body),
+    target: contact ? { screen: 'contact', id: contact.id } : { screen: 'notifications', id: a.eventKey },
+    ...(only ? { onlyTo: [only] } : { assigneeId: a.contactOwner }),
+  }))
+}

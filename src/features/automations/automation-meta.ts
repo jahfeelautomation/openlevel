@@ -1,4 +1,5 @@
 import {
+  BellRing,
   CalendarCheck,
   ClipboardCheck,
   CircleCheck,
@@ -44,7 +45,7 @@ export const TRIGGERS: TriggerType[] = [
   'voicemail_left',
   'text_failed',
 ]
-export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'assign_owner', 'wait']
+export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'assign_owner', 'notify_team', 'wait']
 
 interface TriggerMeta {
   label: string
@@ -126,6 +127,7 @@ const ACTION_META: Record<ActionType, ActionMeta> = {
   create_task: { label: 'Create a task', icon: ListTodo, tile: 'bg-sky-50 text-sky-600' },
   move_deal: { label: 'Move a deal', icon: Kanban, tile: 'bg-indigo-50 text-indigo-600' },
   assign_owner: { label: 'Assign someone', icon: UserRound, tile: 'bg-teal-50 text-teal-600' },
+  notify_team: { label: 'Alert the team', icon: BellRing, tile: 'bg-orange-50 text-orange-600' },
   wait: { label: 'Wait', icon: Clock, tile: 'bg-amber-50 text-amber-600' },
 }
 export const actionMeta = (t: string): ActionMeta => ACTION_META[t as ActionType] ?? DEFAULT_ACTION
@@ -189,6 +191,17 @@ export function actionSummary(
       if (!people) return 'Assign someone'
       const name = people[id]
       return name === undefined ? 'Assign to someone no longer on this team' : `Assign to “${name}”`
+    }
+    case 'notify_team': {
+      const message = str(config.message)
+      if (!message) return 'No message yet'
+      const to = str(config.to)
+      if (!to) return 'Nobody picked yet'
+      if (to === 'everyone') return `Alert everyone: “${message}”`
+      if (to === 'owner') return `Alert the contact's owner: “${message}”`
+      if (!people) return `Alert one person: “${message}”`
+      const name = people[to]
+      return name === undefined ? 'Alert someone no longer on this team' : `Alert ${name}: “${message}”`
     }
     case 'wait':
       return waitLength(config)

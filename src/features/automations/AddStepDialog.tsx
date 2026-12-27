@@ -13,7 +13,7 @@ const textareaClass =
 /** Add one action step: pick the action type, then fill the fields that type
  *  needs. The config shape mirrors the server vocab (send_sms{body},
  *  send_email{subject,body}, add_tag{tag}, remove_tag{tag}, create_task{title,dueInDays?},
- *  move_deal{stageId}, assign_owner{operatorId}, wait{minutes}). */
+ *  move_deal{stageId}, assign_owner{operatorId}, notify_team{message,to}, wait{minutes}). */
 /** Empty, or a whole number of days from 1 to 365 (the runner ignores anything else). */
 const dueValid = (v: string) => {
   if (!v.trim()) return true
@@ -42,13 +42,14 @@ export function AddStepDialog({
   const [stageError, setStageError] = useState<string | null>(null)
   const needsStage = type === 'move_deal'
   const [operatorId, setOperatorId] = useState('')
+  const [alertTo, setAlertTo] = useState('everyone')
   const [team, setTeam] = useState<TeamMember[] | null>(null)
   const [teamError, setTeamError] = useState<string | null>(null)
-  const needsPerson = type === 'assign_owner'
+  const needsTeam = type === 'assign_owner' || type === 'notify_team'
 
   // The team is read once "Assign someone" is picked.
   useEffect(() => {
-    if (!needsPerson || !loc || team) return
+    if (!needsTeam || !loc || team) return
     let active = true
     api
       .team(loc)
@@ -57,7 +58,7 @@ export function AddStepDialog({
     return () => {
       active = false
     }
-  }, [needsPerson, loc, team])
+  }, [needsTeam, loc, team])
 
   // The stage list is read once "Move a deal" is picked.
   useEffect(() => {
@@ -79,6 +80,7 @@ export function AddStepDialog({
     (type === 'create_task' && taskTitle.trim().length > 0 && dueValid(dueDays)) ||
     (type === 'move_deal' && Boolean(stageId)) ||
     (type === 'assign_owner' && Boolean(operatorId)) ||
+    (type === 'notify_team' && body.trim().length > 0) ||
     (type === 'wait' && Number(minutes) > 0)
 
   const submit = (e: FormEvent) => {
@@ -92,6 +94,7 @@ export function AddStepDialog({
       config = dueDays.trim() ? { title: taskTitle.trim(), dueInDays: Number(dueDays) } : { title: taskTitle.trim() }
     else if (type === 'move_deal') config = { stageId }
     else if (type === 'assign_owner') config = { operatorId }
+    else if (type === 'notify_team') config = { to: alertTo, message: body.trim() }
     else if (type === 'wait') config = { minutes: Number(minutes) }
     onAdd({ type, config })
   }
@@ -233,7 +236,45 @@ export function AddStepDialog({
             </div>
           )}
 
-          {needsPerson && (
+          {type === 'notify_team' && (
+            <>
+              <div>
+                <Label htmlFor="step-alert-to">Who gets it</Label>
+                <select
+                  id="step-alert-to"
+                  value={alertTo}
+                  onChange={(e) => setAlertTo(e.target.value)}
+                  className={selectClass}
+                >
+                  <option value="everyone">Everyone on the team</option>
+                  <option value="owner">The contact's owner</option>
+                  {team?.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name || 'Team member with no name'}
+                    </option>
+                  ))}
+                </select>
+                {teamError && <p className="mt-1 text-xs text-red-600">{teamError}</p>}
+              </div>
+              <div>
+                <Label htmlFor="step-alert-message">Message</Label>
+                <textarea
+                  id="step-alert-message"
+                  rows={3}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  placeholder="{{name}} is ready for a quote. Call them today."
+                  className={textareaClass}
+                />
+                <p className="mt-1 text-xs text-slate-500">
+                  Goes to the bell and to their phones, never to the customer. Each person's own alert
+                  choices and quiet hours still apply.
+                </p>
+              </div>
+            </>
+          )}
+
+          {type === 'assign_owner' && (
             <div>
               <Label htmlFor="step-person">Make this person the owner</Label>
               <select

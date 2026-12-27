@@ -226,6 +226,35 @@ test('PUT /:id/actions refuses an Assign someone step with no person, or someone
   }
 })
 
+test('PUT /:id/actions accepts an Alert the team step for everyone, the owner, or a person on this team (200)', async () => {
+  for (const to of ['everyone', 'owner', 'op2']) {
+    const db = new FakeDatabase()
+    db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+    if (to === 'op2') db.enqueue([{ '?column?': 1 }]) // has access
+    db.enqueue([{ id: 'a1', position: 0 }]) // replaceAll
+    const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {
+      actions: [{ type: 'notify_team', config: { to, message: 'New lead: {{name}}' } }],
+    })
+    expect(res.status).toBe(200)
+    expect(db.calls.some((c) => c.params?.[0] === to)).toBe(to === 'op2')
+  }
+})
+
+test('PUT /:id/actions refuses an Alert the team step with no message, nobody picked, or an outsider (400)', async () => {
+  const message = 'Hi'
+  for (const config of [{}, { to: 'everyone' }, { to: 'everyone', message: '  ' }, { message }, { to: '', message }, { to: 'op_out', message }]) {
+    const db = new FakeDatabase()
+    db.enqueue([{ id: 'wf1', status: 'draft' }]) // get workflow
+    db.enqueue([]) // has access -> no
+    const res = await sendJson(harness(db), 'PUT', '/wf1/actions', { actions: [{ type: 'notify_team', config }] })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({
+      error: 'Write a message and pick who gets it, from this team, for each Alert the team step.',
+    })
+    expect(db.calls.some((c) => /workflow_actions/.test(c.sql))).toBe(false)
+  }
+})
+
 test('PUT /:id/actions rejects an unknown action type (400)', async () => {
   const db = new FakeDatabase()
   const res = await sendJson(harness(db), 'PUT', '/wf1/actions', {

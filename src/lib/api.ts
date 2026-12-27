@@ -734,6 +734,7 @@ export type ActionType =
   | 'create_task'
   | 'move_deal'
   | 'assign_owner'
+  | 'notify_team'
   | 'wait'
 export type WorkflowStatus = 'draft' | 'live'
 

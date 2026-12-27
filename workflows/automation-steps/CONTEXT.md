@@ -51,6 +51,7 @@ What each step does today:
 | Create a task | Adds one open task for the run's contact, with merge fields filled in the title and an optional due date |
 | Move a deal | Moves the contact's one open deal in the chosen stage's pipeline to that stage, and keeps the move in the deal's history. Starts no automation |
 | Assign someone | Makes the chosen person on this location's team the contact's owner, replacing any earlier owner. See [contact-owner](../contact-owner/CONTEXT.md) |
+| Alert the team | Sends a message to everyone on this team, the contact's owner, or one person: in the bell and on their phones. Never to the customer. See [app-notifications](../app-notifications/CONTEXT.md) |
 | Wait | Holds the run for the time set |
 
 ## Rules
@@ -61,6 +62,7 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 [remove-tag-step.test.ts](../../server/jobs/remove-tag-step.test.ts),
 [move-deal-step.test.ts](../../server/jobs/move-deal-step.test.ts),
 [assign-step.test.ts](../../server/jobs/assign-step.test.ts),
+[notify-team-step.test.ts](../../server/jobs/notify-team-step.test.ts),
 [workflows.test.ts](../../server/routes/workflows.test.ts) or
 [merge-fields.test.ts](../../server/lib/merge-fields.test.ts), unless it says otherwise.
 
@@ -89,12 +91,16 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 | 21 | An "Assign someone" step with no person, or a person who is not on this location's team or no longer exists, is skipped and changes nothing | `is skipped, changing nothing, when no person is picked`, `is skipped when the person is not on this team, or no longer exists` |
 | 22 | Saving the steps refuses an "Assign someone" step whose person isn't on this team. The builder lists only this team and keeps Add step off until someone is picked. A saved step whose person has since left the team says so on its card | `PUT /:id/actions accepts an Assign someone step for a person on this team (200)`, `PUT /:id/actions refuses an Assign someone step with no person, or someone not on this team (400)`. App for the builder |
 | 23 | An "Assign someone" step never changes a contact in another location, never makes someone without access to the location the owner, even if they lost it after the step was planned, and a worker that lost the run can't do it | `a run naming another location's contact is skipped and that contact keeps its owner`, `the database refuses a contact in another location, or a person not on its team`, `a person removed from the team after the step was planned is not made owner`, `a worker that lost its claim cannot assign the contact` |
+| 24 | An "Alert the team" step sends its message, with the customer filled in, to everyone, the contact's owner or one person, and tapping it opens the customer | `sends everyone the message with the customer filled in, and opens the customer`, `sends one picked person only`, `sends the owner, even one an earlier step just picked` |
+| 25 | The same run never alerts twice for one step, and two alert steps in one automation both arrive | `does not send again when the same event comes in twice`, `gives two alert steps in one automation their own keys` |
+| 26 | Saving refuses an "Alert the team" step with no message, nobody picked, or someone outside this team. A message that comes out empty for a contact is skipped | `PUT /:id/actions refuses an Alert the team step with no message, nobody picked, or an outsider (400)`, `skips when the message comes out empty for this contact` |
 
 ## Outputs
 
 - The run and each step's result, in `workflow_runs`
 - Each step's change: a timeline entry, a tag added to or removed from the contact, a row in `contact_tasks`, or a
-  deal's new stage with a row in `opportunity_stage_moves`, or the contact's new owner
+  deal's new stage with a row in `opportunity_stage_moves`, or the contact's new owner, or a row in
+  `notifications` for each person alerted
 
 ## When something goes wrong
 
@@ -105,6 +111,7 @@ Code enforces these. Each proof is a test name in [workflow-durability.test.ts](
 | A step has no contact, a task step has no title, or a tag step has no tag | The step, as skipped | Fix the automation if the step should have run |
 | A "Move a deal" step finds no open deal, more than one, or a removed stage | The step, as skipped, saying which | Move the deal by hand, or fix the automation's stage |
 | An "Assign someone" step's person is no longer on the team | The step, as skipped, saying so. The contact keeps its owner | Pick the owner on the contact page, or fix the automation's person |
+| An "Alert the team" step has nobody to go to: the person left, or the contact has no owner | The step, as skipped, saying which | Pick someone else in the automation, or give the contact an owner |
 
 ## Check
 
