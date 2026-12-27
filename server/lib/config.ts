@@ -26,6 +26,9 @@ const EnvSchema = z.object({
   // Sign in with Google: the PUBLIC OAuth web client id (not a secret). Unset =>
   // the Google button is hidden and /api/auth/google answers 503.
   GOOGLE_CLIENT_ID: z.string().optional(),
+  // Website stats: a read-only connection string to a self-hosted Umami database.
+  // Unset => the Site stats page says it is not connected. See docs/site-stats.md.
+  SITE_STATS_DATABASE_URL: z.string().optional(),
 })
 
 export type Config = z.infer<typeof EnvSchema>

@@ -25,6 +25,7 @@ import { SubscriptionsPage } from './features/payments/SubscriptionsPage'
 import { TransactionsPage } from './features/payments/TransactionsPage'
 import { ProposalsPage } from './features/proposals/ProposalsPage'
 import { ReportingPage } from './features/reporting/ReportingPage'
+import { SiteStatsPage } from './features/site-stats/SiteStatsPage'
 import { ReputationPage } from './features/reputation/ReputationPage'
 import { AgentSettingsPage } from './features/settings/AgentSettingsPage'
 import { PaymentsSettingsPage } from './features/settings/PaymentsSettingsPage'
@@ -117,6 +118,7 @@ export default function App() {
           <Route path="social" element={<SocialPage />} />
           <Route path="automations" element={<AutomationsPage />} />
           <Route path="reporting" element={<ReportingPage />} />
+          <Route path="site-stats" element={<SiteStatsPage />} />
           <Route path="sites" element={<SitesPage />} />
           <Route path="forms" element={<FormsPage />} />
           <Route path="surveys" element={<SurveysPage />} />
