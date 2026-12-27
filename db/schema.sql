@@ -58,6 +58,11 @@ CREATE INDEX IF NOT EXISTS contacts_live ON contacts(location_id) WHERE archived
 -- unknown_state rather than guessing a timezone (an Arizona guess would wave a
 -- too-late North-Carolina text through). Bryan's leads are AZ + NC today.
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS state text;
+-- Merged contacts: when two contacts turn out to be one person, everything moves
+-- to the one that is kept and the other keeps its old details here, hidden, with
+-- merged_into naming where it went. Old links follow it. It never shows in the
+-- list or in Archived and cannot be restored. See ContactsRepo.merge.
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS merged_into text REFERENCES contacts(id) ON DELETE SET NULL;
 -- Contact owner: the one person on the team who looks after this contact. NULL =
 -- no owner. Only someone with access to the contact's location can be set
 -- (ContactsRepo.setOwner checks operator_locations in the same statement). If

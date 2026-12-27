@@ -16,6 +16,8 @@ export interface Contact {
   source: string | null
   external_ids: Record<string, unknown>
   match_key: string | null
+  /** The contact this one was merged into. Null for every contact still in use. */
+  merged_into?: string | null
   created_at: string
   updated_at: string
   /** Soft-delete stamp: null = live (in the book); a timestamp = archived
@@ -72,6 +74,24 @@ const withMain = (list: string[] | null, next: string | null): string[] => {
   const rest = (list ?? []).slice(1).filter((v) => v !== next)
   return next ? [next, ...rest] : rest
 }
+
+export type MergeResult = { kind: 'merged'; contact: Contact } | { kind: 'same' } | { kind: 'not_found' }
+
+/** Every table that points at a contact. A test compares this with the real schema. */
+export const LINKED_TABLES = [
+  'conversations', 'messages', 'timeline_events', 'contact_notes', 'contact_tasks', 'opportunities',
+  'appointments', 'campaign_recipients', 'workflow_runs', 'form_submissions', 'invoices', 'review_requests',
+  'reviews', 'enrollments', 'trigger_link_clicks', 'survey_submissions', 'proposals', 'community_members',
+  'affiliates', 'affiliate_clicks', 'affiliate_referrals', 'subscriptions', 'calls', 'contact_tag_adds',
+  'automation_sends',
+] as const
+
+/** Two text[] columns joined, first come first kept, no repeats. */
+const joined = (column: 'phones' | 'emails' | 'tags') => `(
+  SELECT COALESCE(array_agg(d.x ORDER BY d.ord), '{}') FROM (
+    SELECT u.x, min(u.ord) AS ord
+      FROM unnest(COALESCE(k.${column}, '{}') || COALESCE(p.${column}, '{}')) WITH ORDINALITY u(x, ord)
+     GROUP BY u.x) d)`
 
 export class ContactsRepo extends LocationScopedRepo {
   /**
@@ -155,7 +175,7 @@ export class ContactsRepo extends LocationScopedRepo {
               ($3::text IS NOT NULL AND $3::text = ANY(COALESCE(phones, '{}'))) AS by_phone,
               ($4::text IS NOT NULL AND $4::text = ANY(COALESCE(emails, '{}'))) AS by_email
          FROM contacts
-        WHERE location_id = $1 AND id <> $2
+        WHERE location_id = $1 AND id <> $2 AND merged_into IS NULL
           AND (($3::text IS NOT NULL AND $3::text = ANY(COALESCE(phones, '{}')))
             OR ($4::text IS NOT NULL AND $4::text = ANY(COALESCE(emails, '{}')))
             OR ($5::text IS NOT NULL AND match_key = $5::text))
@@ -169,6 +189,61 @@ export class ContactsRepo extends LocationScopedRepo {
     return { kind: 'duplicate', field, other: { id: o.id, name: o.name, archived: o.archived } }
   }
 
+  /**
+   * Two contacts that are one person: move everything from `fromId` to `keepId`, add the
+   * phones, emails, tags and blank fields the kept one is missing, and hide the other.
+   * One statement, so it all happens or none of it does. Opt-outs are kept by phone and
+   * email, not by contact, so a STOP still counts after a merge.
+   */
+  async merge(keepId: string, fromId: string, operatorId: string): Promise<MergeResult> {
+    if (keepId === fromId) return { kind: 'same' }
+    const moves = LINKED_TABLES.map(
+      (t) => `moved_${t} AS (
+         UPDATE ${t} SET contact_id = $2
+          WHERE location_id = $1 AND contact_id = $3 AND EXISTS (SELECT 1 FROM pair))`,
+    )
+    const rows = await this.scopedWrite<Contact>(
+      `WITH locked AS (
+         SELECT * FROM contacts
+          WHERE location_id = $1 AND id IN ($2, $3) AND merged_into IS NULL
+          ORDER BY id FOR UPDATE
+       ), pair AS (
+         SELECT g.* FROM locked g JOIN locked k ON k.id = $2 AND k.archived_at IS NULL WHERE g.id = $3
+       ), hidden AS (
+         UPDATE contacts c
+            SET merged_into = $2, match_key = NULL, archived_at = COALESCE(c.archived_at, now()), updated_at = now()
+           FROM pair WHERE c.location_id = $1 AND c.id = pair.id
+         RETURNING c.id
+       ), earlier AS (
+         UPDATE contacts SET merged_into = $2
+          WHERE location_id = $1 AND merged_into = $3 AND EXISTS (SELECT 1 FROM pair)
+       ), ${moves.join(', ')}, logged AS (
+         INSERT INTO timeline_events (id, location_id, contact_id, type, payload, actor_type, actor_id)
+         SELECT $4, $1, $2, 'contact_merged',
+                jsonb_build_object('from', jsonb_build_object(
+                  'id', id, 'name', name, 'phones', to_jsonb(phones), 'emails', to_jsonb(emails))),
+                'person', $5
+           FROM pair
+       )
+       UPDATE contacts k
+          SET name = COALESCE(k.name, p.name),
+              first_name = CASE WHEN k.name IS NULL THEN COALESCE(k.first_name, p.first_name) ELSE k.first_name END,
+              last_name = CASE WHEN k.name IS NULL THEN COALESCE(k.last_name, p.last_name) ELSE k.last_name END,
+              phones = ${joined('phones')}, emails = ${joined('emails')}, tags = ${joined('tags')},
+              custom_fields = COALESCE(k.custom_fields, '{}') || COALESCE(p.custom_fields, '{}') || (
+                SELECT COALESCE(jsonb_object_agg(f.key, f.value), '{}') FROM jsonb_each(COALESCE(k.custom_fields, '{}')) f
+                 WHERE f.value NOT IN ('null'::jsonb, '""'::jsonb)),
+              external_ids = COALESCE(p.external_ids, '{}') || COALESCE(k.external_ids, '{}'),
+              state = COALESCE(k.state, p.state), owner_id = COALESCE(k.owner_id, p.owner_id),
+              match_key = COALESCE(k.match_key, p.match_key),
+              created_at = LEAST(k.created_at, p.created_at), updated_at = now()
+         FROM pair p JOIN hidden h ON h.id = p.id
+        WHERE k.location_id = $1 AND k.id = $2
+       RETURNING k.*`,
+      [keepId, fromId, nanoid(), operatorId],
+    )
+    return rows[0] ? { kind: 'merged', contact: rows[0] } : { kind: 'not_found' }
+  }
 
   /**
    * Find a contact by its location-scoped match key, or insert a new one, in one
@@ -180,6 +255,11 @@ export class ContactsRepo extends LocationScopedRepo {
    * NULL), so a keyless anonymous contact (no phone/email) never conflicts and
    * always inserts fresh. The existing contact's name/phones/emails are preserved -
    * a sparser later webhook never clobbers richer earlier data.
+   *
+   * A contact is looked up by any phone it holds, not only the one its key was made
+   * from, so a second number or a merged one still finds its person. Email is used only
+   * when no phone came in: a household can share an email, so a new phone stays a new
+   * contact.
    */
   async upsertByMatch(input: ContactInput, source: string): Promise<Contact> {
     return (await this.upsertByMatchReporting(input, source)).contact
@@ -196,11 +276,22 @@ export class ContactsRepo extends LocationScopedRepo {
     const phones = input.phone ? [normalizePhone(input.phone)] : []
     const emails = input.email ? [normalizeEmail(input.email)] : []
     const rows = await this.db.query<Contact>(
-      `INSERT INTO contacts (id, location_id, name, phones, emails, match_key, source, external_ids)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       ON CONFLICT (location_id, match_key) WHERE match_key IS NOT NULL
-       DO UPDATE SET match_key = EXCLUDED.match_key
-       RETURNING *`,
+      `WITH known AS (
+         SELECT * FROM contacts
+          WHERE location_id = $2 AND merged_into IS NULL
+            AND (match_key = $6::text OR phones && $4::text[]
+                 OR (cardinality($4::text[]) = 0 AND emails && $5::text[]))
+          ORDER BY (match_key IS NOT DISTINCT FROM $6::text) DESC, archived_at NULLS FIRST, created_at
+          LIMIT 1
+       ), saved AS (
+         INSERT INTO contacts (id, location_id, name, phones, emails, match_key, source, external_ids)
+         SELECT $1::text,$2::text,$3::text,$4::text[],$5::text[],$6::text,$7::text,$8::jsonb
+          WHERE NOT EXISTS (SELECT 1 FROM known)
+         ON CONFLICT (location_id, match_key) WHERE match_key IS NOT NULL
+         DO UPDATE SET match_key = EXCLUDED.match_key
+         RETURNING *
+       )
+       SELECT * FROM known UNION ALL SELECT * FROM saved`,
       [id, this.locationId, input.name ?? null, phones, emails, key, source, input.externalIds ?? {}],
     )
     const contact = rows[0]!
@@ -285,7 +376,7 @@ export class ContactsRepo extends LocationScopedRepo {
   async restore(id: string): Promise<Contact | undefined> {
     const rows = await this.scopedWrite<Contact>(
       `UPDATE contacts SET archived_at = NULL, updated_at = now()
-        WHERE location_id = $1 AND id = $2 RETURNING *`,
+        WHERE location_id = $1 AND id = $2 AND merged_into IS NULL RETURNING *`,
       [id],
     )
     return rows[0]
@@ -295,7 +386,7 @@ export class ContactsRepo extends LocationScopedRepo {
    *  the operator can find and restore something they removed. */
   listArchived(limit = 200): Promise<Contact[]> {
     return this.scopedSelect<Contact>(
-      'SELECT * FROM contacts WHERE archived_at IS NOT NULL ORDER BY archived_at DESC LIMIT $2',
+      'SELECT * FROM contacts WHERE archived_at IS NOT NULL AND merged_into IS NULL ORDER BY archived_at DESC LIMIT $2',
       [limit],
     )
   }
