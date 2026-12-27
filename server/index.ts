@@ -14,7 +14,7 @@ import {
 } from './jobs/boss'
 import { raiseAlert, raiseEvent, registerNotifyWorker } from './jobs/notify'
 import type { Notify } from './notifications/people-alerts'
-import { sendExpoPush } from './notifications/expo-push'
+import { type PushSender, sendExpoPush } from './notifications/expo-push'
 import type { WorkflowDispatch } from './jobs/workflow-dispatcher'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import { createAnthropicClient } from './lib/anthropic'
@@ -57,6 +57,7 @@ import { couponsRoute } from './routes/coupons'
 import { pipelinesRoute } from './routes/pipelines'
 import { productsRoute } from './routes/products'
 import { proposalsRoute } from './routes/proposals'
+import { notificationsRoute } from './routes/notifications'
 import { pushTokensRoute } from './routes/push-tokens'
 import { settingsRoute } from './routes/settings'
 import { subscriptionsRoute } from './routes/subscriptions'
@@ -107,6 +108,8 @@ export interface AppDeps {
   dispatch?: WorkflowDispatch
   /** Raises a phone and bell alert (workflows/app-notifications/CONTEXT.md). Off when unset. */
   notify?: Notify
+  /** Sends to phones. Only the test alert uses it here; real alerts go through the notify queue. */
+  push?: PushSender
   /** Claude client for the "Draft from agent" composer button. */
   claude?: ClaudeClient
   /** Injectable Chatwoot sender — dev-server stubs it so Send works offline. */
@@ -220,6 +223,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // The /* also covers /api/push-tokens itself, so removing a phone is signed in too.
   app.use('/api/push-tokens/*', operatorAuth(deps.sessionSecret))
   app.route('/api/push-tokens', pushTokensRoute({ db: deps.db }))
+
+  app.use('/api/notifications/*', operatorAuth(deps.sessionSecret))
+  app.route('/api/notifications', notificationsRoute({ db: deps.db, push: deps.push }))
 
   app.use('/api/loc/:loc/*', operatorAuth(deps.sessionSecret))
   app.use('/api/loc/:loc/*', locationAccess(deps.db))
@@ -349,6 +355,7 @@ async function bootstrap() {
     claude: createAnthropicClient(),
     dispatch,
     notify,
+    push: sendExpoPush,
     // The approve-first text rail. Injected unconditionally — the env vars are the
     // deployment control, NOT a feature flag (no dormant texting toggle). When
     // GATEWAY_TEXT_URL/INTERNAL_PUSH_SECRET are unset, the rail honestly reports

@@ -173,6 +173,7 @@ async function main() {
     sendMessage: devSendMessage,
     campaignSenders: devCampaignSenders,
     siteStats: demoSiteStats,
+    push: noPhones,
     // No pg-boss against pglite — run the dispatch in-process so triggers fire
     // right here. The sweeper above continues runs after their `wait` steps.
     dispatch: async (e) => {

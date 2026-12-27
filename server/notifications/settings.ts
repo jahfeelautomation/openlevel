@@ -21,6 +21,14 @@ export async function loadSettings(db: Database, operatorIds: string[]): Promise
   return new Map(rows.map((r) => [r.operator_id, r.settings]))
 }
 
+export async function saveSettings(db: Database, operatorId: string, settings: AlertSettings): Promise<void> {
+  await db.query(
+    `INSERT INTO notification_settings (operator_id, settings) VALUES ($1, $2)
+     ON CONFLICT (operator_id) DO UPDATE SET settings = EXCLUDED.settings, updated_at = now()`,
+    [operatorId, JSON.stringify(settings)],
+  )
+}
+
 /** The time on the person's own clock, as HH:MM. A bad timezone falls back instead of losing the alert. */
 export function clockTime(now: Date, timezone = DEFAULT_TIMEZONE): string {
   const read = (timeZone: string) =>
