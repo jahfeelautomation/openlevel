@@ -10,6 +10,7 @@ import { cn, formatPhone } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { AddContactDialog } from './AddContactDialog'
 import { ContactListDialog } from './ContactListDialog'
+import { Duplicates } from './Duplicates'
 
 export function ContactsPage() {
   const { current } = useTenant()
@@ -20,7 +21,7 @@ export function ContactsPage() {
   const [adding, setAdding] = useState(false)
   // The list pane shows either the live book or the Archived (soft-deleted)
   // contacts. Archived rows are loaded lazily the first time the tab is opened.
-  const [view, setView] = useState<'active' | 'archived'>('active')
+  const [view, setView] = useState<'active' | 'duplicates' | 'archived'>('active')
   const [archived, setArchived] = useState<Contact[]>([])
   const [archivedStatus, setArchivedStatus] = useState<'idle' | 'loading' | 'ready'>('idle')
 
@@ -81,15 +82,13 @@ export function ContactsPage() {
     }
   }
 
-  // Save a hand-entered contact, then open its record. A phone/email that
-  // matched an existing contact comes back as that same row, so we de-dup the
-  // list by id rather than blindly prepending a second card for one person.
+  // Save a hand-entered contact, then open its record. A phone or email that matched someone already here comes back
+  // as that contact, and their page says so.
   async function handleCreate(input: { name?: string; phone?: string; email?: string }) {
     if (!loc) return
-    const { contact } = await api.createContact(loc, input)
-    setContacts((prev) => (prev.some((c) => c.id === contact.id) ? prev : [contact, ...prev]))
+    const { contact, created } = await api.createContact(loc, input)
     setAdding(false)
-    navigate(`/contacts/${contact.id}`)
+    navigate(`/contacts/${contact.id}`, { state: created ? undefined : { already: true } })
   }
 
   // Restore an archived contact: pull it from the Archived list and put it back
@@ -201,6 +200,9 @@ export function ContactsPage() {
             <TabButton active={view === 'active'} onClick={() => setView('active')}>
               Contacts
             </TabButton>
+            <TabButton active={view === 'duplicates'} onClick={() => setView('duplicates')}>
+              Duplicates
+            </TabButton>
             <TabButton active={view === 'archived'} onClick={() => setView('archived')}>
               Archived
             </TabButton>
@@ -285,6 +287,13 @@ export function ContactsPage() {
                   )
                 })
               )
+            ) : view === 'duplicates' ? (
+              <Duplicates
+                locationId={loc}
+                onMerged={(kept, goneId) =>
+                  setContacts((prev) => prev.filter((c) => c.id !== goneId).map((c) => (c.id === kept.id ? kept : c)))
+                }
+              />
             ) : archivedStatus === 'loading' ? (
               <PageSpinner />
             ) : archived.length === 0 ? (
@@ -344,7 +353,7 @@ function TabButton({
       type="button"
       onClick={onClick}
       className={cn(
-        'flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+        'flex-1 rounded-md px-2 py-1.5 text-sm font-medium transition-colors',
         active ? 'bg-brand-50 text-brand-700' : 'text-slate-500 hover:bg-slate-50',
       )}
     >
