@@ -1,5 +1,6 @@
 import { zValidator } from '@hono/zod-validator'
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
@@ -13,7 +14,9 @@ import { startText } from '../lib/start-text'
 import { textsBlocked } from '../lib/text-opt-out'
 import { resolveSecret } from '../lib/vault'
 import { ConversationsRepo } from '../repos/conversations-repo'
-import { twilioFile } from '../lib/twilio-file'
+import { PICTURE_LIMIT, pictureResponse, pictureType } from '../lib/picture'
+import { noFile, twilioFile } from '../lib/twilio-file'
+import { MessageFilesRepo } from '../repos/message-files-repo'
 import { MessagesRepo } from '../repos/messages-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
@@ -29,13 +32,22 @@ export interface ConversationsDeps {
   sendTimeoutMs?: number
   /** Fetches a texted picture from Twilio. Injectable for tests. */
   fetchFile?: typeof fetch
+  /** The HTTP call to Twilio when sending. Injectable for tests. */
+  fetchImpl?: typeof fetch
   /** Claude client for the "Draft from agent" button. When unset, /draft is 501. */
   claude?: ClaudeClient
   /** Tells a teammate something is now theirs. */
   notify?: Notify
 }
 
-const sendSchema = z.object({ body: z.string().min(1), sendKey: z.string().min(8).max(100).optional() })
+const sendSchema = z
+  .object({
+    body: z.string(),
+    sendKey: z.string().min(8).max(100).optional(),
+    /** Pictures uploaded first with POST /:id/files. */
+    files: z.array(z.string().min(1).max(100)).max(1).optional(),
+  })
+  .refine((m) => m.body.length > 0 || Boolean(m.files?.length), 'Write a message or add a photo.')
 const importSchema = z.object({
   contactId: z.string().min(1).max(100),
   channel: z.literal('instagram'),
@@ -102,9 +114,34 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
   app.get('/:id/messages/:messageId/files/:n', async (c) => {
     const loc = c.get('locationId')
     const messages = await new MessagesRepo(deps.db, loc).listByConversation(c.req.param('id'))
-    const files = messages.find((m) => m.id === c.req.param('messageId'))?.attachments as { url?: string }[] | undefined
-    return twilioFile(deps.db, loc, files?.[Number(c.req.param('n'))]?.url, deps.fetchFile)
+    const files = messages.find((m) => m.id === c.req.param('messageId'))?.attachments as
+      | { url?: string; fileId?: string }[]
+      | undefined
+    const file = files?.[Number(c.req.param('n'))]
+    if (!file?.fileId) return twilioFile(deps.db, loc, file?.url, deps.fetchFile)
+    const picture = await new MessageFilesRepo(deps.db, loc).picture(file.fileId)
+    return picture ? pictureResponse(picture) : noFile()
   })
+
+  // A picture to text: the raw bytes come in here first, then its id goes with the message.
+  app.post(
+    '/:id/files',
+    bodyLimit({
+      maxSize: PICTURE_LIMIT,
+      onError: (c) => c.json({ error: 'That photo is too big. The limit is 5 MB.' }, 413),
+    }),
+    async (c) => {
+      const loc = c.get('locationId')
+      const conversation = await new ConversationsRepo(deps.db, loc).get(c.req.param('id'))
+      if (!conversation) return c.json({ error: 'not found' }, 404)
+      if (conversation.provider !== 'twilio') return c.json({ error: 'Photos can only be sent by text.' }, 400)
+      const data = new Uint8Array(await c.req.arrayBuffer())
+      const type = pictureType(data)
+      if (!type) return c.json({ error: 'Only JPEG, PNG and GIF pictures can be texted.' }, 415)
+      const file = await new MessageFilesRepo(deps.db, loc).add(type, data, c.get('operatorId'))
+      return c.json({ file: { id: file.id, contentType: file.content_type } }, 201)
+    },
+  )
 
   app.get('/:id', async (c) => {
     const loc = c.get('locationId')
@@ -149,7 +186,7 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
     const loc = c.get('locationId')
     const operatorId = c.get('operatorId')
     const id = c.req.param('id')
-    const { body, sendKey } = c.req.valid('json')
+    const { body, sendKey, files } = c.req.valid('json')
     const result = await sendOutboundMessage(
       deps.db,
       loc,
@@ -159,6 +196,7 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
         authorType: 'operator',
         authorId: operatorId,
         sendKey: sendKey ? `manual:${sendKey}` : null,
+        files,
       },
       deps,
     )

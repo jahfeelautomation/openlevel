@@ -1477,3 +1477,14 @@ CREATE TABLE IF NOT EXISTS notification_settings (
   settings    jsonb NOT NULL DEFAULT '{}'::jsonb,
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- Pictures staff send by text. Twilio fetches one by its token, which works for a day; staff see it by id.
+CREATE TABLE IF NOT EXISTS message_files (
+  id           text PRIMARY KEY,
+  location_id  text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  token        text NOT NULL UNIQUE,
+  content_type text NOT NULL,
+  data         bytea NOT NULL,
+  operator_id  text,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);

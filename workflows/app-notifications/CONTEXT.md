@@ -55,6 +55,11 @@ Tested against the real routes and SQL (PGlite). Paths are under `server/`.
 | 10 | A phone that dropped the app is forgotten. One that signed in again is kept | `notifications/receipts.test.ts` |
 | 11 | The test alert really goes to the phone and says in plain words what went wrong | `routes/notifications.test.ts` |
 | 12 | Signing out stops alerts to that phone | `routes/push-tokens.test.ts` |
+| 13 | Alerts about the same thing stack together and carry the buttons for their kind | `notifications/deliver.test.ts` |
+| 14 | Reading or clearing an alert in one place takes it off the person's other phones without a sound | `routes/notifications.test.ts` |
+| 15 | A reply typed on an alert is saved on the phone before it is sent. One that could not go says so and is never sent late | `../mobile/lib/outbox.test.ts` |
+| 16 | "Confirm" on an old alert never brings back a booking that was cancelled since | `routes/calendars.test.ts` |
+| 17 | An AI reply is never sent from the alert itself. The button opens the app to check it first | `../mobile/lib/alert-buttons.test.ts` |
 
 ## Outputs
 

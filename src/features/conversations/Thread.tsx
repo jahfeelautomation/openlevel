@@ -65,7 +65,7 @@ function Files({ message, locationId }: { message: Message; locationId: string }
     const picture = file.contentType?.startsWith('image/')
     return (
       <a key={n} href={address} target="_blank" rel="noreferrer" className="mt-1 block underline">
-        {picture ? <img src={address} alt="Sent by the customer" loading="lazy" className="max-h-64 rounded-lg" /> : 'Open the file'}
+        {picture ? <img src={address} alt="Picture in this conversation" loading="lazy" className="max-h-64 rounded-lg" /> : 'Open the file'}
       </a>
     )
   })

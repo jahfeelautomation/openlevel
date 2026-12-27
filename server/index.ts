@@ -70,6 +70,7 @@ import { publicBlogRoute } from './routes/public-blog'
 import { publicBookingRoute } from './routes/public-booking'
 import { publicCommunitiesRoute } from './routes/public-communities'
 import { publicCoursesRoute } from './routes/public-courses'
+import { publicFilesRoute } from './routes/public-files'
 import { publicFormsRoute } from './routes/public-forms'
 import { publicFunnelsRoute } from './routes/public-funnels'
 import { publicProposalsRoute } from './routes/public-proposals'
@@ -199,6 +200,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
   // Twilio text webhooks (a customer's text, and the carrier's delivery word). Signature-verified per location,
   // and 404 until an owner switches texting on (workflows/two-way-sms/CONTEXT.md).
+  app.route('/api/public/files', publicFilesRoute({ db: deps.db }))
   app.route('/api/public/sms', smsWebhookRoute({ db: deps.db, onInbound: deps.onInbound, dispatch: deps.dispatch }))
   // Instagram and Messenger: deliveries and the return from the Facebook sign-in. No onInbound and no dispatch, so
   // nothing is drafted, automated or sent. The team is still alerted (workflows/social-inbox/CONTEXT.md).

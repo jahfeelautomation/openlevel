@@ -234,10 +234,20 @@ export const api = {
   change: (locationId: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: unknown = {}) =>
     apiFetch(locPath(locationId, path), { method, body: JSON.stringify(body) }),
 
-  sendMessage: async (locationId: string, conversationId: string, body: string, sendKey?: string) => {
+  /** Hands OpenLevel a photo to text. Answers with its id, for `sendMessage`. */
+  uploadPhoto: async (locationId: string, conversationId: string, type: string, data: ArrayBuffer): Promise<string> => {
+    const { file } = await apiFetch(locPath(locationId, `conversations/${conversationId}/files`), {
+      method: 'POST',
+      headers: { 'Content-Type': type },
+      body: data,
+    })
+    return file.id
+  },
+
+  sendMessage: async (locationId: string, conversationId: string, body: string, sendKey?: string, files?: string[]) => {
     return apiFetch(`/api/loc/${locationId}/conversations/${conversationId}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ body, sendKey }),
+      body: JSON.stringify({ body, sendKey, files }),
     })
   },
 

@@ -382,7 +382,7 @@ export interface Message {
   direction: 'inbound' | 'outbound'
   channel: string | null
   body: string | null
-  attachments?: { url: string; contentType: string | null }[] | null
+  attachments?: { url?: string; contentType: string | null }[] | null
   author_type: string | null
   author_id: string | null
   /** Outbound: sending, sent, failed or uncertain. `draft` rows are from older versions. */

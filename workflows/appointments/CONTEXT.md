@@ -56,6 +56,7 @@ caught. One screen break (the status not put back after a refusal) was missed at
 | 10 | The screen keeps what was typed when a booking or move is refused, and shows the reason in the window | App only |
 | 11 | A refused or unconfirmed status change puts the saved status back and names the appointment | App only |
 | 12 | A double-click books or moves once. The screen never retries a change it couldn't confirm | App only |
+| 13 | A change can say what status it expects to find (`was`). When the appointment has moved on since, it is refused and nothing changes | "PATCH /appointments/:id does not confirm a booking that was cancelled since the alert" in [calendars.test.ts](../../server/routes/calendars.test.ts) |
 
 ## Outputs
 

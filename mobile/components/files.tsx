@@ -56,7 +56,7 @@ export function TextedFile({ locationId, path, name, type }: { locationId: strin
   }
   return (
     <>
-      <Pressable accessibilityRole="imagebutton" accessibilityLabel="Picture from the customer. Opens full screen." onPress={() => setOpen(true)}>
+      <Pressable accessibilityRole="imagebutton" accessibilityLabel="Picture. Opens full screen." onPress={() => setOpen(true)}>
         <Image source={{ uri }} className="w-56 h-56 rounded-xl" resizeMode="cover" onError={() => setFailed(true)} />
       </Pressable>
       <Modal visible={open && !locked} transparent animationType="fade" onRequestClose={() => setOpen(false)}>

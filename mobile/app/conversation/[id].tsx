@@ -1,8 +1,10 @@
+import { File } from 'expo-file-system'
 import * as Haptics from 'expo-haptics'
+import * as ImagePicker from 'expo-image-picker'
 import * as Notifications from 'expo-notifications'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, FlatList, KeyboardAvoidingView, Pressable, Text, TextInput, View } from 'react-native'
+import { Alert, AppState, FlatList, Image, KeyboardAvoidingView, Pressable, Text, TextInput, View } from 'react-native'
 
 import { useSession } from '@/app/ctx'
 import { type Attachment, TextedFile } from '@/components/files'
@@ -12,6 +14,7 @@ import { api } from '@/lib/api'
 import { dayLabel, timeLabel } from '@/lib/format'
 import { messageStatusLabel } from '@/lib/message-status'
 import { personName, sendKey } from '@/lib/people'
+import { type Photo, readyToSend, uploadedId } from '@/lib/photo'
 import { setOpenConversation } from '@/lib/push'
 import { channelLabel, isSocial, socialName } from '@/lib/social'
 
@@ -71,6 +74,7 @@ export default function ConversationScreen() {
   )
 
   const [text, setText] = useState('')
+  const [photo, setPhoto] = useState<Photo | null>(null)
   const [draftOpen, setDraftOpen] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -80,7 +84,7 @@ export default function ConversationScreen() {
 
   // The AI's draft waits in the box, marked as a draft, until a person sends or drops it.
   useEffect(() => {
-    if (draft && draftOpen !== draft.id && !text) {
+    if (draft && draftOpen !== draft.id && !text && !photo) {
       setDraftOpen(draft.id)
       setText(draft.draft_text)
     }
@@ -107,18 +111,45 @@ export default function ConversationScreen() {
 
   const send = async () => {
     const body = text.trim()
-    if (!body) return
-    const sent = await run('send', () =>
-      draftOpen
-        ? api.change(loc, 'POST', `conversations/${id}/reply-drafts/${draftOpen}/approve`, { text: body })
-        : api.sendMessage(loc, id, body, key.current),
-    )
+    if (!readyToSend(body, photo)) return
+    const sent = await run('send', async () => {
+      if (draftOpen) return api.change(loc, 'POST', `conversations/${id}/reply-drafts/${draftOpen}/approve`, { text: body })
+      const files = photo
+        ? [await uploadedId(photo, async ({ uri, type }) => api.uploadPhoto(loc, id, type, await new File(uri).arrayBuffer()))]
+        : undefined
+      return api.sendMessage(loc, id, body, key.current, files)
+    })
     if (!sent) return
     setText('')
+    setPhoto(null)
     setDraftOpen(null)
     key.current = sendKey()
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
   }
+
+  const pickPhoto = async (from: 'camera' | 'library') => {
+    setProblem(null)
+    try {
+      if (from === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+        setProblem('OpenLevel may not use the camera. You can allow it in this phone\'s settings.')
+        return
+      }
+      const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6 }
+      const picked =
+        from === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options)
+      const image = picked.assets?.[0]
+      if (image) setPhoto({ uri: image.uri, type: image.mimeType ?? 'image/jpeg' })
+    } catch (e) {
+      setProblem(errorText(e))
+    }
+  }
+
+  const askPhoto = () =>
+    Alert.alert('Send a photo', undefined, [
+      { text: 'Take a photo', onPress: () => void pickPhoto('camera') },
+      { text: 'Choose a photo', onPress: () => void pickPhoto('library') },
+      { text: 'Cancel', style: 'cancel' },
+    ])
 
   const dropDraft = async () => {
     if (await run('drop', () => api.change(loc, 'POST', `conversations/${id}/reply-drafts/${draftOpen}/reject`))) {
@@ -238,8 +269,32 @@ export default function ConversationScreen() {
                   </Pressable>
                 </View>
               ) : null}
+              {photo ? (
+                <View className="flex-row items-center mb-2">
+                  <Image source={{ uri: photo.uri }} className="w-20 h-20 rounded-xl" resizeMode="cover" accessibilityLabel="The photo you picked" />
+                  <Pressable
+                    accessibilityRole="button"
+                    className="min-h-[44px] justify-center px-4"
+                    disabled={!!busy}
+                    onPress={() => setPhoto(null)}
+                  >
+                    <Text className="text-zinc-300 text-sm font-semibold">Remove photo</Text>
+                  </Pressable>
+                </View>
+              ) : null}
               <View className="flex-row items-end">
-                {!text ? (
+                {conversation?.provider === 'twilio' && !draftOpen && !photo ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Add a photo"
+                    className="w-12 h-12 items-center justify-center"
+                    disabled={!!busy}
+                    onPress={askPhoto}
+                  >
+                    <Icon name={icons.camera} />
+                  </Pressable>
+                ) : null}
+                {!text && !photo ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Write a reply with AI"
@@ -262,9 +317,9 @@ export default function ConversationScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Send"
-                  accessibilityState={{ disabled: !text.trim() || !!busy }}
-                  className={`w-12 h-12 rounded-full items-center justify-center ml-2 ${text.trim() && !busy ? 'bg-brand' : 'bg-zinc-800'}`}
-                  disabled={!text.trim() || !!busy}
+                  accessibilityState={{ disabled: !readyToSend(text, photo) || !!busy }}
+                  className={`w-12 h-12 rounded-full items-center justify-center ml-2 ${readyToSend(text, photo) && !busy ? 'bg-brand' : 'bg-zinc-800'}`}
+                  disabled={!readyToSend(text, photo) || !!busy}
                   onPress={send}
                 >
                   <Icon name={{ ios: 'paperplane.fill', android: 'send', web: 'send' }} size={20} color="#ffffff" />

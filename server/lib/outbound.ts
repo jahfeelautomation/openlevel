@@ -3,6 +3,7 @@ import { ContactsRepo } from '../repos/contacts-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { ChannelLinksRepo } from '../repos/channel-links-repo'
 import { type Conversation, ConversationsRepo } from '../repos/conversations-repo'
+import { MessageFilesRepo } from '../repos/message-files-repo'
 import { type Message, MessagesRepo } from '../repos/messages-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
 import { sendChatwootMessage } from './chatwoot-client'
@@ -32,6 +33,8 @@ export interface OutboundInput {
   authorId: string | null
   /** Repeating a key returns the first result instead of sending again. */
   sendKey?: string | null
+  /** Pictures already uploaded to this location, by id. Texting only. */
+  files?: string[]
 }
 
 export interface ApproveReplyInput {
@@ -55,12 +58,35 @@ export interface OutboundResult {
 /** Where one message goes: the checked conversation and the one call that hands the text to its channel. */
 type Target = {
   conversation: Conversation
-  send: (content: string, signal: AbortSignal) => Promise<{ externalId?: string | null }>
+  send: (content: string, signal: AbortSignal, pictures?: string[]) => Promise<{ externalId?: string | null }>
 }
 
 /** What a person sees when the location has not switched texting on. */
 export const TEXTING_OFF = 'Texting is switched off for this location.'
 export const AGENT_MAY_NOT_TEXT = 'The assistant may not text from this location. A person must send it.'
+
+const publicOrigin = () => (process.env.PUBLIC_APP_URL ?? '').trim().replace(/\/+$/, '')
+
+type Pictures = { attachments: { fileId: string; contentType: string }[]; links: string[] }
+
+/** The uploaded pictures for one message: what is saved on it, and the one-day links Twilio fetches them from. */
+async function findPictures(
+  db: Database,
+  locationId: string,
+  conversation: Conversation,
+  ids: string[],
+): Promise<Pictures | OutboundResult> {
+  if (!ids.length) return { attachments: [], links: [] }
+  if (conversation.provider !== 'twilio') return { ok: false, status: 400, error: 'Photos can only be sent by text.' }
+  const origin = publicOrigin()
+  if (!origin) return { ok: false, status: 400, error: 'Photos need the public web address set (PUBLIC_APP_URL).' }
+  const files = await new MessageFilesRepo(db, locationId).list(ids)
+  if (files.length !== ids.length) return { ok: false, status: 400, error: 'That photo was not found. Add it again.' }
+  return {
+    attachments: files.map((f) => ({ fileId: f.id, contentType: f.content_type })),
+    links: files.map((f) => `${origin}/api/public/files/${f.token}`),
+  }
+}
 
 /**
  * A text on a native Twilio conversation (workflows/two-way-sms/CONTEXT.md): the location's own account and number.
@@ -88,7 +114,7 @@ async function findTwilioTarget(
   const to = customer || contact?.phones?.[0]
   const from = ourNumber || account.number
   if (!to || !from) return { ok: false, status: 400, error: 'texting is not set up: no number to text from or to' }
-  const origin = (process.env.PUBLIC_APP_URL ?? '').trim().replace(/\/+$/, '')
+  const origin = publicOrigin()
   const adapter = createTwilioAdapter({
     accountSid: account.accountSid,
     authToken: account.authToken,
@@ -96,7 +122,7 @@ async function findTwilioTarget(
     statusCallbackUrl: origin ? `${origin}/api/public/sms/twilio/${locationId}/status` : undefined,
     fetchImpl: deps.fetchImpl,
   })
-  return { conversation, send: (content, signal) => adapter.sendSms({ to, body: content, signal }) }
+  return { conversation, send: (content, signal, mediaUrls) => adapter.sendSms({ to, body: content, mediaUrls, signal }) }
 }
 
 /** Check the conversation and channel before anything is saved or used up. */
@@ -153,10 +179,11 @@ async function deliver(
   message: Message,
   target: Target,
   deps: OutboundDeps,
+  pictures?: string[],
 ): Promise<OutboundResult> {
   const messages = new MessagesRepo(db, locationId)
   const result = await callProviderOnce(
-    (signal) => target.send(message.body ?? '', signal),
+    (signal) => target.send(message.body ?? '', signal, pictures),
     deps.sendTimeoutMs,
   )
   const externalId = result.status === 'sent' ? result.value.externalId || null : null
@@ -184,13 +211,17 @@ export async function sendOutboundMessage(
 ): Promise<OutboundResult> {
   const target = await findTarget(db, locationId, input.conversationId, deps, input.authorType, input.authorId)
   if ('status' in target) return target
+  const pictures = await findPictures(db, locationId, target.conversation, input.files ?? [])
+  if ('status' in pictures) return pictures
 
   const messages = new MessagesRepo(db, locationId)
-  const message = await messages.startSend(input)
-  if (message) return deliver(db, locationId, message, target, deps)
+  const message = await messages.startSend({ ...input, attachments: pictures.attachments })
+  if (message) return deliver(db, locationId, message, target, deps, pictures.links)
 
   const first = input.sendKey ? await messages.getBySendKey(input.sendKey) : null
-  if (!first || first.conversation_id !== input.conversationId || first.body !== input.body) {
+  const sameFiles = (first?.attachments as { fileId?: string }[] | undefined)?.map((a) => a.fileId).join() ===
+    pictures.attachments.map((a) => a.fileId).join()
+  if (!first || first.conversation_id !== input.conversationId || first.body !== input.body || !sameFiles) {
     return { ok: false, status: 409, error: 'This send key was already used for a different message.' }
   }
   return resultFor(first)
