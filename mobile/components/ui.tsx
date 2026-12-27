@@ -78,7 +78,7 @@ export function Screen({
   title, right, children, on, scroll = true, footer, tab = false,
 }: {
   title: string
-  /** One of the bottom tabs: nothing to go back to. */
+  /** One of the bottom tabs: nothing to go back to, and the business bar above already clears the top of the phone. */
   tab?: boolean
   right?: ReactNode
   children?: ReactNode
@@ -89,7 +89,7 @@ export function Screen({
   const router = useRouter()
   const ready = !on || on.data !== null
   return (
-    <SafeAreaView className="flex-1 bg-zinc-950" edges={tab ? ['top'] : ['top', 'bottom']}>
+    <SafeAreaView className="flex-1 bg-zinc-950" edges={tab ? [] : ['top', 'bottom']}>
       <View className="px-2 border-b border-zinc-800 flex-row items-center min-h-[56px]">
         {tab ? <View className="w-2" /> : <Pressable
           accessibilityRole="button"

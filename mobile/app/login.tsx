@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform, Alert } from 'react-native'
 import { Redirect, useRouter } from 'expo-router'
 import { useSession } from './ctx'
@@ -11,6 +11,7 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const passwordBox = useRef<TextInput>(null)
 
   if (isLoading) {
     return (
@@ -25,6 +26,7 @@ export default function LoginScreen() {
   }
 
   const handleLogin = async () => {
+    if (isSubmitting) return
     if (!email || !password) {
       Alert.alert('Error', 'Please enter both email and password.')
       return
@@ -82,6 +84,11 @@ export default function LoginScreen() {
               placeholderTextColor="#52525b"
               autoCapitalize="none"
               keyboardType="email-address"
+              autoComplete="email"
+              textContentType="username"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordBox.current?.focus()}
               value={email}
               onChangeText={setEmail}
             />
@@ -93,7 +100,12 @@ export default function LoginScreen() {
               className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3.5 text-white text-base"
               placeholder="••••••••"
               placeholderTextColor="#52525b"
+              ref={passwordBox}
               secureTextEntry
+              autoComplete="current-password"
+              textContentType="password"
+              returnKeyType="go"
+              onSubmitEditing={handleLogin}
               value={password}
               onChangeText={setPassword}
             />
