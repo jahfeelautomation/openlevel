@@ -72,6 +72,8 @@ import { publicUnsubscribeRoute } from './routes/public-unsubscribe'
 import { publicSurveysRoute } from './routes/public-surveys'
 import { publicTriggerLinksRoute } from './routes/public-trigger-links'
 import { reportingRoute } from './routes/reporting'
+import { siteStatsRoute } from './routes/site-stats'
+import { type SiteStatsSource, umamiSiteStats } from './lib/site-stats'
 import { reviewsRoute } from './routes/reviews'
 import { socialRoute } from './routes/social'
 import { socialInboxRoute } from './routes/social-inbox'
@@ -120,6 +122,8 @@ export interface AppDeps {
   verifyGoogleIdToken?: GoogleIdTokenVerifier
   /** Injectable for tests: the HTTP calls to Meta for the social inbox. */
   metaFetch?: typeof fetch
+  /** Website visit counts (a read-only Umami database). Unset => the Site stats page says it is not connected. */
+  siteStats?: SiteStatsSource
 }
 
 /**
@@ -243,6 +247,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/campaigns', campaignsRoute({ ...deps.campaignSenders, db: deps.db, sendTimeoutMs: deps.sendTimeoutMs }))
   app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/site-stats', siteStatsRoute({ db: deps.db, siteStats: deps.siteStats }))
   app.route('/api/loc/:loc/funnels', funnelsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/forms', formsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/invoices', invoicesRoute({ db: deps.db, dispatch: deps.dispatch }))
@@ -328,6 +333,11 @@ async function bootstrap() {
     webhookSecret: config.CHATWOOT_WEBHOOK_SECRET,
     secure: config.NODE_ENV === 'production',
     googleClientId: config.GOOGLE_CLIENT_ID || undefined,
+    // Website stats: a second, read-only pool into the Umami database. Short timeout so a
+    // slow stats database never holds a page open.
+    siteStats: config.SITE_STATS_DATABASE_URL
+      ? umamiSiteStats(new PgDatabase(createPool(config.SITE_STATS_DATABASE_URL, 8_000)))
+      : undefined,
     claude: createAnthropicClient(),
     dispatch,
     // The approve-first text rail. Injected unconditionally — the env vars are the

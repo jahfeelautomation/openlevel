@@ -129,6 +129,8 @@ npm run dev          # web app on :5273
 
 Change the demo password before putting anything online.
 
+Website visit numbers on the Site stats page are optional. They come from a self-hosted Umami database: see [docs/site-stats.md](docs/site-stats.md).
+
 ### Running the Mobile App (OpenLevel)
 
 The mobile app talks to the live server unless `EXPO_PUBLIC_API_URL` says otherwise. For local work start

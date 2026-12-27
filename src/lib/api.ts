@@ -796,6 +796,46 @@ export interface WorkflowRun {
   finished_at: string | null
 }
 
+export interface SiteStatsRow {
+  label: string
+  count: number
+}
+export interface SiteStatsDay {
+  day: string
+  visitors: number
+  views: number
+}
+export interface SiteStatsWindow {
+  visitors: number
+  views: number
+}
+export interface SiteStatsSite {
+  id: string
+  name: string
+  domain: string
+}
+export interface SiteStatsSetting {
+  websiteId: string
+  dashboardUrl: string
+}
+export interface SiteStatsResponse {
+  state: 'no_source' | 'no_site' | 'unavailable' | 'ready'
+  canConfigure: boolean
+  setting: SiteStatsSetting
+  stats: {
+    name: string
+    domain: string
+    last24h: SiteStatsWindow
+    last7d: SiteStatsWindow
+    last30d: SiteStatsWindow
+    daily: SiteStatsDay[]
+    sources: SiteStatsRow[]
+    topPages: SiteStatsRow[]
+    actions: SiteStatsRow[]
+  } | null
+  contactsBySource: SiteStatsRow[]
+}
+
 export interface ReportingCountValue {
   count: number
   valueCents: number
@@ -2535,6 +2575,14 @@ export const api = {
     req<{ runs: WorkflowRun[] }>(`/loc/${loc}/workflows/${id}/runs`),
 
   reporting: (loc: string) => req<{ summary: ReportingSummary }>(`/loc/${loc}/reporting`),
+
+  siteStats: (loc: string) => req<SiteStatsResponse>(`/loc/${loc}/site-stats`),
+  siteStatsSites: (loc: string) => req<{ sites: SiteStatsSite[] }>(`/loc/${loc}/site-stats/sites`),
+  setSiteStatsSetting: (loc: string, setting: SiteStatsSetting) =>
+    req<{ ok: true; setting: SiteStatsSetting }>(`/loc/${loc}/site-stats/settings`, {
+      method: 'PUT',
+      body: JSON.stringify(setting),
+    }),
 
   funnels: (loc: string) => req<{ funnels: FunnelListItem[] }>(`/loc/${loc}/funnels`),
   funnel: (loc: string, id: string) =>

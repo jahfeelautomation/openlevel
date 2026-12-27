@@ -9,6 +9,7 @@ The setup steps are in the [README](../README.md#getting-started). This page exp
 - **AI replies:** the demo server returns a canned reply, so you do not need an API key.
 - **Chatwoot:** the demo server uses a fake sender. Replies are saved in the demo, and no customer gets them. To try a failed send, put `[refused]` in a reply (the provider says no) or `[no answer]` (the provider never replies, so the result is unknown after 15 seconds).
 - **Campaigns:** the same fake sender stands in for email and SMS, so nothing is sent. `[refused]` and `[no answer]` work in the message too. To get mixed results, put `{{first_name}}` in the message and use one of those markers as a contact's first name.
+- **Site stats:** the demo server returns made-up website numbers for one demo website. Pick it on the Site stats page. A real install reads them from Umami, see [site-stats.md](site-stats.md).
 - **Automations:** these run inside the demo server. SMS and email steps are written to the contact's timeline, not delivered.
 
 Other integrations are not replaced with stand-ins. Do not add real keys or accounts to the demo.

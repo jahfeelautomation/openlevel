@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { PGlite } from '@electric-sql/pglite'
 import { seedDatabase } from '../db/seed'
+import type { SiteStatsSource } from './lib/site-stats'
 import { PgliteDatabase } from './db/pglite-database'
 import { type AppDeps, createApp } from './index'
 import { type ClaudeClient, handleAgentReply } from './jobs/agent-reply'
@@ -76,6 +77,47 @@ const devCampaignSenders: AppDeps['campaignSenders'] = {
   }),
 }
 
+/** Made-up website numbers for the Site stats page, so the demo needs no stats database. */
+const DEMO_SITE = { id: '00000000-0000-4000-8000-000000000001', name: 'Demo website', domain: 'demo.example' }
+const demoSiteStats: SiteStatsSource = {
+  sites: async () => [DEMO_SITE],
+  stats: async (websiteId) => {
+    if (websiteId !== DEMO_SITE.id) return null
+    const daily = Array.from({ length: 14 }, (_, i) => {
+      const day = new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10)
+      const visitors = 20 + ((i * 37) % 45)
+      return { day, visitors, views: visitors + 12 + (i % 5) * 3 }
+    })
+    const sum = (rows: typeof daily) => ({
+      visitors: rows.reduce((n, d) => n + d.visitors, 0),
+      views: rows.reduce((n, d) => n + d.views, 0),
+    })
+    return {
+      name: DEMO_SITE.name,
+      domain: DEMO_SITE.domain,
+      last24h: sum(daily.slice(-1)),
+      last7d: sum(daily.slice(-7)),
+      last30d: sum(daily),
+      daily,
+      sources: [
+        { label: 'instagram.com', count: 310 },
+        { label: 'Direct or in-app', count: 142 },
+        { label: 'google.com', count: 96 },
+        { label: 'facebook.com', count: 41 },
+      ],
+      topPages: [
+        { label: '/', count: 480 },
+        { label: '/pricing', count: 151 },
+        { label: '/contact', count: 88 },
+      ],
+      actions: [
+        { label: 'quote-start', count: 64 },
+        { label: 'quote-sent', count: 22 },
+      ],
+    }
+  },
+}
+
 /**
  * Drive the seeded live "New lead welcome" workflow through the real engine for
  * the first few seed contacts, so the Automations runs panel opens onto genuine
@@ -122,6 +164,7 @@ async function main() {
     claude: devClaude,
     sendMessage: devSendMessage,
     campaignSenders: devCampaignSenders,
+    siteStats: demoSiteStats,
     // No pg-boss against pglite — run the dispatch in-process so triggers fire
     // right here. The sweeper above continues runs after their `wait` steps.
     dispatch: async (e) => {
