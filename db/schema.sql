@@ -1439,3 +1439,32 @@ CREATE TABLE IF NOT EXISTS meta_people (
   next_lookup_at  timestamptz NOT NULL DEFAULT now(),
   UNIQUE (location_id, channel, account_id, person_id)
 );
+
+-- App alerts: one row per person per thing that happened. The bell reads these, and the unique
+-- index is what stops a retried job from alerting someone twice.
+CREATE TABLE IF NOT EXISTS notifications (
+  id          text PRIMARY KEY,
+  operator_id text NOT NULL REFERENCES operators(id) ON DELETE CASCADE,
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  kind        text NOT NULL,
+  event_key   text NOT NULL,
+  title       text NOT NULL,
+  body        text NOT NULL DEFAULT '',
+  target      jsonb NOT NULL DEFAULT '{}'::jsonb, -- the app screen a tap opens
+  in_bell     boolean NOT NULL DEFAULT true,
+  push_state  text NOT NULL DEFAULT 'none' CHECK (push_state IN ('none','waiting','sent')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  read_at     timestamptz,
+  cleared_at  timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS notifications_once
+  ON notifications(operator_id, kind, event_key);
+CREATE INDEX IF NOT EXISTS notifications_by_operator
+  ON notifications(operator_id, created_at DESC);
+
+-- Each person's alert choices (server/notifications/settings.ts). No row means everything is on.
+CREATE TABLE IF NOT EXISTS notification_settings (
+  operator_id text PRIMARY KEY REFERENCES operators(id) ON DELETE CASCADE,
+  settings    jsonb NOT NULL DEFAULT '{}'::jsonb,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);

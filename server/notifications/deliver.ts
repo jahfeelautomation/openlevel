@@ -1,0 +1,95 @@
+import { randomUUID } from 'node:crypto'
+import type { Database } from '../db/database'
+import type { PushMessage, PushSender } from './expo-push'
+import { ALERT_KINDS, type AlertKind } from './kinds'
+import { type AlertSettings, isQuiet, loadSettings } from './settings'
+
+export interface Alert {
+  locationId: string
+  kind: AlertKind
+  /** Names the thing that happened. The same key never alerts a person twice. */
+  eventKey: string
+  title: string
+  body: string
+  /** The app screen a tap opens. */
+  target: { screen: string; id?: string }
+  /** Whose work this is about, for people who only want their own. */
+  assigneeId?: string | null
+  /** Who did it. People are not alerted about their own actions. */
+  actorId?: string | null
+  /** Only these people, for example the person a task was given to. */
+  onlyTo?: string[]
+}
+
+export interface DeliverDeps {
+  db: Database
+  push: PushSender
+  now?: () => Date
+}
+
+/** Puts one alert in the bell of everyone who should see it, then buzzes their phones.
+ *  Safe to run again: the bell entry is saved first, and only unsent pushes are retried. */
+export async function deliverAlert(deps: DeliverDeps, alert: Alert): Promise<void> {
+  const { db } = deps
+  const now = deps.now?.() ?? new Date()
+  const team = await db.query<{ operator_id: string }>(
+    'SELECT operator_id FROM operator_locations WHERE location_id = $1',
+    [alert.locationId],
+  )
+  const people = team.map((r) => r.operator_id).filter((id) => {
+    if (id === alert.actorId) return false
+    return !alert.onlyTo || alert.onlyTo.includes(id)
+  })
+  const settings = await loadSettings(db, people)
+
+  for (const id of people) {
+    const choice: AlertSettings = settings.get(id) ?? {}
+    if (choice.onlyMine && !alert.onlyTo && alert.assigneeId !== id) continue
+    const inBell = choice.kinds?.[alert.kind]?.bell !== false
+    const wantsPush = choice.kinds?.[alert.kind]?.push !== false
+    if (!inBell && !wantsPush) continue
+    await db.query(
+      `INSERT INTO notifications (id, operator_id, location_id, kind, event_key, title, body, target, in_bell, push_state, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       ON CONFLICT (operator_id, kind, event_key) DO NOTHING`,
+      [
+        randomUUID(), id, alert.locationId, alert.kind, alert.eventKey, alert.title, alert.body,
+        JSON.stringify(alert.target), inBell, wantsPush && !isQuiet(choice, now) ? 'waiting' : 'none', now,
+      ],
+    )
+  }
+  await sendWaiting(deps, alert)
+}
+
+async function sendWaiting({ db, push }: DeliverDeps, alert: Alert): Promise<void> {
+  const rows = await db.query<{ id: string; token: string; unread: number }>(
+    `SELECT n.id, p.token,
+            (SELECT count(*)::int FROM notifications u
+              WHERE u.operator_id = n.operator_id AND u.in_bell AND u.read_at IS NULL AND u.cleared_at IS NULL) AS unread
+       FROM notifications n
+       JOIN push_tokens p ON p.operator_id = n.operator_id
+      WHERE n.location_id = $1 AND n.kind = $2 AND n.event_key = $3 AND n.push_state = 'waiting'
+      ORDER BY p.token`,
+    [alert.locationId, alert.kind, alert.eventKey],
+  )
+  const messages: PushMessage[] = rows.map((r) => ({
+    to: r.token,
+    title: alert.title,
+    body: alert.body,
+    sound: ALERT_KINDS[alert.kind].sound,
+    channelId: alert.kind,
+    priority: 'high',
+    badge: r.unread,
+    data: { ...alert.target, locationId: alert.locationId, kind: alert.kind, notificationId: r.id },
+  }))
+  const tickets = messages.length ? await push(messages) : []
+  await db.query(
+    `UPDATE notifications SET push_state = 'sent'
+      WHERE location_id = $1 AND kind = $2 AND event_key = $3 AND push_state = 'waiting'`,
+    [alert.locationId, alert.kind, alert.eventKey],
+  )
+  const gone = tickets.flatMap((t, i) =>
+    t.status === 'error' && t.details?.error === 'DeviceNotRegistered' ? [messages[i]!.to] : [],
+  )
+  if (gone.length) await db.query('DELETE FROM push_tokens WHERE token = ANY($1::text[])', [gone])
+}
