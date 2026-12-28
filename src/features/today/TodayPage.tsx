@@ -8,6 +8,7 @@ import { type Appointment, type ContactTaskWithContact, type Unanswered, api } f
 import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
 import { formatDueDate, taskDueStatus } from '../tasks/tasks-meta'
+import { waitingLine } from '../review/call-follow-up'
 import { comingUp, dueToday, nextStep } from './next-step'
 
 /**
@@ -21,7 +22,7 @@ export function TodayPage() {
   const me = useAuth().operator?.id ?? null
   const [tasks, setTasks] = useState<ContactTaskWithContact[] | null>(null)
   const [failed, setFailed] = useState(false)
-  const [waiting, setWaiting] = useState<number | null>(null)
+  const [waiting, setWaiting] = useState<string | null>(null)
   // null while loading; false when it could not load.
   const [unanswered, setUnanswered] = useState<Unanswered[] | null | false>(null)
   const [bookings, setBookings] = useState<Appointment[] | null | false>(null)
@@ -35,9 +36,8 @@ export function TodayPage() {
       .tasks(loc)
       .then((r) => active && setTasks(r.tasks))
       .catch(() => active && (setFailed(true), setTasks([])))
-    api
-      .waitingDrafts(loc)
-      .then((r) => active && setWaiting(r.drafts.length))
+    Promise.all([api.waitingDrafts(loc), api.waitingFollowUps(loc)])
+      .then(([r, f]) => active && setWaiting(waitingLine(r.drafts.length, f.followUps.length)))
       .catch(() => active && setWaiting(null))
     api
       .unanswered(loc)
@@ -89,7 +89,7 @@ export function TodayPage() {
             className="flex items-center justify-between rounded-2xl border border-suggest-line bg-suggest px-5 py-4 text-sm font-medium text-suggest-ink hover:bg-suggest-button"
           >
             <span className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4" /> Waiting on you: {waiting} AI {waiting === 1 ? 'reply' : 'replies'}
+              <Sparkles className="h-4 w-4" /> Waiting on you: {waiting}
             </span>
             <span>Review</span>
           </Link>

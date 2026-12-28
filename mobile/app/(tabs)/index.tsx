@@ -1,11 +1,13 @@
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { CallNoteSheet } from '@/components/call-note-sheet'
 import { ContactSheet } from '@/components/contact-form'
 import { icons } from '@/components/icons'
 import { PickContact } from '@/components/pick-contact'
 import { Heading, Icon, type IconName, LIME, Row, Screen, useLoad } from '@/components/ui'
 import { api } from '@/lib/api'
+import type { CallNote } from '@/lib/call-notes'
 import { ago } from '@/lib/format'
 import { showOnHomeScreen } from '@/lib/home-widget'
 import { type Chat, inboxList, inboxRow } from '@/lib/inbox'
@@ -29,11 +31,13 @@ export default function TodayScreen() {
   const loc = location?.id ?? ''
   const [pick, setPick] = useState<'text' | 'call' | null>(null)
   const [adding, setAdding] = useState(false)
+  const [checking, setChecking] = useState<CallNote | null>(null)
 
   const on = useLoad(async () => {
-    const [inbox, ready, tasks, visits, deals] = await Promise.all([
+    const [inbox, ready, calls, tasks, visits, deals] = await Promise.all([
       api.getConversations(loc),
       api.get(loc, 'conversations/reply-drafts/waiting'),
+      api.get(loc, 'follow-ups/waiting'),
       api.get(loc, 'tasks'),
       api.getAppointments(loc),
       api.getDeals(loc),
@@ -42,6 +46,7 @@ export default function TodayScreen() {
       business: location?.name ?? '',
       waiting: inboxList(inbox.conversations as Chat[], 'waiting'),
       drafts: ready.drafts as Draft[],
+      calls: calls.followUps as CallNote[],
       tasks: tasks.tasks,
       visits: visits.appointments,
       deals,
@@ -108,6 +113,17 @@ export default function TodayScreen() {
         </View>
       )}
 
+      {!!on.data?.calls.length && (
+        <View className="mt-6">
+          <Heading>Notes from calls to check</Heading>
+          <View className="-mx-4">
+            {on.data.calls.slice(0, 5).map((item) => (
+              <Row key={item.id} icon={icons.call} title={item.contact_name || 'Customer'} detail={item.next_step || item.note || ''} onPress={() => setChecking(item)} />
+            ))}
+          </View>
+        </View>
+      )}
+
       {!!on.data?.waiting.length && (
         <View className="mt-6">
           <Heading>Waiting longest</Heading>
@@ -136,6 +152,7 @@ export default function TodayScreen() {
         onClose={() => setPick(null)}
         onPick={(contact) => { const then = pick; setPick(null); router.push(`/contact/${contact.id}?then=${then}`) }}
       />
+      <CallNoteSheet item={checking} locationId={loc} onClose={() => setChecking(null)} onDone={on.reload} />
       <ContactSheet open={adding} contact={null} locationId={loc} onClose={() => setAdding(false)} onSaved={(contact, created) => { setAdding(false); router.push(`/contact/${contact.id}${created ? '' : '?already=1'}`) }} />
     </Screen>
   )

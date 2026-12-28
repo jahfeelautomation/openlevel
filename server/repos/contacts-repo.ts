@@ -94,7 +94,7 @@ export const LINKED_TABLES = [
   'appointments', 'campaign_recipients', 'workflow_runs', 'form_submissions', 'invoices', 'review_requests',
   'reviews', 'enrollments', 'trigger_link_clicks', 'survey_submissions', 'proposals', 'community_members',
   'affiliates', 'affiliate_clicks', 'affiliate_referrals', 'subscriptions', 'calls', 'contact_tag_adds',
-  'automation_sends',
+  'automation_sends', 'call_follow_ups',
 ] as const
 
 /** Two text[] columns joined, first come first kept, no repeats. */

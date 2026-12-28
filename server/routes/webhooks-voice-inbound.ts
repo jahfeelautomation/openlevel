@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
-import { recordFinishedCall } from '../lib/call-triggers'
+import { type OnCallWords, recordFinishedCall } from '../lib/call-triggers'
 import { hangupTwiml, inboundSettings, openNow, ringTwiml, twilioMediaUrl, voicemailTwiml } from '../lib/inbound-calls'
 import { callerPhone } from '../lib/contact-match'
 import { missedCallTextback } from '../lib/missed-call-textback'
@@ -19,6 +19,7 @@ export interface InboundVoiceDeps {
   db: Database
   dispatch?: WorkflowDispatch
   notify?: Notify
+  onCallWords?: OnCallWords
   /** Injectable for tests: the HTTP call to Twilio for the missed-call text. */
   fetchImpl?: typeof fetch
   /** Injectable for tests: the clock. */
@@ -89,7 +90,7 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
           await calls.linkContact(call.id, contact.id)
           call = { ...call, contact_id: contact.id }
         }
-        await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch, deps.notify)
+        await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch, deps.notify, deps.onCallWords)
       }
       return xmlResponse(c, hangupTwiml())
     }
@@ -128,7 +129,7 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
     } catch (err) {
       console.error('inbound call follow-up failed', err instanceof Error ? err.message : 'unknown error')
     }
-    await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch, deps.notify)
+    await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch, deps.notify, deps.onCallWords)
     return xmlResponse(c, hangupTwiml())
   })
 
@@ -146,7 +147,7 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
       status: 'voicemail',
       transcript: text,
     })
-    await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch, deps.notify)
+    await recordFinishedCall(deps.db, a.locationId, call.id, deps.dispatch, deps.notify, deps.onCallWords)
     return c.json({ ok: true })
   })
 

@@ -36,6 +36,8 @@ export interface CreateMessageInput {
   messages: MessageParam[]
   /** Omitted from the request when empty so a no-tools turn forces a text answer. */
   tools?: AnthropicTool[]
+  /** The one tool the answer must use. */
+  toolChoice?: string
   maxTokens?: number
 }
 
@@ -123,7 +125,7 @@ function normalizeContent(raw: unknown[]): ContentBlock[] {
  */
 export function createAnthropicClient(fetchImpl: typeof fetch = fetch): ClaudeClient {
   return {
-    async createMessage({ apiKey, model, system, messages, tools, maxTokens }) {
+    async createMessage({ apiKey, model, system, messages, tools, toolChoice, maxTokens }) {
       const body: Record<string, unknown> = {
         model,
         max_tokens: maxTokens ?? 1024,
@@ -131,6 +133,7 @@ export function createAnthropicClient(fetchImpl: typeof fetch = fetch): ClaudeCl
         messages,
       }
       if (tools && tools.length > 0) body.tools = tools
+      if (toolChoice) body.tool_choice = { type: 'tool', name: toolChoice }
 
       const res = await fetchImpl(ANTHROPIC_MESSAGES_URL, {
         method: 'POST',

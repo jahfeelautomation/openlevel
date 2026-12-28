@@ -51,7 +51,9 @@ export interface CallUpsertInput {
 
 /** Once a call reached one of these, a late or replayed status delivery must
  *  not drag it back to 'ringing'. */
-const TERMINAL = "('completed','failed','busy','no-answer','voicemail')"
+const ENDED = ['completed', 'failed', 'busy', 'no-answer', 'voicemail']
+const TERMINAL = `(${ENDED.map((s) => `'${s}'`).join(',')})`
+export const callEnded = (status: string) => ENDED.includes(status)
 
 /** The customer's number on a call, in the form contacts store phones (null when there is none). */
 function customerPhone(input: { direction: CallDirection; fromNumber?: string | null; toNumber?: string | null }): string | null {

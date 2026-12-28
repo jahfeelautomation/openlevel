@@ -467,6 +467,22 @@ export interface WaitingDraft extends ReplyDraft {
   customer_message: string | null
 }
 
+/** A note and next step suggested from a call, waiting on a person (Needs review). */
+export interface CallFollowUp {
+  id: string
+  contact_id: string
+  contact_name: string | null
+  call_id: string
+  direction: string
+  called_at: string
+  note: string | null
+  next_step: string | null
+  /** YYYY-MM-DD */
+  due_on: string | null
+  quote: string | null
+  words: string
+}
+
 /** One turn of the operator↔assistant chat (OpenLevel's "AI front door").
  *  'operator' is the human staff member; 'assistant' is the AI. The page sends the
  *  running history plus the new message and gets back the assistant's reply. */
@@ -2484,6 +2500,10 @@ export const api = {
   unanswered: (loc: string) => req<{ conversations: Unanswered[] }>(`/loc/${loc}/conversations/unanswered`),
   /** Every AI reply still waiting for a person, newest first. Contract: workflows/design/CONTEXT.md */
   waitingDrafts: (loc: string) => req<{ drafts: WaitingDraft[] }>(`/loc/${loc}/conversations/reply-drafts/waiting`),
+  waitingFollowUps: (loc: string) => req<{ followUps: CallFollowUp[] }>(`/loc/${loc}/follow-ups/waiting`),
+  approveFollowUp: (loc: string, id: string, answer: { note: string; nextStep: string; dueAt: string | null }) =>
+    req<{ ok: true }>(`/loc/${loc}/follow-ups/${id}/approve`, { method: 'POST', body: JSON.stringify(answer) }),
+  dismissFollowUp: (loc: string, id: string) => req<{ ok: true }>(`/loc/${loc}/follow-ups/${id}/dismiss`, { method: 'POST' }),
   replyDrafts: (loc: string, id: string) =>
     req<{ drafts: ReplyDraft[] }>(`/loc/${loc}/conversations/${id}/reply-drafts`),
   approveDraft: (loc: string, id: string, draftId: string, text: string) =>
