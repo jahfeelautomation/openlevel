@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import { markDealtWith, takeOffPhones } from '../notifications/dealt-with'
 import type { PushMessage, PushSender } from '../notifications/expo-push'
 import { ALERT_KINDS, type AlertKind } from '../notifications/kinds'
 import { type AlertSettings, loadSettings, saveSettings } from '../notifications/settings'
@@ -32,6 +33,10 @@ const settingsBody = z.object({
 })
 /** No ids means every alert. */
 const which = z.object({ ids: z.array(z.string()).max(500).optional() })
+/** Or every alert about one thing the person just opened. */
+const seen = which.extend({
+  about: z.object({ locationId: z.string().min(1), screen: z.string().min(1), id: z.string().min(1) }).optional(),
+})
 
 /** What is in this person's bell: not cleared, and from a business they still belong to. */
 const IN_BELL = `n.operator_id = $1 AND n.in_bell AND n.cleared_at IS NULL
@@ -47,17 +52,6 @@ export function notificationsRoute({ db, push }: { db: Database; push?: PushSend
       [me],
     )
     return rows[0]?.n ?? 0
-  }
-
-  /** Takes alerts off the person's phones once they are dealt with somewhere else. */
-  const tidyPhones = async (me: string, gone: string[] | 'all', left: number) => {
-    if (!push) return
-    try {
-      const phones = await db.query<{ token: string }>('SELECT token FROM push_tokens WHERE operator_id = $1 ORDER BY token', [me])
-      if (phones.length) await push(phones.map((p) => ({ to: p.token, contentAvailable: true, badge: left, data: { gone, unread: left } })))
-    } catch (err) {
-      console.error('Could not clear alerts from a phone:', err instanceof Error ? err.message : err)
-    }
   }
 
   app.get('/', async (c) => {
@@ -87,16 +81,20 @@ export function notificationsRoute({ db, push }: { db: Database; push?: PushSend
     })
   })
 
-  app.post('/read', zValidator('json', which), async (c) => {
+  app.post('/read', zValidator('json', seen), async (c) => {
     const me = c.get('operatorId')
+    const { ids, about } = c.req.valid('json')
+    if (about) {
+      await markDealtWith({ db, push }, { ...about, only: me })
+      return c.json({ unread: await unread(me) })
+    }
     await db.query(
       `UPDATE notifications SET read_at = now()
         WHERE operator_id = $1 AND read_at IS NULL AND ($2::text[] IS NULL OR id = ANY($2::text[]))`,
-      [me, c.req.valid('json').ids ?? null],
+      [me, ids ?? null],
     )
-    const left = await unread(me)
-    await tidyPhones(me, c.req.valid('json').ids ?? 'all', left)
-    return c.json({ unread: left })
+    await takeOffPhones({ db, push }, new Map([[me, ids ?? 'all']]))
+    return c.json({ unread: await unread(me) })
   })
 
   app.post('/clear', zValidator('json', which), async (c) => {
@@ -106,9 +104,8 @@ export function notificationsRoute({ db, push }: { db: Database; push?: PushSend
         WHERE operator_id = $1 AND cleared_at IS NULL AND ($2::text[] IS NULL OR id = ANY($2::text[]))`,
       [me, c.req.valid('json').ids ?? null],
     )
-    const left = await unread(me)
-    await tidyPhones(me, c.req.valid('json').ids ?? 'all', left)
-    return c.json({ unread: left })
+    await takeOffPhones({ db, push }, new Map([[me, c.req.valid('json').ids ?? 'all']]))
+    return c.json({ unread: await unread(me) })
   })
 
   app.get('/settings', async (c) => {

@@ -16,6 +16,8 @@ import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
 import { contactBulkRoute } from './contact-bulk'
 import { contactImportRoute } from './contact-import'
+import { markDealtWith } from '../notifications/dealt-with'
+import type { PushSender } from '../notifications/expo-push'
 import { assigneeBefore, type Notify, tellAssigned } from '../notifications/people-alerts'
 
 /** The most contacts one location's list returns. */
@@ -142,7 +144,7 @@ const editContactSchema = z
  * /:id/notes, and operator to-dos (the "Tasks" panel), nested at /:id/tasks.
  * Both are operator-only and never move money or send anything.
  */
-export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch; notify?: Notify }): Hono<AppEnv> {
+export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch; notify?: Notify; push?: PushSender }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   app.get('/', async (c) => {
@@ -464,6 +466,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
     // the time it was first marked done, so marking it done again starts nothing new,
     // and if the first start failed, marking it done again starts it.
     if (c.req.valid('json').completed === true && task.completed_at) {
+      await markDealtWith(deps, { locationId: loc, screen: 'task', id: task.id })
       await deps.dispatch?.({
         ...taskCompletedEvent(loc, { id: task.id, contact_id: task.contact_id, completed_at: task.completed_at }),
         actorId: c.get('operatorId'),

@@ -1,0 +1,18 @@
+[
+    {
+        "merged": "com.jahfeelautomation.openlevel.alerts.alert-buttons-release-25:/layout-v21/notification_action.xml",
+        "source": "com.jahfeelautomation.openlevel.alerts.alert-buttons-core-1.17.0-6:/layout-v21/notification_action.xml"
+    },
+    {
+        "merged": "com.jahfeelautomation.openlevel.alerts.alert-buttons-release-25:/layout-v21/notification_template_custom_big.xml",
+        "source": "com.jahfeelautomation.openlevel.alerts.alert-buttons-core-1.17.0-6:/layout-v21/notification_template_custom_big.xml"
+    },
+    {
+        "merged": "com.jahfeelautomation.openlevel.alerts.alert-buttons-release-25:/layout-v21/notification_action_tombstone.xml",
+        "source": "com.jahfeelautomation.openlevel.alerts.alert-buttons-core-1.17.0-6:/layout-v21/notification_action_tombstone.xml"
+    },
+    {
+        "merged": "com.jahfeelautomation.openlevel.alerts.alert-buttons-release-25:/layout-v21/notification_template_icon_group.xml",
+        "source": "com.jahfeelautomation.openlevel.alerts.alert-buttons-core-1.17.0-6:/layout-v21/notification_template_icon_group.xml"
+    }
+]

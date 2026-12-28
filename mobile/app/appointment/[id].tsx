@@ -9,6 +9,7 @@ import { popUp } from '@/components/ask'
 import type { Contact } from '@/components/contact-form'
 import { icons } from '@/components/icons'
 import { Button, Card, Choices, errorText, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
+import { useSeen } from '@/components/use-seen'
 import { type Member, teamChoices } from '@/components/tasks'
 import { When } from '@/components/when'
 import { api } from '@/lib/api'
@@ -66,6 +67,7 @@ export default function AppointmentScreen() {
   const [problem, setProblem] = useState<string | null>(null)
 
   const visit = on.data?.appointment
+  useSeen('appointment', loc, visit?.id)
   const contact = on.data?.contact
   const place = visit?.location_text?.trim()
 

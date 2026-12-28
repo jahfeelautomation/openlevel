@@ -18,9 +18,15 @@ To change this workflow, start with these files:
 - [server/notifications/reminders.ts](../../server/notifications/reminders.ts): appointments coming up, tasks due and
   the morning summary
 - [server/notifications/deliver.ts](../../server/notifications/deliver.ts): who gets it, and sending it once
+- [server/notifications/dealt-with.ts](../../server/notifications/dealt-with.ts): taking alerts away once someone has
+  dealt with them
 - [server/notifications/receipts.ts](../../server/notifications/receipts.ts): forgetting phones that dropped the app
 - [server/notifications/settings.ts](../../server/notifications/settings.ts): each person's choices
 - [server/routes/notifications.ts](../../server/routes/notifications.ts): the bell, the choices and the test alert
+- [mobile/index.js](../../mobile/index.js): loads the alert code before any screen, so a closed app can still act on a
+  button
+- [mobile/modules/alert-buttons](../../mobile/modules/alert-buttons): Android only. Lets the app draw its own alerts, so
+  the buttons show when it is closed
 - [server/jobs/notify.ts](../../server/jobs/notify.ts) and
   [server/jobs/notify-sweeper.ts](../../server/jobs/notify-sweeper.ts): the queue and the once-a-minute run
 
@@ -63,6 +69,11 @@ Tested against the real routes and SQL (PGlite). Paths are under `server/`.
 | 18 | A time in an appointment alert is on the person's own clock, the same as the app shows. Someone with no phone signed up sees the business's | `notifications/deliver.test.ts`, `notifications/reminders.test.ts`, `routes/push-tokens.test.ts` |
 | 19 | An automation's "Alert the team" step goes out as its own kind, so a person can turn it off without losing other alerts | `jobs/notify-team-step.test.ts`, `notifications/deliver.test.ts` |
 | 20 | Being given a visit alerts that person. Booking, change, reminder and morning summary alerts follow the person doing the visit, or the contact's owner when nobody is picked | `notifications/people-alerts.test.ts`, `notifications/from-event.test.ts`, `notifications/reminders.test.ts` |
+| 21 | Once a person's answer goes out, everyone's alerts about that customer's message and its AI reply go away. Turning the AI reply down takes only the AI reply's alert away, and finishing a task takes that task's | `notifications/dealt-with.test.ts` |
+| 22 | An answer that may not have gone out keeps the alerts | `notifications/dealt-with.test.ts` |
+| 23 | Opening something reads only your own alerts about it | `notifications/dealt-with.test.ts` |
+| 24 | A closed app loads its alert code before its screens | `../mobile/lib/entry.test.ts` |
+| 25 | An alert shows, with its buttons, whether the app is in front, behind another app or closed | `../mobile/lib/entry.test.ts` |
 
 ## Outputs
 

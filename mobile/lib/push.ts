@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from 'expo'
 import Constants from 'expo-constants'
 import * as Device from 'expo-device'
 import * as Notifications from 'expo-notifications'
@@ -12,6 +13,8 @@ import { createOutbox } from './outbox'
 const ALERT_TASK = 'openlevel-alerts'
 const HOUR = 60 * 60
 const onPhone = Platform.OS !== 'web'
+/** Android only, from modules/alert-buttons. */
+const androidAlerts = requireOptionalNativeModule<{ takeAwayAnswered: (id: string) => Promise<void> }>('AlertButtons')
 
 let openConversation: string | null = null
 /** No banner for a message in the conversation already on screen. */
@@ -82,9 +85,11 @@ async function press(response: Notifications.NotificationResponse) {
     })
   }
   const request = buttonRequest(actionIdentifier, data, userText)
+  const sent = request && outbox.add(`${actionIdentifier}-${data.notificationId ?? identifier}`, request)
   // Android leaves the alert up after a button. An iPhone takes it away by itself.
+  if (userText) await androidAlerts?.takeAwayAnswered(identifier).catch(() => {})
   await Notifications.dismissNotificationAsync(identifier).catch(() => {})
-  if (request) await outbox.add(`${actionIdentifier}-${data.notificationId ?? identifier}`, request)
+  await sent
 }
 
 if (onPhone) {

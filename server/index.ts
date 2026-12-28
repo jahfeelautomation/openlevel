@@ -112,7 +112,7 @@ export interface AppDeps {
   dispatch?: WorkflowDispatch
   /** Raises a phone and bell alert (workflows/app-notifications/CONTEXT.md). Off when unset. */
   notify?: Notify
-  /** Sends to phones. Only the test alert uses it here; real alerts go through the notify queue. */
+  /** Sends the test alert and takes dealt-with alerts off phones. New alerts go through the notify queue. */
   push?: PushSender
   /** Claude client for the "Draft from agent" composer button. */
   claude?: ClaudeClient
@@ -234,12 +234,13 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.use('/api/loc/:loc/*', operatorAuth(deps.sessionSecret))
   app.use('/api/loc/:loc/*', locationAccess(deps.db))
-  app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
+  app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, push: deps.push }))
   app.route('/api/loc/:loc/team', teamRoute({ db: deps.db }))
   app.route(
     '/api/loc/:loc/conversations',
     conversationsRoute({
       notify: deps.notify,
+      push: deps.push,
       db: deps.db,
       claude: deps.claude,
       sendMessage: deps.sendMessage,

@@ -2457,6 +2457,12 @@ export const api = {
   thread: (loc: string, id: string) =>
     // textOptedOut: the customer texted STOP, so nothing can be texted to them (workflows/opt-outs/CONTEXT.md).
     req<{ conversation: Conversation; messages: Message[]; textOptedOut?: boolean }>(`/loc/${loc}/conversations/${id}`),
+  /** Takes my alerts about this conversation off my phones, because I am reading it here. */
+  seenConversation: (loc: string, id: string) =>
+    req<{ unread: number }>('/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify({ about: { locationId: loc, screen: 'conversation', id } }),
+    }),
   /** Repeating a sendKey returns the first result instead of sending again. */
   sendMessage: (loc: string, id: string, body: string, sendKey: string) =>
     req<{ ok: true; message: Message }>(`/loc/${loc}/conversations/${id}/messages`, {

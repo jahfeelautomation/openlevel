@@ -7,6 +7,7 @@ import { DealFields } from '@/components/deal-fields'
 import { icons } from '@/components/icons'
 import type { Member } from '@/components/tasks'
 import { Button, Card, Choices, errorText, Field, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
+import { useSeen } from '@/components/use-seen'
 import { api } from '@/lib/api'
 import { amountText, dealEdits, dollars, type Deal, type DealForm, type Pipeline } from '@/lib/deals'
 import { money } from '@/lib/format'
@@ -37,6 +38,7 @@ export default function DealScreen() {
   const [reason, setReason] = useState('')
 
   const deal = on.data?.deal
+  useSeen('deal', loc, deal?.id)
   const stages = on.data?.pipelines.find((one) => one.id === deal?.pipeline_id)?.stages ?? []
   const owner = on.data?.team.find((one) => one.id === deal?.assignee)?.name
 

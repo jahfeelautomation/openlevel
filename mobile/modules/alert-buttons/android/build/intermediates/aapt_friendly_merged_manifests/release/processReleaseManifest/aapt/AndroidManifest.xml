@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.jahfeelautomation.openlevel.alerts" >
+
+    <uses-sdk android:minSdkVersion="24" />
+
+    <application>
+
+        <!-- Goes ahead of the one in expo-notifications, which asks for priority -1. -->
+        <service
+            android:name="com.jahfeelautomation.openlevel.alerts.AlertService"
+            android:exported="false" >
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+    </application>
+
+</manifest>

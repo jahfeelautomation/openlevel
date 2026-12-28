@@ -11,6 +11,7 @@ import { useSession } from '@/app/ctx'
 import { type Attachment, TextedFile } from '@/components/files'
 import { icons } from '@/components/icons'
 import { Button, Choices, Icon, Problem, Row, Screen, Sheet, errorText, useLoad } from '@/components/ui'
+import { useSeen } from '@/components/use-seen'
 import { api } from '@/lib/api'
 import { dayLabel, timeLabel } from '@/lib/format'
 import { messageStatusLabel } from '@/lib/message-status'
@@ -55,13 +56,16 @@ export default function ConversationScreen() {
   const conversation = on.data?.conversation
   const contact = conversation?.contact
   const draft: Draft | undefined = on.data?.drafts?.[0]
+  useSeen('conversation', loc, conversation?.id)
 
   // While this is open its alerts stay quiet and the new message just appears.
   useFocusEffect(
     useCallback(() => {
       setOpenConversation(id)
       const arrived = Notifications.addNotificationReceivedListener((shown) => {
-        if (shown.request.content.data?.id === id) void reload()
+        if (shown.request.content.data?.id !== id) return
+        void reload()
+        api.seen({ locationId: loc, screen: 'conversation', id }).catch(() => {})
       })
       const timer = setInterval(() => {
         if (AppState.currentState === 'active') void reload()
@@ -71,7 +75,7 @@ export default function ConversationScreen() {
         arrived.remove()
         clearInterval(timer)
       }
-    }, [id, reload]),
+    }, [loc, id, reload]),
   )
 
   const [text, setText] = useState('')

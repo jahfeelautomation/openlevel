@@ -202,6 +202,9 @@ export const api = {
     apiFetch(`/api/notifications?limit=30${before ? `&before=${encodeURIComponent(before)}` : ''}`),
   readAlerts: (ids?: string[]) =>
     apiFetch('/api/notifications/read', { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) }),
+  /** Marks my alerts about one thing read, because I am looking at it. */
+  seen: (about: { locationId: string; screen: string; id: string }) =>
+    apiFetch('/api/notifications/read', { method: 'POST', body: JSON.stringify({ about }) }),
   clearAlerts: (ids?: string[]) =>
     apiFetch('/api/notifications/clear', { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) }),
   getAlertSettings: () => apiFetch('/api/notifications/settings'),

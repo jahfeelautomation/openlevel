@@ -139,7 +139,9 @@ export function InboxPage() {
     openKey.current = key
     lastRequest.current++
     setThreadError(false)
-    if (loc && id) void loadThread(loc, id)
+    if (!loc || !id) return
+    void loadThread(loc, id)
+    api.seenConversation(loc, id).catch(() => undefined)
   }, [loc, id, key, loadThread])
 
   useEffect(() => {

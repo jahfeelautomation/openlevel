@@ -11,6 +11,7 @@ import { icons } from '@/components/icons'
 import { PickContact } from '@/components/pick-contact'
 import type { IconName } from '@/components/ui'
 import { Button, Card, Choices, Empty, errorText, Field, Heading, Icon, LIME, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
+import { useSeen } from '@/components/use-seen'
 import { type Member, type Task, TaskRow, TaskSheet, teamChoices } from '@/components/tasks'
 import { api } from '@/lib/api'
 import { ago } from '@/lib/format'
@@ -88,6 +89,7 @@ export default function ContactScreen() {
   const [shown, setShown] = useState(20)
 
   const contact = on.data?.contact
+  useSeen('contact', loc, contact?.id)
   const links = addressLinks(contact ?? {})
   const first = contact ? personName(contact).split(' ')[0]! : ''
 

@@ -17,9 +17,11 @@ import { ConversationsRepo } from '../repos/conversations-repo'
 import { PICTURE_LIMIT, pictureResponse, pictureType } from '../lib/picture'
 import { noFile, twilioFile } from '../lib/twilio-file'
 import { MessageFilesRepo } from '../repos/message-files-repo'
-import { MessagesRepo } from '../repos/messages-repo'
+import { type Message, MessagesRepo } from '../repos/messages-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
+import { markDealtWith } from '../notifications/dealt-with'
+import type { PushSender } from '../notifications/expo-push'
 import { assigneeBefore, type Notify, tellAssigned } from '../notifications/people-alerts'
 
 export interface ConversationsDeps {
@@ -38,6 +40,17 @@ export interface ConversationsDeps {
   claude?: ClaudeClient
   /** Tells a teammate something is now theirs. */
   notify?: Notify
+  /** Takes alerts off phones once a customer is answered. */
+  push?: PushSender
+}
+
+/** A person's answer went out, so nobody else needs the alert about the customer's message. */
+const answered = async (deps: ConversationsDeps, sent?: Message) => {
+  if (sent?.status !== 'sent' || !sent.conversation_id) return
+  await markDealtWith(deps, {
+    locationId: sent.location_id, screen: 'conversation', id: sent.conversation_id,
+    kinds: ['message', 'draft_waiting'], before: sent.created_at,
+  })
 }
 
 const sendSchema = z
@@ -209,6 +222,7 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
       deps,
     )
     if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status)
+    await answered(deps, result.message)
     return c.json({ ok: true, message: result.message }, result.status)
   })
 
@@ -245,6 +259,7 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
       deps,
     )
     if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status)
+    await answered(deps, result.message)
     return c.json({ ok: true, message: result.message }, result.status)
   })
 
@@ -254,6 +269,7 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
     if (!(await new ConversationsRepo(deps.db, loc).get(id))) return c.json({ error: 'not found' }, 404)
     const draft = await new ReplyDraftsRepo(deps.db, loc).reject(id, c.req.param('draftId'), c.get('operatorId'))
     if (!draft) return c.json({ error: 'This draft was already decided.' }, 409)
+    await markDealtWith(deps, { locationId: loc, screen: 'conversation', id, kinds: ['draft_waiting'] })
     return c.json({ ok: true })
   })
 
