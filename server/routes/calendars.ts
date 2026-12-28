@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { isUniqueViolation } from '../lib/db-errors'
+import type { TriggerType } from '../lib/automation-vocab'
 import { eventKey } from '../lib/event-key'
 import { AppointmentsRepo } from '../repos/appointments-repo'
 import type { Appointment } from '../repos/appointments-repo'
@@ -131,6 +132,12 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
  * GET /appointments?from&to (defaults: now .. +30d); POST /appointments books;
  * PATCH /appointments/:id reschedules ({startsAt,endsAt}) or sets {status}.
  */
+/** The visit results that start automations of their own. */
+const RESULT_TRIGGERS: Partial<Record<Appointment['status'], TriggerType>> = {
+  completed: 'appointment_completed',
+  no_show: 'appointment_no_show',
+}
+
 export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch; notify?: Notify }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
@@ -249,6 +256,17 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
       }
       if (appointment) {
         await tellBookingChanged(deps, { loc, id, before, after: appointment, by: c.get('operatorId') })
+        // The key is the visit and its result, so marking it again only starts
+        // what did not start the first time.
+        const triggerType = body.status && RESULT_TRIGGERS[body.status]
+        if (triggerType)
+          await deps.dispatch?.({
+            locationId: loc,
+            triggerType,
+            contactId: appointment.contact_id,
+            eventKey: eventKey(triggerType, 'appointment', appointment.id),
+            actorId: c.get('operatorId'),
+          })
         return c.json({ ok: true, appointment })
       }
 

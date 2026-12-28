@@ -741,6 +741,8 @@ export type TriggerType =
   | 'contact_created'
   | 'inbound_message'
   | 'appointment_booked'
+  | 'appointment_completed'
+  | 'appointment_no_show'
   | 'opportunity_created'
   | 'trigger_link_clicked'
   | 'survey_submitted'
