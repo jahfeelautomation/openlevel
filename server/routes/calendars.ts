@@ -7,12 +7,15 @@ import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { isUniqueViolation } from '../lib/db-errors'
 import type { TriggerType } from '../lib/automation-vocab'
 import { eventKey } from '../lib/event-key'
+import { dateLabel, zonedYmd } from '../lib/availability'
+import { MOST_VISITS, REPEAT_EVERY, repeatTimes } from '../lib/visit-repeat'
 import { AppointmentsRepo } from '../repos/appointments-repo'
 import type { Appointment } from '../repos/appointments-repo'
 import { CalendarsRepo } from '../repos/calendars-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import type { Database } from '../db/database'
 import { OperatorsRepo } from '../repos/operators-repo'
+import { safeTimezone } from '../notifications/settings'
 import { type Notify, assigneeBefore, tellAssigned, tellBookingChanged } from '../notifications/people-alerts'
 
 const APPOINTMENT_STATUS = ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'] as const
@@ -34,7 +37,8 @@ const createApptSchema = z
     contactId: z.string().nullable().optional(),
     locationText: z.string().nullable().optional(),
     notes: z.string().nullable().optional(),
-  assigneeId: z.string().trim().min(1).nullable().optional(),
+    assigneeId: z.string().trim().min(1).nullable().optional(),
+    repeat: z.object({ every: z.enum(REPEAT_EVERY), times: z.number().int().min(2).max(MOST_VISITS) }).optional(),
   })
   .refine((v) => new Date(v.endsAt) > new Date(v.startsAt), {
     message: END_AFTER_START,
@@ -72,7 +76,7 @@ function sentenceOn400(fallback: string) {
 
 /** Why a booking or change wasn't saved: it overlaps another appointment. Staff
  *  see which one. Public pages and the customer-chat AI never use this. */
-function overlapRefusal(c: Context<AppEnv>, other: Appointment | undefined) {
+function overlapRefusal(c: Context<AppEnv>, other: Appointment | undefined, on?: string) {
   if (!other)
     return c.json(
       {
@@ -82,7 +86,9 @@ function overlapRefusal(c: Context<AppEnv>, other: Appointment | undefined) {
     )
   return c.json(
     {
-      error: `This time overlaps "${other.title}" on the same calendar. Nothing was changed.`,
+      error: on
+        ? `The visit on ${on} overlaps "${other.title}" on the same calendar. Nothing was booked.`
+        : `This time overlaps "${other.title}" on the same calendar. Nothing was changed.`,
       conflict: {
         id: other.id,
         title: other.title,
@@ -211,14 +217,24 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
         return c.json({ error: "That person isn't on this team. Nothing was booked." }, 400)
       }
       const repo = new AppointmentsRepo(deps.db, loc)
+      const zone = safeTimezone(calendar.timezone ?? undefined)
+      const visits = input.repeat ? repeatTimes(input, input.repeat.every, input.repeat.times, zone) : [input]
+      if (visits.some((v, n) => n > 0 && new Date(v.startsAt) < new Date(visits[n - 1]!.endsAt)))
+        return c.json({ error: 'Each visit has to end before the next one starts. Nothing was booked.' }, 400)
       let appointment: Appointment | undefined
       try {
-        appointment = await repo.create(input)
+        appointment = input.repeat ? (await repo.createSeries(input, visits))[0] : await repo.create(input)
       } catch (err) {
         // The same-start index refused it: another booking won at the same moment.
         if (!isUniqueViolation(err)) throw err
       }
-      if (!appointment) return overlapRefusal(c, await repo.findOverlap(input.calendarId, input.startsAt, input.endsAt))
+      if (!appointment) {
+        for (const v of visits) {
+          const other = await repo.findOverlap(input.calendarId, v.startsAt, v.endsAt)
+          if (other) return overlapRefusal(c, other, input.repeat && dateLabel(zonedYmd(new Date(v.startsAt), zone)))
+        }
+        return overlapRefusal(c, undefined)
+      }
       // Booked, so the live booking automations start, once for this appointment.
       await deps.dispatch?.({
         locationId: loc,
@@ -230,7 +246,7 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
       await tellAssigned(deps, {
         what: 'appointment', loc, id: appointment.id, to: input.assigneeId ?? null, before: null, by: c.get('operatorId'),
       })
-      return c.json({ ok: true, appointment }, 201)
+      return c.json({ ok: true, appointment, booked: visits.length }, 201)
     },
   )
 
@@ -319,6 +335,24 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
       )
     },
   )
+
+  // Cancel this visit and the later ones of its repeat.
+  app.post('/appointments/:id/cancel-rest', async (c) => {
+    const loc = c.get('locationId')
+    const id = c.req.param('id')
+    const repo = new AppointmentsRepo(deps.db, loc)
+    const visit = await repo.get(id)
+    if (!visit) return c.json({ error: 'This appointment was not found. Nothing was changed.' }, 404)
+    if (!visit.series_id) return c.json({ error: 'This appointment does not repeat. Nothing was changed.' }, 409)
+    const gone = await repo.cancelRest(id)
+    const first = gone[0]
+    if (first) {
+      await tellBookingChanged(deps, {
+        loc, id: first.id, before: { ...first, status: 'scheduled' }, after: first, by: c.get('operatorId'), later: gone.length - 1,
+      })
+    }
+    return c.json({ ok: true, cancelled: gone.length })
+  })
 
   const notFound = { error: 'This appointment was not found.' }
 

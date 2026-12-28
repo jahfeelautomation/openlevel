@@ -1,0 +1,38 @@
+import { zValidator } from '@hono/zod-validator'
+import { Hono } from 'hono'
+import { z } from 'zod'
+import type { AppEnv } from '../app-env'
+import type { Database } from '../db/database'
+import { CallFollowUpsRepo } from '../repos/call-follow-ups-repo'
+
+const words = (most: number) => z.string().trim().max(most).nullish().transform((v) => v || null)
+const approveSchema = z.object({
+  note: words(5000),
+  nextStep: words(200),
+  dueAt: z.string().datetime({ offset: true }).nullish().transform((v) => v ?? null),
+})
+
+/** Notes and next steps suggested from calls: a person approves or dismisses each (workflows/call-follow-up/CONTEXT.md). */
+export function callFollowUpsRoute(deps: { db: Database }): Hono<AppEnv> {
+  const app = new Hono<AppEnv>()
+
+  app.get('/waiting', async (c) => c.json({ followUps: await new CallFollowUpsRepo(deps.db, c.get('locationId')).waiting() }))
+
+  app.post('/:id/approve', zValidator('json', approveSchema), async (c) => {
+    const { note, nextStep, dueAt } = c.req.valid('json')
+    if (!note && !nextStep) return c.json({ error: 'Write a note or a next step, or dismiss this.' }, 400)
+    const repo = new CallFollowUpsRepo(deps.db, c.get('locationId'))
+    const id = c.req.param('id')
+    if (await repo.approve(id, c.get('operatorId'), { note, nextStep, dueAt: nextStep && dueAt })) return c.json({ ok: true })
+    return (await repo.exists(id)) ? c.json({ error: 'Someone already decided this one.' }, 409) : c.json({ error: 'not found' }, 404)
+  })
+
+  app.post('/:id/dismiss', async (c) => {
+    const repo = new CallFollowUpsRepo(deps.db, c.get('locationId'))
+    const id = c.req.param('id')
+    if (await repo.dismiss(id, c.get('operatorId'))) return c.json({ ok: true })
+    return (await repo.exists(id)) ? c.json({ error: 'Someone already decided this one.' }, 409) : c.json({ error: 'not found' }, 404)
+  })
+
+  return app
+}

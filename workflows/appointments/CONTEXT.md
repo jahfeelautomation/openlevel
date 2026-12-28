@@ -36,6 +36,7 @@ booking that lands between a check and a save is still refused.
 | 6. Change status | Cancelling, completing, no-show and confirming always save. Turning a cancelled appointment back on saves only if its time is free | None | Picks the status |
 | 7. Check in and leave | On the phone, saves who arrived, when, and where if they allow it; then when they left. A check-in made by mistake can be taken back | None | Taps "I'm here", then "I'm leaving" |
 | 8. Pick who does the visit | Saves one person on this team, or nobody, and alerts the person picked | None | Picks the person when booking, or later |
+| 9. Repeat a visit | Books 2 to 52 visits, every week, 2 weeks or month, or books none and names the date in the way | None | Picks how often and how many when booking. Can later cancel one visit, or one and all the later ones |
 
 ## Rules
 
@@ -73,6 +74,13 @@ caught. One screen break (the status not put back after a refusal) was missed at
 | 25 | Another business can't give out this visit | "another business cannot give out this visit" in [visit-staff.test.ts](../../server/routes/visit-staff.test.ts) |
 | 26 | The calendar says who is doing each visit, on the phone and the website, even after that person leaves the team | "the calendar list says who is doing each visit" in [visit-staff.test.ts](../../server/routes/visit-staff.test.ts); "names the person, or says nobody is picked" in [appointments.test.ts](../../mobile/lib/appointments.test.ts); "still shows someone who has left the team" in [visit-staff.test.ts](../../src/features/calendars/visit-staff.test.ts) |
 | 27 | Booking, change, reminder and morning summary alerts follow the person doing the visit | [app-notifications](../app-notifications/CONTEXT.md), rule 20 |
+| 28 | A repeat books every visit or none. When one date overlaps, it says which date and which appointment | "when one date is taken, none of them are booked and the date is named" in [visit-repeat.test.ts](../../server/routes/visit-repeat.test.ts) |
+| 29 | Every visit keeps the same clock time in the calendar's time zone when the clocks change | "a weekly visit keeps its clock time when the clocks change" in [visit-repeat.test.ts](../../server/routes/visit-repeat.test.ts) |
+| 30 | A monthly visit on a day the month doesn't have uses that month's last day, then goes back to its own day | "a monthly visit on the 31st uses the last day of shorter months" in [visit-repeat.test.ts](../../server/routes/visit-repeat.test.ts) |
+| 31 | Booking a repeat starts the booking automations and the "assigned" alert once, for the first visit | "booking a repeat starts the booking automations once", "the person picked for a repeat gets one alert, not one per visit" in [visit-repeat.test.ts](../../server/routes/visit-repeat.test.ts) |
+| 32 | "Cancel this and later" leaves earlier visits alone, and any that are done, missed or already arrived at. The person doing them gets one alert with the count | "cancelling from one visit on leaves the earlier ones", "cancelling the rest leaves visits that are done", "cancelling the rest leaves a visit someone has arrived at", "cancelling the rest sends one alert that counts the later visits" in [visit-repeat.test.ts](../../server/routes/visit-repeat.test.ts) |
+| 33 | The website and the phone offer "this and later" only on a visit of a repeat that is still to come | "only a live visit of a repeat can cancel the rest" in [visit-repeat.test.ts](../../src/features/calendars/visit-repeat.test.ts); "offers to cancel the later ones only on a visit of a repeat that nobody has arrived at" in [appointments.test.ts](../../mobile/lib/appointments.test.ts) |
+
 
 ## Outputs
 
@@ -91,7 +99,7 @@ caught. One screen break (the status not put back after a refusal) was missed at
 
 ## Check
 
-- Automated: `npx vitest run server/routes/appointment-edits.test.ts server/routes/calendars.test.ts server/routes/public-booking.test.ts server/routes/visit-check-in.test.ts server/routes/visit-staff.test.ts src/features/calendars/visit-staff.test.ts mobile/lib/appointments.test.ts mobile/lib/where.test.ts src/features/calendars/check-in.test.ts`
+- Automated: `npx vitest run server/routes/appointment-edits.test.ts server/routes/calendars.test.ts server/routes/public-booking.test.ts server/routes/visit-check-in.test.ts server/routes/visit-staff.test.ts server/routes/visit-repeat.test.ts src/features/calendars/visit-staff.test.ts mobile/lib/appointments.test.ts mobile/lib/where.test.ts src/features/calendars/check-in.test.ts`
 - In the app: on the demo's Calendars page, book over an existing appointment. The window stays open and names it.
   Move the time to right after it and it books. Use Change time on another appointment the same way.
 - A person checks: whether a calendar should ever allow overlaps (group sessions, rooms or a "book anyway" choice).
@@ -105,6 +113,7 @@ caught. One screen break (the status not put back after a refusal) was missed at
   customer-chat AI use them.
 - No group sessions or parallel bookings on one calendar, even when two different people would do them. Use a calendar
   for each person who works at the same time as someone else.
+- A repeat has a set number of visits, up to 52. It doesn't go on forever, and moving one visit moves only that one.
 - One person per visit. The month view doesn't show who it is.
 - Change time and check-ins are on the agenda view only, not the month view.
 - Checking in is on the phone only. The website shows it.

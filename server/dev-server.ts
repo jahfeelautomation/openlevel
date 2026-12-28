@@ -7,6 +7,7 @@ import type { SiteStatsSource } from './lib/site-stats'
 import { PgliteDatabase } from './db/pglite-database'
 import { type AppDeps, createApp } from './index'
 import { type ClaudeClient, handleAgentReply } from './jobs/agent-reply'
+import { suggestFollowUp } from './jobs/call-follow-up'
 import { handleNotify } from './jobs/notify'
 import { dispatchWorkflowEvent } from './jobs/workflow-dispatcher'
 import { inboundMessageEvent } from './lib/event-key'
@@ -40,10 +41,17 @@ import { ProviderError } from './lib/provider-call'
 const SCHEMA = readFileSync(fileURLToPath(new URL('../db/schema.sql', import.meta.url)), 'utf8')
 
 const devClaude: ClaudeClient = {
-  // The engine speaks createMessage now. This stub never emits tool_use, so the
+  // The engine speaks createMessage now. Apart from the call suggestion, this stub never emits tool_use, so the
   // tool loop returns its single text block — a canned, clearly-marked reply that
   // echoes the customer's latest message. Real Anthropic + tools run in prod.
-  createMessage: async ({ messages }) => {
+  createMessage: async ({ messages, toolChoice }) => {
+    if (toolChoice === 'suggest_follow_up') {
+      const words = /<call>\s*([\s\S]*?)\s*<\/call>/.exec(String(messages[0]?.content))?.[1] ?? ''
+      const first = words.split(/(?<=[.?!])\s/)[0] ?? ''
+      const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+      const input = { note: `Demo note: ${first}`, next_step: 'Call them back', due_on: tomorrow, quote: first }
+      return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input }] }
+    }
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')
     const ask = typeof lastUser?.content === 'string' ? lastUser.content.trim() : ''
     const text =
@@ -167,6 +175,9 @@ async function main() {
 
   await seedDatabase(db)
   await prerunWelcomeWorkflow(db)
+  for (const call of await db.query<{ id: string }>("SELECT id FROM calls WHERE location_id = 'loc_alex' AND transcript <> ''")) {
+    await suggestFollowUp({ db, claude: devClaude }, { locationId: 'loc_alex', callId: call.id })
+  }
   const notify: Notify = (alert) => handleNotify({ db, push: phones }, { alert })
   startWorkflowSweeper({ db, notify })
   startNotifySweeper([() => sendReminders({ db, push: phones }), () => sendSnoozed({ db, push: phones })])
@@ -188,7 +199,8 @@ async function main() {
       await handleNotify({ db, push: phones }, { event: e })
     },
     notify,
-    // Production queues this job. Here it runs right away.
+    // Production queues these jobs. Here they run right away.
+    onCallWords: (call) => suggestFollowUp({ db, claude: devClaude }, call),
     onInbound: async (e) => {
       await handleAgentReply({ db, claude: devClaude, sendMessage: devSendMessage, notify }, e)
       await handleNotify({ db, push: phones }, { event: inboundMessageEvent(e) })

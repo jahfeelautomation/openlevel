@@ -1,4 +1,5 @@
 import { nanoid } from 'nanoid'
+import type { VisitTime } from '../lib/visit-repeat'
 import { LocationScopedRepo } from './base-repo'
 
 export interface Appointment {
@@ -25,6 +26,8 @@ export interface Appointment {
   assignee: string | null
   /** Their name. Filled in the same places as `arrived_by_name`. */
   assignee_name?: string | null
+  /** Shared by the visits of one repeat. Null for a single visit. */
+  series_id: string | null
 }
 
 export interface AppointmentWithContact extends Appointment {
@@ -142,6 +145,51 @@ export class AppointmentsRepo extends LocationScopedRepo {
       ],
     )
     return rows[0]
+  }
+
+  /**
+   * Book every visit of a repeat, or none of them when one overlaps a live
+   * appointment. One SQL statement. Returns them in order, or [] when refused.
+   */
+  async createSeries(input: AppointmentInput, visits: VisitTime[]): Promise<Appointment[]> {
+    const rows = await this.scopedWrite<Appointment>(
+      `WITH v AS (SELECT * FROM unnest($2::text[], $3::timestamptz[], $4::timestamptz[]) AS t(id, starts_at, ends_at))
+       INSERT INTO appointments
+        (id, location_id, calendar_id, contact_id, title, starts_at, ends_at, location_text, notes, assignee, series_id)
+       SELECT v.id, $1::text, $5::text, $6::text, $7::text, v.starts_at, v.ends_at, $8::text, $9::text, $10::text, $11::text
+         FROM v
+        WHERE NOT EXISTS (
+          SELECT 1 FROM appointments o JOIN v w ON o.starts_at < w.ends_at AND o.ends_at > w.starts_at
+           WHERE o.location_id=$1 AND o.calendar_id=$5 AND o.status <> 'cancelled')
+       RETURNING *`,
+      [
+        visits.map(() => nanoid()),
+        visits.map((v) => v.startsAt),
+        visits.map((v) => v.endsAt),
+        input.calendarId,
+        input.contactId ?? null,
+        input.title,
+        input.locationText ?? null,
+        input.notes ?? null,
+        input.assigneeId ?? null,
+        nanoid(),
+      ],
+    )
+    return rows.sort((a, b) => +new Date(a.starts_at) - +new Date(b.starts_at))
+  }
+
+  /** Cancel this visit and the later ones of its repeat that are still to come.
+   *  Visits that are done, missed or already arrived at stay as they are. */
+  async cancelRest(id: string): Promise<Appointment[]> {
+    const rows = await this.scopedWrite<Appointment>(
+      `UPDATE appointments a SET status = 'cancelled', updated_at = now()
+         FROM appointments f
+        WHERE a.location_id=$1 AND f.location_id=$1 AND f.id=$2 AND a.series_id = f.series_id
+          AND a.starts_at >= f.starts_at AND a.status IN ('scheduled','confirmed') AND a.arrived_at IS NULL
+        RETURNING a.*`,
+      [id],
+    )
+    return rows.sort((a, b) => +new Date(a.starts_at) - +new Date(b.starts_at))
   }
 
   /**

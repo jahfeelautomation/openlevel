@@ -1,9 +1,13 @@
 import type { Database } from '../db/database'
+import type { CallWords } from '../jobs/call-follow-up'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { type Notify, tellEvent } from '../notifications/people-alerts'
-import { CallsRepo } from '../repos/calls-repo'
+import { CallsRepo, callEnded } from '../repos/calls-repo'
 import type { TriggerType } from './automation-vocab'
 import { eventKey } from './event-key'
+
+/** Asks for a suggested note and next step from an ended call (workflows/call-follow-up/CONTEXT.md). */
+export type OnCallWords = (call: CallWords) => void | Promise<void>
 
 /** Which automations an inbound call that just ended starts. Outgoing calls start none. */
 export function callTrigger(direction: string, status: string): TriggerType | null {
@@ -25,11 +29,19 @@ export async function recordFinishedCall(
   callId: string,
   dispatch?: WorkflowDispatch,
   notify?: Notify,
+  onCallWords?: OnCallWords,
 ): Promise<boolean> {
   const calls = new CallsRepo(db, locationId)
   const added = await calls.recordHistory(callId)
-  if (!dispatch && !notify) return added
+  if (!dispatch && !notify && !onCallWords) return added
   const call = await calls.get(callId)
+  if (call?.contact_id && callEnded(call.status) && (call.transcript?.trim() || call.summary?.trim())) {
+    try {
+      await onCallWords?.({ locationId, callId })
+    } catch (err) {
+      console.error('call follow-up enqueue failed', err instanceof Error ? err.message : 'unknown error')
+    }
+  }
   const trigger = call ? callTrigger(call.direction, call.status) : null
   if (!call || !trigger) return added
   const event = { locationId, triggerType: trigger, contactId: call.contact_id, eventKey: eventKey(trigger, 'call', call.id) }

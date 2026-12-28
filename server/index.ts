@@ -8,7 +8,9 @@ import { createPool } from './db/pool'
 import type { ClaudeClient } from './jobs/agent-reply'
 import {
   enqueueAgentReply,
+  enqueueCallFollowUp,
   registerAgentReplyWorker,
+  registerCallFollowUpWorker,
   registerWorkflowDispatchWorker,
   startBoss,
 } from './jobs/boss'
@@ -26,6 +28,7 @@ import type { sendChatwootMessage } from './lib/chatwoot-client'
 import { loadConfig } from './lib/config'
 import { inboundMessageEvent } from './lib/event-key'
 import { startMetaSweeper } from './lib/meta-inbox'
+import type { OnCallWords } from './lib/call-triggers'
 import { notifyPush } from './lib/notify-push'
 import type { SendTextFn } from './lib/operator-tools'
 import type { CampaignSendDeps } from './lib/sending/campaign-send'
@@ -92,6 +95,7 @@ import { templatesRoute } from './routes/templates'
 import { triggerLinksRoute } from './routes/trigger-links'
 import { type InboundEvent, chatwootWebhookRoute } from './routes/webhooks-chatwoot'
 import { paymentsWebhookRoute } from './routes/webhooks-payments'
+import { callFollowUpsRoute } from './routes/call-follow-ups'
 import { inboundVoiceRoute } from './routes/webhooks-voice-inbound'
 import { dialerRoute } from './routes/dialer'
 import { dialerWebhookRoute } from './routes/webhooks-voice-dialer'
@@ -113,6 +117,8 @@ export interface AppDeps {
   dispatch?: WorkflowDispatch
   /** Raises a phone and bell alert (workflows/app-notifications/CONTEXT.md). Off when unset. */
   notify?: Notify
+  /** An ended call has words to read (workflows/call-follow-up/CONTEXT.md). */
+  onCallWords?: OnCallWords
   /** Sends the test alert and takes dealt-with alerts off phones. New alerts go through the notify queue. */
   push?: PushSender
   /** Claude client for the "Draft from agent" composer button. */
@@ -197,8 +203,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // Voice-provider webhooks (Twilio status callbacks / Vapi call reports).
   // Signature-verified per location; events keep the call log honest.
   app.route('/api/public/voice/dialer', dialerWebhookRoute({ db: deps.db }))
-  app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
-  app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
+  app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, onCallWords: deps.onCallWords }))
+  app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, onCallWords: deps.onCallWords }))
   // Twilio text webhooks (a customer's text, and the carrier's delivery word). Signature-verified per location,
   // and 404 until an owner switches texting on (workflows/two-way-sms/CONTEXT.md).
   app.route('/api/public/files', publicFilesRoute({ db: deps.db }))
@@ -292,6 +298,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/calls', callsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/dialer', dialerRoute({ db: deps.db }))
   app.route('/api/loc/:loc/phone-numbers', phoneNumbersRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/follow-ups', callFollowUpsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/reviews', reviewsRoute({ db: deps.db, notify: deps.notify }))
   app.route('/api/loc/:loc/courses', coursesRoute({ db: deps.db }))
   app.route('/api/loc/:loc/blog', blogRoute({ db: deps.db }))
@@ -341,6 +348,7 @@ async function bootstrap() {
   // The autonomous agent books/tags through real tools; thread the dispatcher so
   // an agent-booked appointment fires appointment_booked like the public page.
   await registerAgentReplyWorker(boss, { db, claude: createAnthropicClient(), dispatch, notify })
+  await registerCallFollowUpWorker(boss, { db, claude: createAnthropicClient() })
   await registerWorkflowDispatchWorker(boss, { db, notify })
   await registerNotifyWorker(boss, { db, push: sendExpoPush })
   // Waits and retries are saved in the database; this continues them when due.
@@ -368,6 +376,7 @@ async function bootstrap() {
     claude: createAnthropicClient(),
     dispatch,
     notify,
+    onCallWords: (call) => enqueueCallFollowUp(boss, call),
     push: sendExpoPush,
     // The approve-first text rail. Injected unconditionally — the env vars are the
     // deployment control, NOT a feature flag (no dormant texting toggle). When

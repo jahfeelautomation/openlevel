@@ -116,6 +116,9 @@ test('createMessage forwards tools only when non-empty', async () => {
   ]
   await client.createMessage({ ...baseInput, messages: [{ role: 'user', content: 'hi' }], tools })
   expect(sentBody(state).tools).toEqual(tools)
+  expect('tool_choice' in sentBody(state)).toBe(false)
+  await client.createMessage({ ...baseInput, messages: [{ role: 'user', content: 'hi' }], tools, toolChoice: tools[0]!.name })
+  expect(sentBody(state).tool_choice).toEqual({ type: 'tool', name: tools[0]!.name })
 
   const empty = captureFetch()
   await createAnthropicClient(empty.fetchImpl).createMessage({

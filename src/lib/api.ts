@@ -467,6 +467,22 @@ export interface WaitingDraft extends ReplyDraft {
   customer_message: string | null
 }
 
+/** A note and next step suggested from a call, waiting on a person (Needs review). */
+export interface CallFollowUp {
+  id: string
+  contact_id: string
+  contact_name: string | null
+  call_id: string
+  direction: string
+  called_at: string
+  note: string | null
+  next_step: string | null
+  /** YYYY-MM-DD */
+  due_on: string | null
+  quote: string | null
+  words: string
+}
+
 /** One turn of the operator↔assistant chat (OpenLevel's "AI front door").
  *  'operator' is the human staff member; 'assistant' is the AI. The page sends the
  *  running history plus the new message and gets back the assistant's reply. */
@@ -673,6 +689,8 @@ export interface Appointment {
   arrived_lat: number | null
   arrived_lng: number | null
   left_at: string | null
+  /** Shared by the visits of one repeat. */
+  series_id: string | null
   /** Who is doing the visit. */
   assignee: string | null
   assignee_name?: string | null
@@ -687,6 +705,8 @@ export interface NewAppointment {
   locationText?: string | null
   notes?: string | null
   assigneeId?: string | null
+  /** Book this visit and the ones after it. `times` counts the first one. */
+  repeat?: { every: 'week' | 'two_weeks' | 'month'; times: number }
 }
 
 export type CampaignChannel = 'sms' | 'email'
@@ -2480,6 +2500,10 @@ export const api = {
   unanswered: (loc: string) => req<{ conversations: Unanswered[] }>(`/loc/${loc}/conversations/unanswered`),
   /** Every AI reply still waiting for a person, newest first. Contract: workflows/design/CONTEXT.md */
   waitingDrafts: (loc: string) => req<{ drafts: WaitingDraft[] }>(`/loc/${loc}/conversations/reply-drafts/waiting`),
+  waitingFollowUps: (loc: string) => req<{ followUps: CallFollowUp[] }>(`/loc/${loc}/follow-ups/waiting`),
+  approveFollowUp: (loc: string, id: string, answer: { note: string; nextStep: string; dueAt: string | null }) =>
+    req<{ ok: true }>(`/loc/${loc}/follow-ups/${id}/approve`, { method: 'POST', body: JSON.stringify(answer) }),
+  dismissFollowUp: (loc: string, id: string) => req<{ ok: true }>(`/loc/${loc}/follow-ups/${id}/dismiss`, { method: 'POST' }),
   replyDrafts: (loc: string, id: string) =>
     req<{ drafts: ReplyDraft[] }>(`/loc/${loc}/conversations/${id}/reply-drafts`),
   approveDraft: (loc: string, id: string, draftId: string, text: string) =>
@@ -2607,6 +2631,8 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ startsAt, endsAt }),
     }),
+  cancelRestOfRepeat: (loc: string, id: string) =>
+    req<{ ok: true; cancelled: number }>(`/loc/${loc}/calendars/appointments/${id}/cancel-rest`, { method: 'POST' }),
   setAppointmentStatus: (loc: string, id: string, status: AppointmentStatus) =>
     req<{ ok: true; appointment: Appointment }>(`/loc/${loc}/calendars/appointments/${id}`, {
       method: 'PATCH',

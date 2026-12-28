@@ -389,6 +389,10 @@ ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_lng double precision;
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS left_at timestamptz;
 -- Who on the team is doing the visit. Empty means nobody has been picked.
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS assignee text REFERENCES operators(id) ON DELETE SET NULL;
+-- The visits of one repeat share an id. A single visit has none.
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS series_id text;
+CREATE INDEX IF NOT EXISTS appointments_by_series
+  ON appointments(location_id, series_id) WHERE series_id IS NOT NULL;
 
 -- Marketing (slice 4): one-off SMS/email campaigns -> per-recipient rows.
 
@@ -1524,3 +1528,25 @@ CREATE TABLE IF NOT EXISTS message_files (
   operator_id  text,
   created_at   timestamptz NOT NULL DEFAULT now()
 );
+
+-- A note and next step suggested from an ended call (workflows/call-follow-up/CONTEXT.md). One per call, kept after it is
+-- decided: note, next_step and due_on are what was suggested, the approved_ columns are what the person saved.
+CREATE TABLE IF NOT EXISTS call_follow_ups (
+  id              text PRIMARY KEY,
+  location_id     text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  contact_id      text NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  call_id         text NOT NULL UNIQUE REFERENCES calls(id) ON DELETE CASCADE,
+  note            text,
+  next_step       text,
+  due_on          date,
+  quote           text,
+  status          text NOT NULL CHECK (status IN ('waiting','approved','dismissed','nothing')),
+  approved_note   text,
+  approved_step   text,
+  approved_due_at timestamptz,
+  decided_by      text,
+  decided_at      timestamptz,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS call_follow_ups_waiting
+  ON call_follow_ups(location_id, created_at DESC) WHERE status = 'waiting';

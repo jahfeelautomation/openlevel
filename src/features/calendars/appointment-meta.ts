@@ -26,6 +26,9 @@ export function whyNotSaved(action: AppointmentAction, e: unknown): string {
 export const byStart = (list: Appointment[]) =>
   [...list].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())
 
+/** How many are still on. Cancelled ones stay on the list but don't count. */
+export const liveCount = (list: Pick<Appointment, 'status'>[]) => list.filter((a) => a.status !== 'cancelled').length
+
 /** Who can do a visit: nobody, then the team, then whoever has it now if they have left the team. */
 export function staffChoices(
   team: { id: string; name: string | null }[],

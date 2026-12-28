@@ -1,5 +1,6 @@
 import { PgBoss } from 'pg-boss'
 import { type AgentReplyDeps, type AgentReplyPayload, handleAgentReply } from './agent-reply'
+import { type CallFollowUpDeps, type CallWords, suggestFollowUp } from './call-follow-up'
 import {
   type QueuedWorkflowEvent,
   type WorkflowEvent,
@@ -11,6 +12,8 @@ export const AGENT_REPLY_QUEUE = 'agent.reply.dispatch'
 export const WORKFLOW_DISPATCH_QUEUE = 'workflow.dispatch'
 /** Alerts to people's phones and bells. Separate, so a slow push service never holds up automations. */
 export const NOTIFY_QUEUE = 'notify.deliver'
+/** Reads an ended call and suggests a note and next step. */
+export const CALL_FOLLOW_UP_QUEUE = 'call.follow-up'
 
 // Where a job lands once it has exhausted every retry. pg-boss copies the failed
 // job's payload here instead of letting it vanish, so a reply or automation that
@@ -19,6 +22,7 @@ export const NOTIFY_QUEUE = 'notify.deliver'
 export const AGENT_REPLY_DLQ = 'agent.reply.dead'
 export const WORKFLOW_DISPATCH_DLQ = 'workflow.dispatch.dead'
 export const NOTIFY_DLQ = 'notify.dead'
+export const CALL_FOLLOW_UP_DLQ = 'call.follow-up.dead'
 
 /**
  * Retry policy for jobs that call out to a flaky dependency — the Anthropic API,
@@ -54,9 +58,11 @@ export async function ensureQueues(boss: Pick<PgBoss, 'createQueue'>): Promise<v
   await boss.createQueue(AGENT_REPLY_DLQ)
   await boss.createQueue(WORKFLOW_DISPATCH_DLQ)
   await boss.createQueue(NOTIFY_DLQ)
+  await boss.createQueue(CALL_FOLLOW_UP_DLQ)
   await boss.createQueue(AGENT_REPLY_QUEUE, { ...RESILIENT_RETRY, deadLetter: AGENT_REPLY_DLQ })
   await boss.createQueue(WORKFLOW_DISPATCH_QUEUE, { ...RESILIENT_RETRY, deadLetter: WORKFLOW_DISPATCH_DLQ })
   await boss.createQueue(NOTIFY_QUEUE, { ...RESILIENT_RETRY, deadLetter: NOTIFY_DLQ })
+  await boss.createQueue(CALL_FOLLOW_UP_QUEUE, { ...RESILIENT_RETRY, deadLetter: CALL_FOLLOW_UP_DLQ })
 }
 
 /** Start pg-boss against DATABASE_URL and ensure our queues exist. */
@@ -83,6 +89,16 @@ export async function registerAgentReplyWorker(boss: PgBoss, deps: AgentReplyDep
 /** Enqueue an agent-reply job — called by the webhook's onInbound hook. */
 export async function enqueueAgentReply(boss: PgBoss, payload: AgentReplyPayload): Promise<void> {
   await boss.send(AGENT_REPLY_QUEUE, payload)
+}
+
+export async function registerCallFollowUpWorker(boss: PgBoss, deps: CallFollowUpDeps): Promise<void> {
+  await boss.work<CallWords>(CALL_FOLLOW_UP_QUEUE, SINGLE_JOB, async (jobs) => {
+    for (const job of jobs) await suggestFollowUp(deps, job.data)
+  })
+}
+
+export async function enqueueCallFollowUp(boss: Pick<PgBoss, 'send'>, call: CallWords): Promise<void> {
+  await boss.send(CALL_FOLLOW_UP_QUEUE, call)
 }
 
 /**

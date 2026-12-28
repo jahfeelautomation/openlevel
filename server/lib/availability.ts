@@ -147,6 +147,12 @@ export function zonedYmd(instant: Date, timeZone: string): string {
   }).format(instant)
 }
 
+/** The hour and minute on the wall clock in `timeZone` at an instant. */
+export function formatHm(instant: Date, timeZone: string): { hour: number; minute: number } {
+  const wall = new Date(instant.getTime() + timeZoneOffsetMs(timeZone, instant))
+  return { hour: wall.getUTCHours(), minute: wall.getUTCMinutes() }
+}
+
 /** A 'h:mm AM/PM' clock label for an instant, in `timeZone`. */
 export function formatZonedTime(instant: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', {
