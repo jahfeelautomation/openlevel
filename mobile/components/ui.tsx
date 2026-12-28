@@ -125,7 +125,7 @@ export function Screen({
             {children}
           </>
         )}
-        {footer}
+        {!!footer && <View className="px-4 py-3 border-t border-zinc-800">{footer}</View>}
       </KeyboardAvoidingView>
     </SafeAreaView>
   )

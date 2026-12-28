@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics'
 import * as Crypto from 'expo-crypto'
 import { useRef, useState } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 
 import { useSession } from './ctx'
 import { icons } from '@/components/icons'
@@ -58,72 +58,70 @@ function Chat({ loc }: { loc: string }) {
     )
 
   return (
-    <KeyboardAvoidingView className="flex-1 bg-zinc-950" behavior="padding">
-      <Screen
-        title="Assistant"
-        scroll={false}
-        footer={
-          <View className="flex-row items-end gap-2">
-            <TextInput
-              accessibilityLabel="Ask the assistant"
-              placeholder="Ask about your business"
-              placeholderTextColor="#a1a1aa"
-              className="flex-1 bg-zinc-900 text-white rounded-2xl px-4 py-3 text-base min-h-[48px] max-h-32"
-              multiline
-              value={text}
-              onChangeText={setText}
-            />
-            <Button title="Ask" onPress={() => ask(text)} busy={busy} disabled={!text.trim()} />
-          </View>
-        }
+    <Screen
+      title="Assistant"
+      scroll={false}
+      footer={
+        <View className="flex-row items-end gap-2">
+          <TextInput
+            accessibilityLabel="Ask the assistant"
+            placeholder="Ask about your business"
+            placeholderTextColor="#a1a1aa"
+            className="flex-1 bg-zinc-900 text-white rounded-2xl px-4 py-3 text-base min-h-[48px] max-h-32"
+            multiline
+            value={text}
+            onChangeText={setText}
+          />
+          <Button title="Ask" onPress={() => ask(text)} busy={busy} disabled={!text.trim()} />
+        </View>
+      }
+    >
+      <ScrollView
+        ref={list}
+        className="flex-1"
+        contentContainerStyle={{ padding: 16, flexGrow: 1 }}
+        keyboardShouldPersistTaps="handled"
+        onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
       >
-        <ScrollView
-          ref={list}
-          className="flex-1"
-          contentContainerStyle={{ padding: 16, flexGrow: 1 }}
-          keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
-        >
-          {turns.length === 0 ? (
-            <>
-              <Empty icon={icons.draft} text="Ask about your contacts, deals or calendar. It can suggest changes, and nothing happens until you confirm." />
-              {STARTERS.map((starter) => (
-                <Pressable
-                  key={starter}
-                  accessibilityRole="button"
-                  className="bg-zinc-900 rounded-2xl px-4 py-3 min-h-[48px] justify-center mb-2 active:bg-zinc-800"
-                  onPress={() => ask(starter)}
-                >
-                  <Text className="text-white">{starter}</Text>
-                </Pressable>
-              ))}
-            </>
-          ) : null}
-          {turns.map((turn) => (
-            <View key={turn.id} className="mb-3">
-              <View className={`max-w-[86%] rounded-2xl px-4 py-3 ${turn.role === 'operator' ? 'self-end bg-brand' : 'self-start bg-zinc-900'}`}>
-                <Text selectable className="text-white text-base">{turn.content}</Text>
-              </View>
-              {turn.failed ? <Text className="self-end text-red-300 text-xs mt-1">Not sent</Text> : null}
-              {turn.proposals?.map((proposal) => (
-                <Suggestion
-                  key={proposal.id}
-                  loc={loc}
-                  proposal={proposal}
-                  onSkip={() => settle(turn.id, proposal.id)}
-                  onDone={(message) => {
-                    settle(turn.id, proposal.id)
-                    add({ role: 'assistant', content: message })
-                  }}
-                />
-              ))}
+        {turns.length === 0 ? (
+          <>
+            <Empty icon={icons.draft} text="Ask about your contacts, deals or calendar. It can suggest changes, and nothing happens until you confirm." />
+            {STARTERS.map((starter) => (
+              <Pressable
+                key={starter}
+                accessibilityRole="button"
+                className="bg-zinc-900 rounded-2xl px-4 py-3 min-h-[48px] justify-center mb-2 active:bg-zinc-800"
+                onPress={() => ask(starter)}
+              >
+                <Text className="text-white">{starter}</Text>
+              </Pressable>
+            ))}
+          </>
+        ) : null}
+        {turns.map((turn) => (
+          <View key={turn.id} className="mb-3">
+            <View className={`max-w-[86%] rounded-2xl px-4 py-3 ${turn.role === 'operator' ? 'self-end bg-brand' : 'self-start bg-zinc-900'}`}>
+              <Text selectable className="text-white text-base">{turn.content}</Text>
             </View>
-          ))}
-          {busy ? <ActivityIndicator accessibilityLabel="Thinking" color={LIME} style={{ alignSelf: 'flex-start', margin: 8 }} /> : null}
-          {error ? <Problem text={error} /> : null}
-        </ScrollView>
-      </Screen>
-    </KeyboardAvoidingView>
+            {turn.failed ? <Text className="self-end text-red-300 text-xs mt-1">Not sent</Text> : null}
+            {turn.proposals?.map((proposal) => (
+              <Suggestion
+                key={proposal.id}
+                loc={loc}
+                proposal={proposal}
+                onSkip={() => settle(turn.id, proposal.id)}
+                onDone={(message) => {
+                  settle(turn.id, proposal.id)
+                  add({ role: 'assistant', content: message })
+                }}
+              />
+            ))}
+          </View>
+        ))}
+        {busy ? <ActivityIndicator accessibilityLabel="Thinking" color={LIME} style={{ alignSelf: 'flex-start', margin: 8 }} /> : null}
+        {error ? <Problem text={error} /> : null}
+      </ScrollView>
+    </Screen>
   )
 }
 

@@ -65,13 +65,11 @@ export default function ContactsScreen() {
       scroll={false}
       footer={
         picked && (
-          <View className="px-4 py-3 border-t border-zinc-800">
-            <Button
-              title={picked.size ? `Change ${picked.size.toLocaleString('en-US')} selected` : 'Tap people to select them'}
-              disabled={!picked.size}
-              onPress={() => setChanging(true)}
-            />
-          </View>
+          <Button
+            title={picked.size ? `Change ${picked.size.toLocaleString('en-US')} selected` : 'Tap people to select them'}
+            disabled={!picked.size}
+            onPress={() => setChanging(true)}
+          />
         )
       }
       right={

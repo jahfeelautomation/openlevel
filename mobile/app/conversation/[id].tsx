@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as Notifications from 'expo-notifications'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, AppState, FlatList, Image, KeyboardAvoidingView, Pressable, Text, TextInput, View } from 'react-native'
+import { Alert, AppState, FlatList, Image, Pressable, Text, TextInput, View } from 'react-native'
 
 import { useSession } from '@/app/ctx'
 import { type Attachment, TextedFile } from '@/components/files'
@@ -191,7 +191,7 @@ export default function ConversationScreen() {
   const messages: Message[] = [...(on.data?.messages ?? [])].reverse()
 
   return (
-    <KeyboardAvoidingView className="flex-1 bg-zinc-950" behavior="padding">
+    <>
       <Screen
         title={(conversation && socialName(conversation)) || personName(contact)}
         on={on}
@@ -364,7 +364,7 @@ export default function ConversationScreen() {
           }}
         />
       </Sheet>
-    </KeyboardAvoidingView>
+    </>
   )
 }
 
