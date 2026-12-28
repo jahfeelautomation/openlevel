@@ -32,6 +32,9 @@ export function buttonRequest(buttonId: string, data: AlertData | undefined, tex
   if (buttonId === 'read') {
     return notificationId ? { method: 'POST', path: '/api/notifications/read', body: { ids: [notificationId] } } : null
   }
+  if (buttonId === 'snooze') {
+    return notificationId ? { method: 'POST', path: '/api/notifications/snooze', body: { id: notificationId } } : null
+  }
   if (!locationId || !id) return null
   const at = (...parts: string[]) => `/api/loc/${[locationId, ...parts].map(encodeURIComponent).join('/')}`
   switch (buttonId) {
@@ -55,14 +58,3 @@ export function buttonRequest(buttonId: string, data: AlertData | undefined, tex
       return null
   }
 }
-
-type Shown = { title?: string | null; body?: string | null; data?: any; categoryIdentifier?: string | null }
-
-/** The same alert again, for "Remind me in an hour". */
-export const snoozeCopy = (shown: Shown) => ({
-  title: shown.title,
-  body: shown.body,
-  data: shown.data,
-  ...(shown.categoryIdentifier ? { categoryIdentifier: shown.categoryIdentifier } : {}),
-  sound: true,
-})

@@ -4,14 +4,13 @@ import * as Device from 'expo-device'
 import * as Notifications from 'expo-notifications'
 import * as TaskManager from 'expo-task-manager'
 import { Platform } from 'react-native'
-import { ALERT_BUTTONS, buttonRequest, opensApp, snoozeCopy } from './alert-buttons'
+import { ALERT_BUTTONS, buttonRequest, opensApp } from './alert-buttons'
 import { canGetAlerts } from './alert-check'
-import { silentPush, type AlertData, type Cleared } from './alert-route'
+import { alertData, silentPush, type AlertData, type Cleared } from './alert-route'
 import { api, loadOutbox, saveOutbox } from './api'
 import { createOutbox } from './outbox'
 
 const ALERT_TASK = 'openlevel-alerts'
-const HOUR = 60 * 60
 const onPhone = Platform.OS !== 'web'
 /** Android only, from modules/alert-buttons. */
 const androidAlerts = requireOptionalNativeModule<{ takeAwayAnswered: (id: string) => Promise<void> }>('AlertButtons')
@@ -72,18 +71,7 @@ async function press(response: Notifications.NotificationResponse) {
   const { actionIdentifier, notification, userText } = response
   if (opensApp(actionIdentifier)) return
   const { content, identifier } = notification.request
-  const data = content.data as AlertData
-  if (actionIdentifier === 'snooze') {
-    await Notifications.scheduleNotificationAsync({
-      identifier: `snooze-${data.notificationId ?? identifier}`,
-      content: snoozeCopy(content) as Notifications.NotificationContentInput,
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-        seconds: HOUR,
-        channelId: data.kind ?? 'message',
-      },
-    })
-  }
+  const data = alertData(content)
   const request = buttonRequest(actionIdentifier, data, userText)
   const sent = request && outbox.add(`${actionIdentifier}-${data.notificationId ?? identifier}`, request)
   // Android leaves the alert up after a button. An iPhone takes it away by itself.

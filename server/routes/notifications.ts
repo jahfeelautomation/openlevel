@@ -6,6 +6,7 @@ import type { Database } from '../db/database'
 import { markDealtWith, takeOffPhones } from '../notifications/dealt-with'
 import type { PushMessage, PushSender } from '../notifications/expo-push'
 import { ALERT_KINDS, type AlertKind } from '../notifications/kinds'
+import { snooze } from '../notifications/snooze'
 import { type AlertSettings, loadSettings, saveSettings } from '../notifications/settings'
 
 const PAGE = 50
@@ -89,8 +90,8 @@ export function notificationsRoute({ db, push }: { db: Database; push?: PushSend
       return c.json({ unread: await unread(me) })
     }
     await db.query(
-      `UPDATE notifications SET read_at = now()
-        WHERE operator_id = $1 AND read_at IS NULL AND ($2::text[] IS NULL OR id = ANY($2::text[]))`,
+      `UPDATE notifications SET read_at = coalesce(read_at, now()), remind_at = NULL
+        WHERE operator_id = $1 AND (read_at IS NULL OR remind_at IS NOT NULL) AND ($2::text[] IS NULL OR id = ANY($2::text[]))`,
       [me, ids ?? null],
     )
     await takeOffPhones({ db, push }, new Map([[me, ids ?? 'all']]))
@@ -100,12 +101,20 @@ export function notificationsRoute({ db, push }: { db: Database; push?: PushSend
   app.post('/clear', zValidator('json', which), async (c) => {
     const me = c.get('operatorId')
     await db.query(
-      `UPDATE notifications SET cleared_at = now()
+      `UPDATE notifications SET cleared_at = now(), remind_at = NULL
         WHERE operator_id = $1 AND cleared_at IS NULL AND ($2::text[] IS NULL OR id = ANY($2::text[]))`,
       [me, c.req.valid('json').ids ?? null],
     )
     await takeOffPhones({ db, push }, new Map([[me, c.req.valid('json').ids ?? 'all']]))
     return c.json({ unread: await unread(me) })
+  })
+
+  app.post('/snooze', zValidator('json', z.object({ id: z.string().min(1) })), async (c) => {
+    const me = c.get('operatorId')
+    const { id } = c.req.valid('json')
+    if (!(await snooze(db, me, id))) return c.json({ error: 'That alert is gone.' }, 404)
+    await takeOffPhones({ db, push }, new Map([[me, [id]]]))
+    return c.json({ ok: true })
   })
 
   app.get('/settings', async (c) => {

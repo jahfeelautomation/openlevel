@@ -9,6 +9,15 @@ export type AlertData = {
   notificationId?: string
 }
 
+/** What an alert carries. Android hands it over as text when a button starts the closed app. */
+export function alertData(content: any): AlertData {
+  try {
+    return (typeof content?.dataString === 'string' ? JSON.parse(content.dataString) : content?.data) ?? {}
+  } catch {
+    return {}
+  }
+}
+
 const BELL = '/notifications'
 
 /** The screen an alert opens. Anything this version of the app does not know opens the bell. */

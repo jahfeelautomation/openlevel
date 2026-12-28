@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALERT_BUTTONS, buttonRequest, opensApp, snoozeCopy } from './alert-buttons'
+import { ALERT_BUTTONS, buttonRequest, opensApp } from './alert-buttons'
 
 const loc = { locationId: 'shop', notificationId: 'alert-1' }
 
@@ -61,6 +61,11 @@ describe('buttonRequest', () => {
 })
 
 describe('opensApp', () => {
+  it('asks the server to send the alert again in an hour', () => {
+    expect(buttonRequest('snooze', loc)).toEqual({ method: 'POST', path: '/api/notifications/snooze', body: { id: 'alert-1' } })
+    expect(buttonRequest('snooze', {})).toBeNull()
+  })
+
   it('opens the app to check an AI reply, call or text, and not for the quick ones', () => {
     expect(['review', 'call', 'text'].map(opensApp)).toEqual([true, true, true])
     expect(['reply', 'done', 'confirm', 'reject', 'read', 'snooze'].map(opensApp)).toEqual(Array(6).fill(false))
@@ -68,14 +73,5 @@ describe('opensApp', () => {
 
   it('opens the app for a plain tap', () => {
     expect(opensApp('expo.modules.notifications.actions.DEFAULT')).toBe(true)
-  })
-})
-
-describe('snoozeCopy', () => {
-  it('brings the same alert back with its buttons', () => {
-    const data = { ...loc, screen: 'task', id: 't1', contactId: 'c1' }
-    expect(snoozeCopy({ title: 'Task due', body: 'Call Ana', data, categoryIdentifier: 'task' })).toEqual({
-      title: 'Task due', body: 'Call Ana', data, categoryIdentifier: 'task', sound: true,
-    })
   })
 })

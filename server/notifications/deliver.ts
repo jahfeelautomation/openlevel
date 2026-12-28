@@ -69,7 +69,11 @@ function bodyFor({ body, time }: Alert, choice: AlertSettings): string {
   return body.replace(whenText(time.at, time.timezone), whenText(time.at, safeTimezone(choice.timezone)))
 }
 
-async function sendWaiting({ db, push, now }: DeliverDeps, alert: Alert): Promise<void> {
+/** Buzzes the phones of everyone whose copy of this alert is still waiting to go out. */
+export async function sendWaiting(
+  { db, push, now }: DeliverDeps,
+  alert: Pick<Alert, 'locationId' | 'kind' | 'eventKey' | 'title' | 'target'>,
+): Promise<void> {
   const rows = await db.query<{ id: string; body: string; token: string; unread: number }>(
     `SELECT n.id, n.body, p.token,
             (SELECT count(*)::int FROM notifications u

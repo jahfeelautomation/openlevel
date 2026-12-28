@@ -19,12 +19,15 @@ interface About {
   before?: Date | string
 }
 
-/** Marks alerts about one thing as read and takes them off the phones. Never throws: what the person did still counts. */
+/** Marks alerts about one thing as read and takes them off the phones. Once it is dealt with, "Remind me in an hour"
+ *  is off too; only looking at it leaves the reminder on. Never throws: what the person did still counts. */
 export async function markDealtWith({ db, push }: Deps, about: About): Promise<void> {
   try {
     const read = await db.query<{ id: string; operator_id: string }>(
-      `UPDATE notifications SET read_at = now()
-        WHERE location_id = $1 AND target->>'id' = $2 AND read_at IS NULL
+      `UPDATE notifications
+          SET read_at = coalesce(read_at, now()), remind_at = CASE WHEN $5::text IS NULL THEN NULL ELSE remind_at END
+        WHERE location_id = $1 AND target->>'id' = $2
+          AND (read_at IS NULL OR ($5::text IS NULL AND remind_at IS NOT NULL))
           AND ($3::text IS NULL OR target->>'screen' = $3)
           AND ($4::text[] IS NULL OR kind = ANY($4::text[]))
           AND ($5::text IS NULL OR operator_id = $5)

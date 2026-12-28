@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alertPath, silentPush } from './alert-route'
+import { alertPath, alertData, silentPush } from './alert-route'
 
 describe('alertPath', () => {
   it('opens the contact list when several contacts were handed over at once', () => {
@@ -60,5 +60,18 @@ describe('silentPush', () => {
     expect(silentPush({ data: { dataString: '{"screen":"contact","id":"c1"}' } })).toBeNull()
     expect(silentPush({ data: { dataString: 'not json' } })).toBeNull()
     expect(silentPush(null)).toBeNull()
+  })
+})
+
+describe('alertData', () => {
+  const data = { screen: 'conversation', id: 'v1', notificationId: 'a1' }
+
+  it('reads what an alert carries, as an object or as the text Android hands a closed app', () => {
+    expect(alertData({ data })).toEqual(data)
+    expect(alertData({ dataString: JSON.stringify(data) })).toEqual(data)
+  })
+
+  it('gives nothing for an alert without any, instead of failing', () => {
+    for (const content of [undefined, {}, { dataString: 'not json' }, { data: null }]) expect(alertData(content)).toEqual({})
   })
 })

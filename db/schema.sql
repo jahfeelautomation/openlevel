@@ -1496,6 +1496,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS notifications_once
   ON notifications(operator_id, kind, event_key);
 CREATE INDEX IF NOT EXISTS notifications_by_operator
   ON notifications(operator_id, created_at DESC);
+-- When "Remind me in an hour" sends this alert again (server/notifications/snooze.ts).
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS remind_at timestamptz;
+CREATE INDEX IF NOT EXISTS notifications_to_remind ON notifications(remind_at) WHERE remind_at IS NOT NULL;
 
 -- Each person's alert choices (server/notifications/settings.ts). No row means everything is on.
 -- One row per alert Expo accepted, until we learn whether the phone got it.
