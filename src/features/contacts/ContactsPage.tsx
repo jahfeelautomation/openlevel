@@ -1,4 +1,4 @@
-import { ListPlus, RotateCcw, Search, Trash2, Upload, UserPlus } from 'lucide-react'
+import { CheckSquare, ListPlus, RotateCcw, Search, Trash2, Upload, UserPlus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
@@ -9,6 +9,8 @@ import { type Contact, type ContactList, api } from '../../lib/api'
 import { cn, formatPhone } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { AddContactDialog } from './AddContactDialog'
+import { BulkBar } from './BulkBar'
+import { toggleShown } from './bulk-contacts'
 import { ImportContactsDialog } from './ImportContactsDialog'
 import { ContactListDialog } from './ContactListDialog'
 import { Duplicates } from './Duplicates'
@@ -38,6 +40,10 @@ export function ContactsPage() {
   const [members, setMembers] = useState<{ ids: Set<string>; count: number } | { error: string } | 'loading' | null>(null)
   const [building, setBuilding] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
+  // Who is ticked while picking several at once; null when not picking.
+  const [picked, setPicked] = useState<Set<string> | null>(null)
+
+  useEffect(() => setPicked(null), [loc, view])
 
   useEffect(() => {
     if (!loc) return
@@ -272,6 +278,33 @@ export function ContactsPage() {
                   New list
                 </Button>
               </div>
+              <div className="mt-2 flex items-center justify-between text-sm">
+                {picked ? (
+                  <>
+                    <label className="flex items-center gap-2 text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={filtered.length > 0 && filtered.every((c) => picked.has(c.id))}
+                        disabled={filtered.length === 0}
+                        onChange={() => setPicked(toggleShown(picked, filtered.map((c) => c.id)))}
+                      />
+                      Everyone shown ({filtered.length.toLocaleString('en-US')})
+                    </label>
+                    <button type="button" className="font-medium text-brand-700" onClick={() => setPicked(null)}>
+                      Done
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="flex items-center gap-1.5 font-medium text-brand-700"
+                    onClick={() => setPicked(new Set())}
+                  >
+                    <CheckSquare className="h-4 w-4" />
+                    Select several
+                  </button>
+                )}
+              </div>
               {listId && members && members !== 'loading' && 'error' in members && (
                 <p className="mt-2 text-xs text-red-600">{members.error}</p>
               )}
@@ -292,9 +325,20 @@ export function ContactsPage() {
                     <button
                       type="button"
                       key={c.id}
-                      onClick={() => navigate(`/contacts/${c.id}`)}
+                      aria-pressed={picked ? picked.has(c.id) : undefined}
+                      onClick={() => (picked ? setPicked(toggleShown(picked, [c.id])) : navigate(`/contacts/${c.id}`))}
                       className="flex w-full items-center gap-3 border-b border-slate-50 px-3 py-2.5 text-left transition-colors hover:bg-slate-50"
                     >
+                      {picked && (
+                        <input
+                          type="checkbox"
+                          tabIndex={-1}
+                          aria-hidden
+                          readOnly
+                          checked={picked.has(c.id)}
+                          className="pointer-events-none"
+                        />
+                      )}
                       <Avatar name={name} size="sm" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-slate-900">{name}</p>
@@ -348,6 +392,18 @@ export function ContactsPage() {
               })
             )}
           </div>
+          {view === 'active' && picked && (
+            <BulkBar
+              loc={loc}
+              picked={picked}
+              tags={knownTags}
+              onDone={(left) => {
+                setPicked(new Set(left))
+                setImports((n) => n + 1)
+                setArchivedStatus('idle')
+              }}
+            />
+          )}
         </div>
 
         <div className="hidden min-w-0 flex-1 flex-col bg-canvas lg:flex">

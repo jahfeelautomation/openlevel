@@ -1,6 +1,7 @@
 // Typed client for the OpenLevel Hono API. All calls are same-origin under /api
 // (Vite proxies to the backend in dev) and send the session cookie.
 
+import type { BulkChange, BulkCounts } from '../features/contacts/bulk-contacts'
 import type { ImportRow } from './csv'
 
 export class ApiError extends Error {
@@ -2115,6 +2116,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ rows, tag: tag || undefined }),
     }),
+  // One change for up to 500 contacts. Contract: workflows/contact-bulk/CONTEXT.md
+  bulkContacts: (loc: string, ids: string[], change: BulkChange) =>
+    req<BulkCounts>(`/loc/${loc}/contacts/bulk`, { method: 'POST', body: JSON.stringify({ ids, ...change }) }),
   // Pairs that share a phone, an email or a full name, strongest reason first.
   duplicateContacts: (loc: string) => req<{ pairs: PossibleDuplicate[] }>(`/loc/${loc}/contacts/duplicates`),
   /** These two are different people: stop suggesting them. */
