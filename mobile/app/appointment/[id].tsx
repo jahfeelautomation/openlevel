@@ -13,7 +13,7 @@ import { useSeen } from '@/components/use-seen'
 import { type Member, teamChoices } from '@/components/tasks'
 import { When } from '@/components/when'
 import { api } from '@/lib/api'
-import { checkInStep, checkInText, lengthChoices, nextSteps, statusLabel, visitPerson, type AppointmentStatus } from '@/lib/appointments'
+import { canCancelRest, checkInStep, checkInText, lengthChoices, nextSteps, statusLabel, visitPerson, type AppointmentStatus } from '@/lib/appointments'
 import { dayLabel, timeLabel } from '@/lib/format'
 import { addressLinks, personName, phoneLabel } from '@/lib/people'
 import { placeNow } from '@/lib/where'
@@ -33,6 +33,7 @@ interface Appointment {
   arrived_lat: number | null
   arrived_lng: number | null
   left_at: string | null
+  series_id: string | null
   assignee: string | null
   assignee_name: string | null
 }
@@ -108,6 +109,13 @@ export default function AppointmentScreen() {
 
   const step = (status: AppointmentStatus) => {
     if (status !== 'cancelled') return void save(status, { status })
+    if (visit && canCancelRest(visit)) {
+      return popUp('Cancel this appointment?', 'It is one of a repeat.', [
+        { text: 'Keep it', style: 'cancel' },
+        { text: 'Only this one', onPress: () => void save(status, { status }) },
+        { text: 'This and later ones', style: 'destructive', onPress: () => void run(status, () => api.change(loc, 'POST', `/calendars/appointments/${id}/cancel-rest`)) },
+      ])
+    }
     popUp('Cancel this appointment?', 'The time opens up again for someone else.', [
       { text: 'Keep it', style: 'cancel' },
       { text: 'Cancel it', style: 'destructive', onPress: () => void save(status, { status }) },

@@ -79,6 +79,7 @@ caught. One screen break (the status not put back after a refusal) was missed at
 | 30 | A monthly visit on a day the month doesn't have uses that month's last day, then goes back to its own day | "a monthly visit on the 31st uses the last day of shorter months" in [visit-repeat.test.ts](../../server/routes/visit-repeat.test.ts) |
 | 31 | Booking a repeat starts the booking automations and the "assigned" alert once, for the first visit | "booking a repeat starts the booking automations once", "the person picked for a repeat gets one alert, not one per visit" in [visit-repeat.test.ts](../../server/routes/visit-repeat.test.ts) |
 | 32 | "Cancel this and later" leaves earlier visits alone, and any that are done, missed or already arrived at. The person doing them gets one alert with the count | "cancelling from one visit on leaves the earlier ones", "cancelling the rest leaves visits that are done", "cancelling the rest leaves a visit someone has arrived at", "cancelling the rest sends one alert that counts the later visits" in [visit-repeat.test.ts](../../server/routes/visit-repeat.test.ts) |
+| 33 | The website and the phone offer "this and later" only on a visit of a repeat that is still to come | "only a live visit of a repeat can cancel the rest" in [visit-repeat.test.ts](../../src/features/calendars/visit-repeat.test.ts); "offers to cancel the later ones only on a visit of a repeat that nobody has arrived at" in [appointments.test.ts](../../mobile/lib/appointments.test.ts) |
 
 
 ## Outputs

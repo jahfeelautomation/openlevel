@@ -9,7 +9,7 @@ import { type Member, teamChoices } from '@/components/tasks'
 import { Button, Choices, Empty, errorText, Field, Heading, Problem, Row, Screen, useLoad } from '@/components/ui'
 import { When } from '@/components/when'
 import { api } from '@/lib/api'
-import { lengthChoices } from '@/lib/appointments'
+import { bookLabel, lengthChoices, REPEAT_CHOICES, repeatOf, TIMES_CHOICES } from '@/lib/appointments'
 import { personName } from '@/lib/people'
 import { nextSlot } from '@/lib/when'
 import { useSession } from '../ctx'
@@ -41,6 +41,8 @@ export default function NewAppointmentScreen() {
   const [title, setTitle] = useState('')
   const [start, setStart] = useState<Date | null>(() => nextSlot(new Date(), 30))
   const [length, setLength] = useState('')
+  const [every, setEvery] = useState('')
+  const [times, setTimes] = useState('4')
   const [place, setPlace] = useState('')
   const [who, setWho] = useState('')
   const [notes, setNotes] = useState('')
@@ -52,7 +54,7 @@ export default function NewAppointmentScreen() {
   const own = calendar?.duration_min ?? 60
   const contact = picked ?? on.data?.contact ?? null
   useEffect(() => setLength(String(own)), [own])
-  useEffect(() => setProblem(null), [calendarId, start, length, who])
+  useEffect(() => setProblem(null), [calendarId, start, length, who, every, times])
 
   const book = async () => {
     if (!calendar || !start) return
@@ -68,6 +70,7 @@ export default function NewAppointmentScreen() {
         ...(who ? { assigneeId: who } : {}),
         ...(place.trim() ? { locationText: place.trim() } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
+        ...repeatOf(every, times),
       })
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       router.replace(`/appointment/${appointment.id}`)
@@ -94,12 +97,20 @@ export default function NewAppointmentScreen() {
           <When label="When" value={start} onChange={setStart} />
           <Heading>How long</Heading>
           <Choices options={lengthChoices(own)} value={length} onChange={setLength} />
+          <Heading>Does it repeat?</Heading>
+          <Choices options={REPEAT_CHOICES} value={every} onChange={setEvery} />
+          {!!every && (
+            <>
+              <Heading>How many visits, with the first one</Heading>
+              <Choices options={TIMES_CHOICES} value={times} onChange={setTimes} />
+            </>
+          )}
           <Field label="Where" value={place} onChangeText={setPlace} placeholder="Address or meeting link" />
           <Heading>Who is doing it</Heading>
           <Choices options={teamChoices(on.data?.team ?? [])} value={who} onChange={setWho} />
           <Field label="Notes" value={notes} onChangeText={setNotes} multiline />
           <Problem text={problem} />
-          <Button title="Book it" onPress={book} busy={busy} disabled={!start} className="mt-4" />
+          <Button title={bookLabel(every, times)} onPress={book} busy={busy} disabled={!start} className="mt-4" />
         </>
       )}
       <PickContact open={picking} locationId={loc} onClose={() => setPicking(false)} onPick={(c) => { setPicked(c); setPicking(false) }} />

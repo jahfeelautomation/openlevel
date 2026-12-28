@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agenda, checkInStep, checkInText, lengthChoices, nextSteps, statusLabel, visitLine, visitPerson } from './appointments'
+import { agenda, bookLabel, canCancelRest, checkInStep, checkInText, lengthChoices, nextSteps, repeatOf, statusLabel, visitLine, visitPerson } from './appointments'
 import { timeLabel } from './format'
 
 const now = new Date(2026, 11, 27, 14, 0)
@@ -121,5 +121,26 @@ describe('who is doing a visit', () => {
     expect(visitLine({ ...booked, contact_name: 'Sam Smith', assignee_name: 'AL' })).toBe(`${time} · Sam Smith · with AL`)
     expect(visitLine({ ...booked, contact_name: null, assignee_name: null })).toBe(time)
     expect(visitLine({ ...booked, status: 'no_show', contact_name: 'Sam Smith' })).toBe(`${time} · Sam Smith · No show`)
+  })
+})
+
+describe('repeating visits', () => {
+  it('sends a repeat only when one is picked', () => {
+    expect(repeatOf('', '4')).toEqual({})
+    expect(repeatOf('two_weeks', '4')).toEqual({ repeat: { every: 'two_weeks', times: 4 } })
+  })
+
+  it('says on the button how many visits it books', () => {
+    expect(bookLabel('', '4')).toBe('Book it')
+    expect(bookLabel('week', '4')).toBe('Book 4 visits')
+  })
+
+  it('offers to cancel the later ones only on a visit of a repeat that nobody has arrived at', () => {
+    const one = { ...visit('a', new Date(2026, 11, 28, 9)), series_id: 's', arrived_at: null }
+    expect(canCancelRest(one)).toBe(true)
+    expect(canCancelRest({ ...one, status: 'confirmed' })).toBe(true)
+    expect(canCancelRest({ ...one, series_id: null })).toBe(false)
+    expect(canCancelRest({ ...one, status: 'completed' })).toBe(false)
+    expect(canCancelRest({ ...one, arrived_at: one.starts_at })).toBe(false)
   })
 })

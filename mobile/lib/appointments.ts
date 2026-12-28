@@ -94,3 +94,20 @@ export const visitLine = (visit: Visit & { contact_name?: string | null; assigne
     visit.assignee_name && `with ${visit.assignee_name}`,
     visit.status !== 'scheduled' && statusLabel(visit.status),
   ].filter(Boolean).join(' · ')
+
+export const REPEAT_CHOICES: Choice[] = [
+  { id: '', label: 'Just once' },
+  { id: 'week', label: 'Every week' },
+  { id: 'two_weeks', label: 'Every 2 weeks' },
+  { id: 'month', label: 'Every month' },
+]
+export const TIMES_CHOICES: Choice[] = [2, 3, 4, 6, 8, 12, 26, 52].map((n) => ({ id: String(n), label: String(n) }))
+
+/** The part of a booking that makes it repeat. The number counts the first visit. */
+export const repeatOf = (every: string, times: string) => (every ? { repeat: { every, times: Number(times) } } : {})
+
+export const bookLabel = (every: string, times: string) => (every ? `Book ${times} visits` : 'Book it')
+
+/** True when this visit is still to come and is one of a repeat. */
+export const canCancelRest = (visit: { status: string; series_id?: string | null; arrived_at: string | null }) =>
+  !!visit.series_id && !visit.arrived_at && (visit.status === 'scheduled' || visit.status === 'confirmed')
