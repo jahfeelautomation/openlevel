@@ -25,6 +25,8 @@ export function alertPath(data: AlertData | undefined, buttonId?: string): strin
       return open(data.screen)
     case 'task':
       return data.contactId ? open('contact', data.contactId) : '/tasks'
+    case 'contacts':
+      return '/contacts'
     case 'calls':
       return '/calls'
     case 'reviews':

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { alertPath, silentPush } from './alert-route'
 
 describe('alertPath', () => {
+  it('opens the contact list when several contacts were handed over at once', () => {
+    expect(alertPath({ screen: 'contacts' })).toBe('/contacts')
+  })
+
   it.each([
     [{ screen: 'conversation', id: 'v1' }, '/conversation/v1'],
     [{ screen: 'contact', id: 'c1' }, '/contact/c1'],

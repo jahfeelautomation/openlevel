@@ -51,8 +51,7 @@ export async function tellAssigned(
   const { what, loc, id, to, by } = a
   if (!to || to === (a.before ?? null)) return
   await tell(deps, async () => {
-    const [actor] = by ? await deps.db.query<{ name: string | null }>('SELECT name FROM operators WHERE id = $1', [by]) : []
-    const giver = by ? actor?.name?.trim() || 'Someone' : 'An automation'
+    const giver = await giverName(deps.db, by)
     // Marking a task done from the alert needs the contact it belongs to.
     const [task] = what === 'task'
       ? await deps.db.query<{ contact_id: string }>('SELECT contact_id FROM contact_tasks WHERE location_id = $1 AND id = $2', [loc, id])
@@ -66,6 +65,29 @@ export async function tellAssigned(
       target: { screen: what, id, ...(task ? { contactId: task.contact_id } : {}) }, actorId: by, onlyTo: [to],
     }
   })
+}
+
+async function giverName(db: Database, by?: string): Promise<string> {
+  if (!by) return 'An automation'
+  const [actor] = await db.query<{ name: string | null }>('SELECT name FROM operators WHERE id = $1', [by])
+  return actor?.name?.trim() || 'Someone'
+}
+
+/** Tell the new person once that a batch of contacts is now theirs. */
+export async function tellAssignedMany(
+  deps: Deps,
+  a: { loc: string; count: number; to: string; by?: string },
+): Promise<void> {
+  await tell(deps, async () => ({
+    locationId: a.loc,
+    kind: 'assigned',
+    eventKey: `assigned:contacts:${nanoid()}`,
+    title: oneLine(`${await giverName(deps.db, a.by)} assigned you ${a.count} contacts`),
+    body: 'Open your contacts to see them.',
+    target: { screen: 'contacts' },
+    actorId: a.by,
+    onlyTo: [a.to],
+  }))
 }
 
 async function assignedBody(db: Database, what: Assignable, loc: string, id: string, to: string): Promise<string> {
