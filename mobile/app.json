@@ -71,7 +71,17 @@
           "enableBackgroundPlayback": false
         }
       ],
-      "expo-quick-actions",
+      [
+        "expo-quick-actions",
+        {
+          "androidIcons": {
+            "shortcut_text": { "foregroundImage": "./assets/images/shortcut-text.png", "backgroundColor": "#18352a" },
+            "shortcut_contact": { "foregroundImage": "./assets/images/shortcut-contact.png", "backgroundColor": "#18352a" },
+            "shortcut_book": { "foregroundImage": "./assets/images/shortcut-book.png", "backgroundColor": "#18352a" },
+            "shortcut_search": { "foregroundImage": "./assets/images/shortcut-search.png", "backgroundColor": "#18352a" }
+          }
+        }
+      ],
       [
         "expo-image-picker",
         {

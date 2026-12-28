@@ -1,4 +1,5 @@
-import { SheetStack, waitToOpen } from './sheets'
+import { readFileSync } from 'node:fs'
+import { OpenSheets, SheetStack, waitToOpen } from './sheets'
 
 describe('opening one sheet right after another', () => {
   it('waits on iPhone until the last sheet has slid away', () => {
@@ -59,5 +60,47 @@ describe('the sheets open on Android', () => {
     stack.hide('tag')
     stack.hide('tag')
     expect(openAtTheTime).toEqual([[], ['tag']])
+  })
+})
+
+describe('going somewhere else while sheets are open', () => {
+  it('closes them all, newest first', () => {
+    const closed: string[] = []
+    const sheets = new OpenSheets()
+    sheets.opened(() => closed.push('person'))
+    sheets.opened(() => closed.push('new contact'))
+    sheets.closeAll()
+    expect(closed).toEqual(['new contact', 'person'])
+  })
+
+  it('leaves alone a sheet that already closed', () => {
+    const closed: string[] = []
+    const sheets = new OpenSheets()
+    const gone = sheets.opened(() => closed.push('person'))
+    sheets.opened(() => closed.push('task'))
+    gone()
+    sheets.closeAll()
+    expect(closed).toEqual(['task'])
+  })
+
+  it('closes every sheet even when closing one takes others off the list', () => {
+    const closed: string[] = []
+    const sheets = new OpenSheets()
+    const gone = sheets.opened(() => closed.push('person'))
+    sheets.opened(() => {
+      closed.push('new contact')
+      gone()
+    })
+    sheets.closeAll()
+    expect(closed).toEqual(['new contact', 'person'])
+  })
+
+  test('alerts and icon shortcuts close them first, so the new screen is not covered', () => {
+    const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+    for (const file of ['components/use-open-alert.ts', 'components/shortcuts.ts']) {
+      const code = read(file)
+      expect(code, file).toMatch(/openSheets\.closeAll\(\)[\s\S]*router\.(push|navigate)\(/)
+    }
+    expect(read('components/sheet.tsx').match(/openSheets\.opened\(/g)).toHaveLength(2)
   })
 })

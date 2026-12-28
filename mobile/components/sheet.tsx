@@ -5,7 +5,7 @@ import {
 import Animated, { SlideInDown, SlideOutDown } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppLock } from '@/lib/lock-context'
-import { SheetStack, waitToOpen } from '@/lib/sheets'
+import { OpenSheets, SheetStack, waitToOpen } from '@/lib/sheets'
 
 type Props = { open: boolean; title: string; onClose: () => void; children: ReactNode }
 
@@ -30,12 +30,18 @@ function Panel({ title, onClose, children }: Omit<Props, 'open'>) {
   )
 }
 
+export const openSheets = new OpenSheets()
 let sheetClosedAt = 0
 
 function PopUpSheet({ open, title, onClose, children }: Props) {
   const { locked } = useAppLock()
   const wanted = open && !locked
   const [ready, setReady] = useState(false)
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    if (open) return openSheets.opened(() => close.current())
+  }, [open])
   useEffect(() => {
     if (!wanted) return
     const timer = setTimeout(() => setReady(true), waitToOpen(Platform.OS, sheetClosedAt, Date.now()))
@@ -61,6 +67,11 @@ const stack = new SheetStack<ReactNode>(() => Keyboard.dismiss())
 function InAppSheet({ open, title, onClose, children }: Props) {
   const { locked } = useAppLock()
   const id = useId()
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    if (open) return openSheets.opened(() => close.current())
+  }, [open])
   const wanted = open && !locked
   useLayoutEffect(() => {
     if (wanted) return () => stack.hide(id)

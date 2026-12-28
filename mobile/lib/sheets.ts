@@ -45,3 +45,20 @@ export class SheetStack<T> {
     this.watchers.forEach((tell) => tell())
   }
 }
+
+/** How to close each sheet that is open right now, on either phone. */
+export class OpenSheets {
+  private closers: (() => void)[] = []
+
+  /** Returns what to call once the sheet has closed. */
+  opened(close: () => void) {
+    const closer = () => close()
+    this.closers.push(closer)
+    return () => { this.closers = this.closers.filter((other) => other !== closer) }
+  }
+
+  /** For going to another screen, which an open sheet would otherwise cover. */
+  closeAll() {
+    for (const close of [...this.closers].reverse()) close()
+  }
+}

@@ -4,13 +4,14 @@ import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Platform } from 'react-native'
 import { useSession } from '@/app/ctx'
+import { openSheets } from '@/components/sheet'
 
-/** What shows when the app's icon is held down. iPhones show the first four. */
+/** What shows when the app's icon is held down. iPhones show the first four, and Android's pictures are in app.json. */
 const SHORTCUTS = [
-  { id: 'text', title: 'Text someone', icon: 'symbol:square.and.pencil', path: '/inbox?text=1' },
-  { id: 'contact', title: 'Add a contact', icon: 'symbol:person.badge.plus', path: '/contacts?add=1' },
-  { id: 'book', title: 'Book a visit', icon: 'symbol:calendar.badge.plus', path: '/appointment/new' },
-  { id: 'search', title: 'Search', icon: 'symbol:magnifyingglass', path: '/search' },
+  { id: 'text', title: 'Text someone', ios: 'symbol:square.and.pencil', android: 'shortcut_text', path: '/inbox?text=1' },
+  { id: 'contact', title: 'Add a contact', ios: 'symbol:person.badge.plus', android: 'shortcut_contact', path: '/contacts?add=1' },
+  { id: 'book', title: 'Book a visit', ios: 'symbol:calendar.badge.plus', android: 'shortcut_book', path: '/appointment/new' },
+  { id: 'search', title: 'Search', ios: 'symbol:magnifyingglass', android: 'shortcut_search', path: '/search' },
 ]
 
 export function Shortcuts() {
@@ -26,7 +27,7 @@ export function Shortcuts() {
   useEffect(() => {
     void QuickActions.setItems(
       session
-        ? SHORTCUTS.map(({ id, title, icon }) => ({ id, title, icon: Platform.OS === 'ios' ? icon : undefined }))
+        ? SHORTCUTS.map(({ id, title, ios, android }) => ({ id, title, icon: Platform.OS === 'ios' ? ios : android }))
         : [],
     ).catch(() => {})
   }, [session])
@@ -34,6 +35,7 @@ export function Shortcuts() {
   useEffect(() => {
     if (!session || !path) return
     setPath(null)
+    openSheets.closeAll()
     router.push(path as never)
   }, [session, path, router])
 
