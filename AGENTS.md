@@ -35,6 +35,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change how a customer's text reaches the inbox, how a reply is sent from the location's own Twilio number, or the phone switches (no AI) | [workflows/two-way-sms/CONTEXT.md](workflows/two-way-sms/CONTEXT.md) |
 | Change what the team is alerted about in the app, who gets it, or the reminders and morning summary (no AI) | [workflows/app-notifications/CONTEXT.md](workflows/app-notifications/CONTEXT.md) |
 | Change how Instagram and Messenger messages reach the inbox, how the sender is matched to a contact, or the Facebook connection (no AI) | [workflows/social-inbox/CONTEXT.md](workflows/social-inbox/CONTEXT.md) |
+| Send out a new version of the phone app (no AI) | [workflows/app-release/CONTEXT.md](workflows/app-release/CONTEXT.md) |
 | Change the note and next step suggested after a call | [workflows/call-follow-up/CONTEXT.md](workflows/call-follow-up/CONTEXT.md) |
 | Change how a finished call is linked to a contact and shown on the contact page (no AI) | [workflows/call-history/CONTEXT.md](workflows/call-history/CONTEXT.md) |
 | Change how a call to a location's own number is answered: hours, voicemail, recording notice, missed-call text-back (no AI) | [workflows/inbound-calls/CONTEXT.md](workflows/inbound-calls/CONTEXT.md) |

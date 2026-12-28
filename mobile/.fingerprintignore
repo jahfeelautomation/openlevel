@@ -1,0 +1,6 @@
+# The fingerprint decides which installed apps an update reaches. These three never change
+# what the app can run, but they differ between computers, so an update would miss the app.
+eas.json
+google-services.json
+# Android builds rewrite this file inside the package.
+node_modules/@react-native-masked-view/masked-view/android/src/main/AndroidManifest.xml
