@@ -1,11 +1,13 @@
 import { Contact as PhoneBook, ContactField } from 'expo-contacts'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
-import { FlatList, Platform, Pressable, View } from 'react-native'
+import { FlatList, Platform, Pressable, Text, View } from 'react-native'
+import { BulkSheet } from '@/components/bulk-sheet'
 import { type Contact, type ContactDraft, ContactSheet } from '@/components/contact-form'
 import { icons } from '@/components/icons'
 import { Button, Empty, errorText, Field, Icon, Problem, pull, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { api } from '@/lib/api'
+import { toggleShown } from '@/lib/bulk'
 import { personName, phoneLabel, searchPeople } from '@/lib/people'
 import { draftFromPhone } from '@/lib/phone-contact'
 import { useSession } from '../ctx'
@@ -23,7 +25,16 @@ export default function ContactsScreen() {
   const [choosing, setChoosing] = useState(false)
   const [draft, setDraft] = useState<ContactDraft | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
+  const [changing, setChanging] = useState(false)
   const people = useMemo(() => searchPeople(on.data ?? [], search), [on.data, search])
+  const shown = people.map((person) => person.id)
+
+  // A pick never follows someone into another business.
+  useEffect(() => {
+    setPicked(null)
+    setChanging(false)
+  }, [loc])
 
   const blank = () => setDraft({ name: '', phone: '', email: '' })
   const start = () => (Platform.OS === 'web' ? blank() : setChoosing(true))
@@ -52,6 +63,17 @@ export default function ContactsScreen() {
       tab
       on={on}
       scroll={false}
+      footer={
+        picked && (
+          <View className="px-4 py-3 border-t border-zinc-800">
+            <Button
+              title={picked.size ? `Change ${picked.size.toLocaleString('en-US')} selected` : 'Tap people to select them'}
+              disabled={!picked.size}
+              onPress={() => setChanging(true)}
+            />
+          </View>
+        )
+      }
       right={
         <Pressable
           accessibilityRole="button"
@@ -74,9 +96,25 @@ export default function ContactsScreen() {
           clearButtonMode="while-editing"
         />
         {problem && <Problem text={problem} />}
+        {people.length > 0 && (
+          <View className="flex-row justify-between -mt-2 mb-1">
+            {picked ? (
+              <>
+                <TextButton
+                  title={`Everyone shown (${people.length.toLocaleString('en-US')})`}
+                  onPress={() => setPicked(toggleShown(picked, shown))}
+                />
+                <TextButton title="Done" onPress={() => setPicked(null)} />
+              </>
+            ) : (
+              <TextButton title="Select several" onPress={() => setPicked(new Set())} />
+            )}
+          </View>
+        )}
       </View>
       <FlatList
         data={people}
+        extraData={picked}
         keyExtractor={(person) => person.id}
         keyboardShouldPersistTaps="handled"
         refreshControl={pull(on)}
@@ -87,12 +125,13 @@ export default function ContactsScreen() {
               title={personName(item)}
               detail={[item.phones?.[0] && phoneLabel(item.phones[0]), item.emails?.[0]].filter(Boolean).join(' · ')}
               icon={icons.person}
-              onPress={() => router.push(`/contact/${item.id}`)}
+              ticked={picked ? picked.has(item.id) : undefined}
+              onPress={() => (picked ? setPicked(toggleShown(picked, [item.id])) : router.push(`/contact/${item.id}`))}
             />
           </View>
         )}
         ListHeaderComponent={
-          doubles.data && !search ? (
+          doubles.data && !search && !picked ? (
             <View className="px-4">
               <Row
                 title="Possible duplicates"
@@ -106,6 +145,16 @@ export default function ContactsScreen() {
         ListEmptyComponent={<Empty icon={icons.people} text={search ? 'Nobody matches that.' : 'No contacts yet.'} />}
       />
 
+      <BulkSheet
+        open={changing}
+        locationId={loc}
+        picked={[...(picked ?? [])]}
+        onClose={() => setChanging(false)}
+        onDone={(left) => {
+          setPicked(new Set(left))
+          void on.reload()
+        }}
+      />
       <Sheet open={choosing} title="Add a contact" onClose={() => setChoosing(false)}>
         <Button
           title="Type them in"
@@ -125,5 +174,13 @@ export default function ContactsScreen() {
         onSaved={(contact, created) => router.push(`/contact/${contact.id}${created ? '' : '?already=1'}`)}
       />
     </Screen>
+  )
+}
+
+function TextButton({ title, onPress }: { title: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" className="min-h-[44px] justify-center active:opacity-70" onPress={onPress}>
+      <Text className="text-lime font-semibold">{title}</Text>
+    </Pressable>
   )
 }

@@ -7,6 +7,7 @@ import {
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppLock } from '@/lib/lock-context'
+import { icons } from './icons'
 import { waitToOpen } from '@/lib/sheets'
 
 export const LIME = '#d5eca2'
@@ -185,7 +186,7 @@ export function Button({
 }
 
 export function Row({
-  title, detail, icon, right, onPress, dim,
+  title, detail, icon, right, onPress, dim, ticked,
 }: {
   title: string
   detail?: string | null
@@ -193,18 +194,28 @@ export function Row({
   right?: ReactNode
   onPress?: () => void
   dim?: boolean
+  /** Shows a tick box in place of the icon. */
+  ticked?: boolean
 }) {
+  const box = ticked !== undefined
   return (
     <Pressable
       disabled={!onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityRole={box ? 'checkbox' : onPress ? 'button' : undefined}
+      accessibilityState={box ? { checked: ticked } : undefined}
       onPress={onPress}
       className="flex-row items-center min-h-[56px] py-3 px-4 border-b border-zinc-800 active:bg-zinc-900"
     >
-      {icon && (
-        <View className="mr-4">
-          <Icon name={icon} color={LIME} />
+      {box ? (
+        <View className="mr-4 w-6 h-6 items-center justify-center">
+          {ticked ? <Icon name={icons.task} color={LIME} /> : <View className="w-5 h-5 rounded-full border-2 border-zinc-500" />}
         </View>
+      ) : (
+        icon && (
+          <View className="mr-4">
+            <Icon name={icon} color={LIME} />
+          </View>
+        )
       )}
       <View className="flex-1 pr-3">
         <Text className={`text-base ${dim ? 'text-zinc-400' : 'text-white'}`}>{title}</Text>
