@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics'
 import { useEffect, useState } from 'react'
-import { Text } from 'react-native'
+import { Keyboard, Text } from 'react-native'
 import { icons } from '@/components/icons'
 import { type Member, teamChoices } from '@/components/tasks'
 import { Button, errorText, Field, Problem, Row, Sheet, useLoad, Waiting } from '@/components/ui'
@@ -60,6 +60,8 @@ export function BulkSheet({
 
   const ask = (change: BulkChange) => {
     if (!changeWarning(change, picked.length)) return void run(change, picked)
+    // The tag box goes away with this step; left focused, the cursor lands in the search box behind.
+    Keyboard.dismiss()
     setAsking(change)
     setStep('sure')
   }
