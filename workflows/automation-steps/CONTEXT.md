@@ -45,7 +45,7 @@ What each step does today:
 
 | Step | Change |
 |---|---|
-| Send SMS, Send email | Logged on the contact's timeline with merge fields filled in. Never delivered |
+| Send SMS, Send email | Sends it to the contact when this location has turned automation sending on. Until then it is only logged on the contact's timeline. See [automation-send](../automation-send/CONTEXT.md) |
 | Add tag | Adds the tag to the contact. Starts no "Tag added" automation |
 | Remove tag | Takes the tag off the contact if it has it, matched exactly. Starts no automation |
 | Create a task | Adds one open task for the run's contact, with merge fields filled in the title and an optional due date |
