@@ -3,8 +3,9 @@ import * as Haptics from 'expo-haptics'
 import * as Location from 'expo-location'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Alert, Linking, Platform, Text } from 'react-native'
+import { Linking, Platform, Text } from 'react-native'
 
+import { popUp } from '@/components/ask'
 import type { Contact } from '@/components/contact-form'
 import { icons } from '@/components/icons'
 import { Button, Card, Choices, errorText, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
@@ -98,14 +99,14 @@ export default function AppointmentScreen() {
     await api.change(loc, 'POST', `/calendars/appointments/${id}/arrive`, here)
   })
   const leave = () => run('visit', () => api.change(loc, 'POST', `/calendars/appointments/${id}/leave`))
-  const undoArrive = () => Alert.alert('Take back this check-in?', 'The times and the place saved with it are removed.', [
+  const undoArrive = () => popUp('Take back this check-in?', 'The times and the place saved with it are removed.', [
     { text: 'Keep it', style: 'cancel' },
     { text: 'Take it back', style: 'destructive', onPress: () => void run('visit', () => api.change(loc, 'DELETE', `/calendars/appointments/${id}/arrive`)) },
   ])
 
   const step = (status: AppointmentStatus) => {
     if (status !== 'cancelled') return void save(status, { status })
-    Alert.alert('Cancel this appointment?', 'The time opens up again for someone else.', [
+    popUp('Cancel this appointment?', 'The time opens up again for someone else.', [
       { text: 'Keep it', style: 'cancel' },
       { text: 'Cancel it', style: 'destructive', onPress: () => void save(status, { status }) },
     ])
@@ -126,7 +127,7 @@ export default function AppointmentScreen() {
         ...(visit!.notes ? { notes: visit!.notes } : {}),
       })
     } catch (e) {
-      Alert.alert('Could not open your calendar', errorText(e))
+      popUp('Could not open your calendar', errorText(e))
     }
   }
 

@@ -2,8 +2,9 @@ import { Contact as PhoneContact } from 'expo-contacts'
 import * as Haptics from 'expo-haptics'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Linking, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native'
 
+import { popUp } from '@/components/ask'
 import { ContactSheet, type Contact } from '@/components/contact-form'
 import { Recording } from '@/components/files'
 import { icons } from '@/components/icons'
@@ -111,7 +112,7 @@ export default function ContactScreen() {
       setOpen(null)
       on.reload()
     } catch (e) {
-      if (quiet) Alert.alert('That did not save', errorText(e))
+      if (quiet) popUp('That did not save', errorText(e))
       else setProblem(errorText(e))
     } finally {
       setBusy(false)
@@ -124,7 +125,7 @@ export default function ContactScreen() {
       const { conversation } = await api.change(loc, 'POST', '/conversations/start', { contactId: id })
       router.push(`/conversation/${conversation.id}`)
     } catch (e) {
-      Alert.alert('Not from the business number', errorText(e), [
+      popUp('Not from the business number', errorText(e), [
         { text: 'Close', style: 'cancel' },
         ...(links.text ? [{ text: 'Text from my own number', onPress: () => void Linking.openURL(links.text!) }] : []),
       ])
@@ -147,7 +148,7 @@ export default function ContactScreen() {
     change(async () => {
       await api.change(loc, 'POST', '/calls', { contactId: id })
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
-      Alert.alert('Your phone is about to ring', `Answer it and we connect you to ${first}. They see the business number.`)
+      popUp('Your phone is about to ring', `Answer it and we connect you to ${first}. They see the business number.`)
     })
 
   const saveToPhone = async () => {
@@ -160,12 +161,12 @@ export default function ContactScreen() {
         emails: (contact!.emails ?? []).map((address) => ({ label: 'work', address })),
       })
     } catch (e) {
-      Alert.alert('Could not open your contacts', errorText(e))
+      popUp('Could not open your contacts', errorText(e))
     }
   }
 
   const mergeFrom = (other: Contact) =>
-    Alert.alert('Merge these two?', mergeWarning(contact!, other), [
+    popUp('Merge these two?', mergeWarning(contact!, other), [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Merge',
@@ -179,7 +180,7 @@ export default function ContactScreen() {
     ])
 
   const archive = () =>
-    Alert.alert(`Archive ${personName(contact)}?`, 'They leave your list. You can bring them back on the website.', [
+    popUp(`Archive ${personName(contact)}?`, 'They leave your list. You can bring them back on the website.', [
       { text: 'Keep', style: 'cancel' },
       {
         text: 'Archive',
@@ -253,7 +254,7 @@ export default function ContactScreen() {
                 accessibilityLabel={`Remove tag ${tag}`}
                 className="bg-zinc-800 rounded-full px-4 min-h-[44px] justify-center"
                 onPress={() =>
-                  Alert.alert(`Remove the tag "${tag}"?`, undefined, [
+                  popUp(`Remove the tag "${tag}"?`, undefined, [
                     { text: 'Keep', style: 'cancel' },
                     { text: 'Remove', style: 'destructive', onPress: () => change(() => api.change(loc, 'DELETE', `/contacts/${id}/tags/${encodeURIComponent(tag)}`), true) },
                   ])
@@ -351,7 +352,7 @@ export default function ContactScreen() {
                   className="mt-3"
                   disabled={busy}
                   onPress={() =>
-                    Alert.alert('Delete this note?', undefined, [
+                    popUp('Delete this note?', undefined, [
                       { text: 'Keep it', style: 'cancel' },
                       { text: 'Delete', style: 'destructive', onPress: () => change(() => api.change(loc, 'DELETE', `/contacts/${id}/notes/${note.id}`)) },
                     ])

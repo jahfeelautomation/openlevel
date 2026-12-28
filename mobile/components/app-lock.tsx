@@ -1,10 +1,11 @@
 import * as LocalAuthentication from 'expo-local-authentication'
 import { type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Platform, Text, View } from 'react-native'
+import { AppState, BackHandler, Modal, Platform, Text, View } from 'react-native'
 import { useSession } from '@/app/ctx'
 import { recall, remember } from '@/lib/api'
 import { needsUnlock, noLockReason } from '@/lib/lock'
 import { LockContext } from '@/lib/lock-context'
+import { popUps } from './ask'
 import { icons } from './icons'
 import { Button, Icon, LIME } from './ui'
 
@@ -58,6 +59,12 @@ export function AppLock({ children }: PropsWithChildren) {
   }, [isLoading, session])
 
   const covered = !!session && (on === null || locked)
+
+  useEffect(() => {
+    if (!session) popUps.forget()
+    popUps.setLocked(covered)
+  }, [session, covered])
+
   useEffect(() => {
     if (covered && locked) void unlock()
   }, [covered, locked, unlock])
@@ -74,6 +81,19 @@ export function AppLock({ children }: PropsWithChildren) {
     return null
   }
 
+  const panel = (
+    <>
+      <Icon name={icons.lock} color={LIME} size={44} />
+      {locked && (
+        <View className="w-full">
+          <Text className="text-white text-xl font-bold text-center mt-4 mb-8">OpenLevel is locked</Text>
+          <Button title="Unlock" onPress={() => void unlock()} />
+          <Button title="Sign out" tone="quiet" className="mt-3" onPress={() => void signOut()} />
+        </View>
+      )}
+    </>
+  )
+
   return (
     <LockContext.Provider value={{ locked: covered, on: !!on, setOn }}>
       <View
@@ -85,16 +105,19 @@ export function AppLock({ children }: PropsWithChildren) {
       </View>
       {(covered || (hidden && !!on && !!session)) && (
         <View className="absolute inset-0 bg-zinc-950 items-center justify-center px-8" accessibilityViewIsModal>
-          <Icon name={icons.lock} color={LIME} size={44} />
-          {locked && (
-            <View className="w-full">
-              <Text className="text-white text-xl font-bold text-center mt-4 mb-8">OpenLevel is locked</Text>
-              <Button title="Unlock" onPress={() => void unlock()} />
-              <Button title="Sign out" tone="quiet" className="mt-3" onPress={() => void signOut()} />
-            </View>
-          )}
+          {panel}
         </View>
       )}
+      {/* On Android a window of its own: above any pop-up left open, and it takes the keyboard,
+          so keys cannot press what is behind it. */}
+      <Modal
+        visible={Platform.OS === 'android' && covered && locked}
+        animationType="none"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={() => BackHandler.exitApp()}>
+        <View className="flex-1 bg-zinc-950 items-center justify-center px-8">{panel}</View>
+      </Modal>
     </LockContext.Provider>
   )
 }

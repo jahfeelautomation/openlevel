@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Alert } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView } from 'react-native'
+import { popUp } from '@/components/ask'
 import { Redirect, useRouter } from 'expo-router'
 import { useSession } from './ctx'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -28,7 +29,7 @@ export default function LoginScreen() {
   const handleLogin = async () => {
     if (isSubmitting) return
     if (!email || !password) {
-      Alert.alert('Error', 'Please enter both email and password.')
+      popUp('Error', 'Please enter both email and password.')
       return
     }
     
@@ -37,7 +38,7 @@ export default function LoginScreen() {
       await signIn(email, password)
       router.replace('/(tabs)')
     } catch (e: any) {
-      Alert.alert('Login Failed', e.message || 'Invalid credentials')
+      popUp('Login Failed', e.message || 'Invalid credentials')
     } finally {
       setIsSubmitting(false)
     }
@@ -48,7 +49,7 @@ export default function LoginScreen() {
     try {
       if (await signInGoogle()) router.replace('/(tabs)')
     } catch (e: any) {
-      Alert.alert('Could not sign in', e.message || 'Try again.')
+      popUp('Could not sign in', e.message || 'Try again.')
     } finally {
       setIsSubmitting(false)
     }

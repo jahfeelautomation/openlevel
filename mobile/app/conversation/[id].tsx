@@ -4,8 +4,9 @@ import * as ImagePicker from 'expo-image-picker'
 import * as Notifications from 'expo-notifications'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, AppState, FlatList, Image, Pressable, Text, TextInput, View } from 'react-native'
+import { AppState, FlatList, Image, Pressable, Text, TextInput, View } from 'react-native'
 
+import { popUp } from '@/components/ask'
 import { useSession } from '@/app/ctx'
 import { type Attachment, TextedFile } from '@/components/files'
 import { icons } from '@/components/icons'
@@ -145,7 +146,7 @@ export default function ConversationScreen() {
   }
 
   const askPhoto = () =>
-    Alert.alert('Send a photo', undefined, [
+    popUp('Send a photo', undefined, [
       { text: 'Take a photo', onPress: () => void pickPhoto('camera') },
       { text: 'Choose a photo', onPress: () => void pickPhoto('library') },
       { text: 'Cancel', style: 'cancel' },

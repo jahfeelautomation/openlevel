@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics'
 import { useState } from 'react'
-import { Alert, Text } from 'react-native'
+import { Text } from 'react-native'
 
+import { popUp } from '@/components/ask'
 import type { Contact } from '@/components/contact-form'
 import { icons } from '@/components/icons'
 import { Button, Card, Empty, errorText, Problem, Row, Screen, useLoad } from '@/components/ui'
@@ -37,7 +38,7 @@ function PairCard({ pair, locationId, onDone }: { pair: Pair; locationId: string
   }
 
   const merge = () =>
-    Alert.alert('Merge these two?', mergeWarning(keep, gone), [
+    popUp('Merge these two?', mergeWarning(keep, gone), [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Merge', style: 'destructive', onPress: () => void run('merge', `/contacts/${keep.id}/merge`, { fromId: gone.id }) },
     ])

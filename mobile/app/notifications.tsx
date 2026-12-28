@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, Text, View } from 'react-native'
+import { popUp } from '@/components/ask'
 import { icons, kindIcon } from '@/components/icons'
 import { Empty, errorText, Icon, LIME, Problem, pull, Screen, useLoad } from '@/components/ui'
 import { useOpenAlert } from '@/components/use-open-alert'
@@ -56,7 +57,7 @@ export default function Alerts() {
     )
   }
   const clearAll = () =>
-    Alert.alert('Clear every alert?', 'This empties your alerts for every business, on every phone you use.', [
+    popUp('Clear every alert?', 'This empties your alerts for every business, on every phone you use.', [
       { text: 'Keep them', style: 'cancel' },
       {
         text: 'Clear all',

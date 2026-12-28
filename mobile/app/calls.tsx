@@ -1,8 +1,9 @@
 import * as Haptics from 'expo-haptics'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Alert, SectionList, Text, View } from 'react-native'
+import { SectionList, Text, View } from 'react-native'
 
+import { popUp } from '@/components/ask'
 import { Recording } from '@/components/files'
 import { icons } from '@/components/icons'
 import { Button, Choices, Empty, errorText, pull, Row, Screen, Sheet, useLoad } from '@/components/ui'
@@ -29,10 +30,10 @@ export default function CallsScreen() {
       await api.change(loc, 'POST', 'calls', { contactId })
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       setOpen(null)
-      Alert.alert('Your phone will ring', 'Pick up and you will be connected.')
+      popUp('Your phone will ring', 'Pick up and you will be connected.')
       on.reload()
     } catch (e) {
-      Alert.alert('The call did not start', errorText(e))
+      popUp('The call did not start', errorText(e))
     } finally {
       setCalling(false)
     }

@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics'
 import { useEffect, useState } from 'react'
-import { Alert, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 
+import { popUp } from '@/components/ask'
 import { api } from '@/lib/api'
 import { dueLabel } from '@/lib/format'
 import { icons } from './icons'
@@ -56,7 +57,7 @@ export function TaskRow({
       if (!done) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
       onChanged()
     } catch (e) {
-      Alert.alert('That did not save', errorText(e))
+      popUp('That did not save', errorText(e))
     } finally {
       setBusy(false)
     }
@@ -147,7 +148,7 @@ export function TaskSheet({
       }),
     )
   const remove = () =>
-    Alert.alert('Delete this task?', task?.title, [
+    popUp('Delete this task?', task?.title, [
       { text: 'Keep it', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => run(() => api.change(locationId, 'DELETE', `${path}/${task!.id}`)) },
     ])
