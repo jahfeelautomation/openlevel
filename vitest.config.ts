@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
+  // The phone app has its own tsconfig, which needs its own packages. Its tests must run without them installed.
+  oxc: { tsconfig: false } as object, // Vite passes this on, but its types leave it out
   test: {
     globals: true,
     environment: 'node',
