@@ -140,6 +140,13 @@ export default function ContactsScreen() {
             </View>
           ) : null
         }
+        ListFooterComponent={
+          on.data && !search && !picked ? (
+            <View className="px-4">
+              <Row title="Archived" detail="People you took off this list" icon={icons.archive} onPress={() => router.push('/archived')} />
+            </View>
+          ) : null
+        }
         ListEmptyComponent={<Empty icon={icons.people} text={search ? 'Nobody matches that.' : 'No contacts yet.'} />}
       />
 

@@ -182,7 +182,7 @@ export default function ContactScreen() {
     ])
 
   const archive = () =>
-    popUp(`Archive ${personName(contact)}?`, 'They leave your list. You can bring them back on the website.', [
+    popUp(`Archive ${personName(contact)}?`, 'They leave your list. You can bring them back from Archived.', [
       { text: 'Keep', style: 'cancel' },
       {
         text: 'Archive',

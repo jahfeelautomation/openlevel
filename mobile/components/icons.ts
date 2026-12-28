@@ -37,6 +37,7 @@ export const icons = {
   more: icon('ellipsis', 'more_horiz'),
   note: icon('note.text', 'sticky_note_2'),
   copy: icon('doc.on.doc', 'content_copy'),
+  archive: icon('archivebox', 'archive'),
   close: icon('xmark', 'close'),
 }
 
