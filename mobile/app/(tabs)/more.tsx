@@ -49,7 +49,7 @@ export default function MoreScreen() {
         {Platform.OS !== 'web' && (
           <Row
             title="App lock"
-            detail="Ask for Face ID or a fingerprint to open the app"
+            detail="Ask for your face, fingerprint or phone PIN to open the app"
             icon={icons.lock}
             right={
               <Toggle

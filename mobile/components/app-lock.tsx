@@ -3,7 +3,7 @@ import { type PropsWithChildren, useCallback, useEffect, useRef, useState } from
 import { AppState, Platform, Text, View } from 'react-native'
 import { useSession } from '@/app/ctx'
 import { recall, remember } from '@/lib/api'
-import { needsUnlock } from '@/lib/lock'
+import { needsUnlock, noLockReason } from '@/lib/lock'
 import { LockContext } from '@/lib/lock-context'
 import { icons } from './icons'
 import { Button, Icon, LIME } from './ui'
@@ -63,8 +63,9 @@ export function AppLock({ children }: PropsWithChildren) {
   }, [covered, locked, unlock])
 
   const setOn = async (next: boolean) => {
-    if (next && !(await LocalAuthentication.isEnrolledAsync())) {
-      return 'Set up Face ID or a fingerprint in your phone settings first.'
+    if (next) {
+      const reason = noLockReason(await LocalAuthentication.getEnrolledLevelAsync())
+      if (reason) return reason
     }
     const result = await ask(next ? 'Turn on the app lock' : 'Turn off the app lock')
     if (!result.success) return 'The app lock was not changed.'

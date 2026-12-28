@@ -7,3 +7,8 @@ export function needsUnlock({ on, leftAt, now }: { on: boolean; leftAt: number |
   if (leftAt === null || now < leftAt) return true
   return now - leftAt >= AWAY_MS
 }
+
+// `level` is how the phone itself is locked: 0 means not at all, 1 a PIN or pattern, higher a face or fingerprint.
+export function noLockReason(level: number): string | null {
+  return level > 0 ? null : 'Set up a screen lock in your phone settings first.'
+}

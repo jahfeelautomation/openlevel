@@ -1,4 +1,4 @@
-import { needsUnlock } from './lock'
+import { needsUnlock, noLockReason } from './lock'
 
 const now = 1_000_000
 
@@ -17,5 +17,20 @@ describe('needsUnlock', () => {
   })
   it('asks when the phone clock was turned back', () => {
     expect(needsUnlock({ on: true, leftAt: now + 5_000, now })).toBe(true)
+  })
+})
+
+describe('noLockReason', () => {
+  it('lets a phone with only a PIN or pattern use the lock', () => {
+    expect(noLockReason(1)).toBeNull()
+  })
+
+  it('lets a phone with a face or fingerprint use the lock', () => {
+    expect(noLockReason(2)).toBeNull()
+    expect(noLockReason(3)).toBeNull()
+  })
+
+  it('says what to do when the phone has no screen lock at all', () => {
+    expect(noLockReason(0)).toBe('Set up a screen lock in your phone settings first.')
   })
 })
