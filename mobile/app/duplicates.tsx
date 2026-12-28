@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics'
 import { useState } from 'react'
-import { Text } from 'react-native'
+import { Text } from '@/components/text'
 
 import { popUp } from '@/components/ask'
 import type { Contact } from '@/components/contact-form'

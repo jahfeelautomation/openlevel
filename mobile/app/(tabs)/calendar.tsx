@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, SectionList, Text, View } from 'react-native'
+import { Pressable, SectionList, View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { icons } from '@/components/icons'
 import { Choices, Empty, Icon, pull, Row, Screen, useLoad } from '@/components/ui'

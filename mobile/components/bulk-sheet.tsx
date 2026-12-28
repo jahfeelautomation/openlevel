@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics'
 import { useEffect, useState } from 'react'
-import { Keyboard, Text } from 'react-native'
+import { Keyboard } from 'react-native'
+import { Text } from '@/components/text'
 import { icons } from '@/components/icons'
 import { type Member, teamChoices } from '@/components/tasks'
 import { Button, errorText, Field, Problem, Row, Sheet, useLoad, Waiting } from '@/components/ui'

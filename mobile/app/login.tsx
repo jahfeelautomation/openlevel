@@ -1,9 +1,13 @@
 import { useRef, useState } from 'react'
-import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView } from 'react-native'
+import { View, Image, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, ScrollView } from 'react-native'
+import { Text } from '@/components/text'
 import { popUp } from '@/components/ask'
 import { Redirect, useRouter } from 'expo-router'
 import { useSession } from './ctx'
 import { SafeAreaView } from 'react-native-safe-area-context'
+
+// The same sign-in as the website (src/features/auth/LoginPage.tsx).
+const input = 'bg-white border border-zinc-200 rounded-lg px-3 py-3 text-zinc-900 text-base'
 
 export default function LoginScreen() {
   const { signIn, signInGoogle, session, isLoading } = useSession()
@@ -56,75 +60,85 @@ export default function LoginScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-zinc-950">
-      <KeyboardAvoidingView 
-        behavior="padding"
-        className="flex-1 justify-center px-6"
-      >
-        <View className="items-center mb-10">
-          <Text className="text-4xl font-bold text-white mb-2">OpenLevel</Text>
-          <Text className="text-zinc-400 text-lg">Sign in to your account</Text>
-        </View>
+    <SafeAreaView
+      className="flex-1 bg-zinc-900"
+      style={{ experimental_backgroundImage: 'linear-gradient(to bottom right, #1a2f26, #1a2f26, #0b1b14)' }}
+    >
+      <KeyboardAvoidingView behavior="padding" className="flex-1">
+        <ScrollView contentContainerClassName="grow justify-center px-4 py-6" keyboardShouldPersistTaps="handled">
+          <View className="w-full max-w-sm self-center">
+            <View className="items-center mb-8">
+              <View className="mb-3 h-12 w-12 items-center justify-center rounded-xl bg-[#18352a]">
+                <Text className="text-lg font-bold text-white">OL</Text>
+              </View>
+              <Text className="text-2xl font-semibold text-white">OpenLevel</Text>
+              <Text className="mt-1 text-sm text-zinc-400">Sign in to your operator workspace</Text>
+            </View>
 
-        <TouchableOpacity
-          className="bg-white rounded-xl py-4 items-center"
-          onPress={handleGoogle}
-          disabled={isSubmitting}
-          accessibilityRole="button"
-        >
-          <Text className="text-zinc-900 font-semibold text-lg">Sign in with Google</Text>
-        </TouchableOpacity>
-        <Text className="text-zinc-500 text-center my-5">or use your email</Text>
+            <View className="rounded-2xl bg-white p-6">
+              <TouchableOpacity
+                className="h-12 flex-row items-center justify-center rounded-lg border border-zinc-200 bg-white"
+                onPress={handleGoogle}
+                disabled={isSubmitting}
+                accessibilityRole="button"
+              >
+                <Image source={require('../assets/images/google-g.png')} style={{ width: 20, height: 20, marginRight: 10 }} />
+                <Text className="text-base font-medium text-zinc-900">Sign in with Google</Text>
+              </TouchableOpacity>
 
-        <View className="space-y-4">
-          <View>
-            <Text className="text-zinc-400 mb-1 ml-1">Email</Text>
-            <TextInput
-              className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3.5 text-white text-base"
-              placeholder="you@example.com"
-              placeholderTextColor="#52525b"
-              autoCapitalize="none"
-              keyboardType="email-address"
-              autoComplete="email"
-              textContentType="username"
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => passwordBox.current?.focus()}
-              value={email}
-              onChangeText={setEmail}
-            />
+              <View className="my-5 flex-row items-center">
+                <View className="h-px flex-1 bg-zinc-200" />
+                <Text className="mx-3 text-xs text-zinc-600">or use email</Text>
+                <View className="h-px flex-1 bg-zinc-200" />
+              </View>
+
+              <Text className="mb-1.5 text-sm font-medium text-zinc-700">Email</Text>
+              <TextInput
+                className={input}
+                accessibilityLabel="Email"
+                placeholder="you@company.com"
+                placeholderTextColor="#66766d"
+                autoCapitalize="none"
+                keyboardType="email-address"
+                autoComplete="email"
+                textContentType="username"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => passwordBox.current?.focus()}
+                value={email}
+                onChangeText={setEmail}
+              />
+
+              <Text className="mb-1.5 mt-4 text-sm font-medium text-zinc-700">Password</Text>
+              <TextInput
+                className={input}
+                accessibilityLabel="Password"
+                placeholder="••••••••"
+                placeholderTextColor="#66766d"
+                ref={passwordBox}
+                secureTextEntry
+                autoComplete="current-password"
+                textContentType="password"
+                returnKeyType="go"
+                onSubmitEditing={handleLogin}
+                value={password}
+                onChangeText={setPassword}
+              />
+
+              <TouchableOpacity
+                className="mt-6 h-12 flex-row items-center justify-center rounded-lg bg-[#18352a]"
+                onPress={handleLogin}
+                disabled={isSubmitting}
+                accessibilityRole="button"
+              >
+                {isSubmitting ? <ActivityIndicator color="white" className="mr-2" /> : null}
+                <Text className="text-base font-medium text-white">{isSubmitting ? 'Signing in...' : 'Sign in'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text className="mt-6 text-center text-xs text-zinc-500">OpenLevel · operator workspace</Text>
           </View>
-          
-          <View className="mt-4">
-            <Text className="text-zinc-400 mb-1 ml-1">Password</Text>
-            <TextInput
-              className="bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3.5 text-white text-base"
-              placeholder="••••••••"
-              placeholderTextColor="#52525b"
-              ref={passwordBox}
-              secureTextEntry
-              autoComplete="current-password"
-              textContentType="password"
-              returnKeyType="go"
-              onSubmitEditing={handleLogin}
-              value={password}
-              onChangeText={setPassword}
-            />
-          </View>
-
-          <TouchableOpacity 
-            className="bg-brand rounded-xl py-4 mt-6 items-center flex-row justify-center"
-            onPress={handleLogin}
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? (
-              <ActivityIndicator color="white" className="mr-2" />
-            ) : null}
-            <Text className="text-white font-semibold text-lg">
-              {isSubmitting ? 'Signing in...' : 'Sign In'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   )

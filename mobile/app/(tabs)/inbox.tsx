@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { FlatList, Pressable, Text, View } from 'react-native'
+import { FlatList, Pressable, View } from 'react-native'
+import { Text } from '@/components/text'
 import { icons } from '@/components/icons'
 import { PickContact } from '@/components/pick-contact'
 import { Choices, Empty, Icon, LIME, pull, Screen, useLoad } from '@/components/ui'

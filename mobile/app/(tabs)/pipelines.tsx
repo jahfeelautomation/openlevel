@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Pressable, SectionList, Text, View } from 'react-native'
+import { Pressable, SectionList, View } from 'react-native'
+import { Text } from '@/components/text'
 import { useRouter } from 'expo-router'
 
 import { icons } from '@/components/icons'

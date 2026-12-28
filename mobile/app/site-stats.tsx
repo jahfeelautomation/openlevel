@@ -1,4 +1,5 @@
-import { Text, View } from 'react-native'
+import { View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { useSession } from './ctx'
 import { icons } from '@/components/icons'
@@ -59,7 +60,7 @@ function Days({ daily, total }: { daily: NonNullable<SiteStats['stats']>['daily'
           <View
             key={bar.day}
             className="flex-1 rounded-sm"
-            style={{ height: Math.max(2, bar.height * 96), backgroundColor: bar.visitors ? LIME : '#3f3f46' }}
+            style={{ height: Math.max(2, bar.height * 96), backgroundColor: bar.visitors ? LIME : '#374840' }}
           />
         ))}
       </View>

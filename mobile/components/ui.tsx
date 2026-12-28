@@ -2,9 +2,10 @@ import { useFocusEffect, useRouter } from 'expo-router'
 import { SymbolView, type SymbolViewProps } from 'expo-symbols'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  ActivityIndicator, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, Text, TextInput,
+  ActivityIndicator, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, TextInput,
   View, type TextInputProps,
 } from 'react-native'
+import { Text } from '@/components/text'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { slideTo } from '@/lib/row'
 import { icons } from './icons'
@@ -14,7 +15,7 @@ export { Sheet } from './sheet'
 export const LIME = '#d5eca2'
 export type IconName = SymbolViewProps['name']
 
-export function Icon({ name, size = 22, color = '#a1a1aa' }: { name: IconName; size?: number; color?: string }) {
+export function Icon({ name, size = 22, color = '#94a399' }: { name: IconName; size?: number; color?: string }) {
   return <SymbolView name={name} size={size} tintColor={color} />
 }
 
@@ -151,7 +152,7 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
 export function Empty({ text, icon }: { text: string; icon?: IconName }) {
   return (
     <View className="items-center justify-center py-16 px-8">
-      {icon && <Icon name={icon} size={44} color="#52525b" />}
+      {icon && <Icon name={icon} size={44} color="#4d5d54" />}
       <Text className="text-zinc-400 mt-4 text-base text-center">{text}</Text>
     </View>
   )
@@ -178,7 +179,7 @@ export function Button({
       className={`min-h-[48px] rounded-xl px-5 items-center justify-center active:opacity-70 ${look} ${disabled ? 'opacity-40' : ''} ${className}`}
     >
       {busy ? (
-        <ActivityIndicator color={tone === 'main' ? '#09090b' : '#ffffff'} />
+        <ActivityIndicator color={tone === 'main' ? '#10221a' : '#ffffff'} />
       ) : (
         <Text className={`font-semibold text-base ${words}`}>{title}</Text>
       )}
@@ -233,7 +234,7 @@ export function Field({ label, ...input }: TextInputProps & { label: string }) {
       <Text className="text-zinc-300 text-sm mb-1.5">{label}</Text>
       <TextInput
         accessibilityLabel={label}
-        placeholderTextColor="#71717a"
+        placeholderTextColor="#8a9a90"
         className={`bg-zinc-900 text-white rounded-xl px-4 py-3 text-base min-h-[48px] ${input.multiline ? 'min-h-[96px]' : ''}`}
         textAlignVertical={input.multiline ? 'top' : 'center'}
         {...input}

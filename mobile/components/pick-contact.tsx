@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Text } from 'react-native'
+import { ActivityIndicator } from 'react-native'
+import { Text } from '@/components/text'
 
 import { api } from '@/lib/api'
 import { contactLine } from '@/lib/merge'

@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, View } from 'react-native'
+import { Text } from '@/components/text'
 import { popUp } from '@/components/ask'
 import { icons, kindIcon } from '@/components/icons'
 import { Empty, errorText, Icon, LIME, Problem, pull, Screen, useLoad } from '@/components/ui'
@@ -140,7 +141,7 @@ export default function Alerts() {
               }
             >
               <View className="w-9 pt-0.5">
-                <Icon name={kindIcon(item.kind)} color={item.readAt ? '#71717a' : LIME} />
+                <Icon name={kindIcon(item.kind)} color={item.readAt ? '#8a9a90' : LIME} />
               </View>
               <View className="flex-1">
                 <Text className={`text-base ${item.readAt ? 'text-zinc-300' : 'text-white font-semibold'}`}>
@@ -163,7 +164,7 @@ export default function Alerts() {
               className="w-12 items-center justify-center"
               onPress={() => clearOne(item)}
             >
-              <Icon name={icons.close} size={16} color="#71717a" />
+              <Icon name={icons.close} size={16} color="#8a9a90" />
             </Pressable>
           </View>
         )}

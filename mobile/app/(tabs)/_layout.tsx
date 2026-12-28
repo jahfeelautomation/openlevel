@@ -22,8 +22,8 @@ export default function TabLayout() {
       backBehavior="history"
       screenOptions={{
         tabBarActiveTintColor: LIME,
-        tabBarInactiveTintColor: '#a1a1aa',
-        tabBarStyle: { backgroundColor: '#09090b', borderTopColor: '#27272a' },
+        tabBarInactiveTintColor: '#94a399',
+        tabBarStyle: { backgroundColor: '#10221a', borderTopColor: '#253830' },
         header: () => <BusinessBar />,
       }}
     >

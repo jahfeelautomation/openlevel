@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { Field, Heading, Row, Choices } from '@/components/ui'
 import { icons } from '@/components/icons'

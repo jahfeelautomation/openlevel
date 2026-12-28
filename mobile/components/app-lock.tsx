@@ -1,6 +1,7 @@
 import * as LocalAuthentication from 'expo-local-authentication'
 import { type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, BackHandler, Modal, Platform, Text, View } from 'react-native'
+import { AppState, BackHandler, Modal, Platform, View } from 'react-native'
+import { Text } from '@/components/text'
 import { useSession } from '@/app/ctx'
 import { recall, remember } from '@/lib/api'
 import { needsUnlock, noLockReason } from '@/lib/lock'

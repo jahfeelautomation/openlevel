@@ -1,6 +1,7 @@
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Image, Modal, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Image, Modal, Pressable, View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { icons } from '@/components/icons'
 import { Icon, LIME } from '@/components/ui'

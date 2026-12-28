@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { SectionList, Text, View } from 'react-native'
+import { SectionList, View } from 'react-native'
+import { Text } from '@/components/text'
 import { icons } from '@/components/icons'
 import { Empty, Field, Row, Screen, useLoad } from '@/components/ui'
 import { api, recall, remember } from '@/lib/api'

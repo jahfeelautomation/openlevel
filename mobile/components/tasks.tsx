@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics'
 import { useEffect, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { popUp } from '@/components/ask'
 import { api } from '@/lib/api'
@@ -74,7 +75,7 @@ export function TaskRow({
         className="w-14 min-h-[56px] items-center justify-center"
       >
         <View className={`w-6 h-6 rounded-md border-2 items-center justify-center ${done ? 'bg-lime border-lime' : 'border-zinc-500'} ${busy ? 'opacity-40' : ''}`}>
-          {done && <Icon name={icons.task} size={14} color="#09090b" />}
+          {done && <Icon name={icons.task} size={14} color="#10221a" />}
         </View>
       </Pressable>
       <Pressable accessibilityRole="button" onPress={onPress} className="flex-1 min-h-[56px] py-3 pr-4 justify-center">
