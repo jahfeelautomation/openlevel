@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { describe, expect, test } from 'vitest'
 import type { Database } from '../db/database'
+import type { Alert } from '../notifications/deliver'
 import { PgliteDatabase } from '../db/pglite-database'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import { WorkflowRunsRepo, claimDueRun } from '../repos/workflow-runs-repo'
@@ -68,6 +69,19 @@ const stepsOf = async (db: Database) => {
 }
 
 describe('Assign someone step', () => {
+  test('tells the person who was given the contact, and not again when it is already theirs', async () => {
+    const { db, addWorkflow } = await setup()
+    const alerts: Alert[] = []
+    await addWorkflow([assignTo('op_zoe'), assignTo('op_zoe')])
+    await dispatchWorkflowEvent({ db, now: at(0), notify: async (a) => void alerts.push(a) }, event, { eventKey: 'job-1' })
+    expect(await ownerOf(db, contactId)).toBe('op_zoe')
+    expect(alerts).toMatchObject([{
+      locationId: loc, kind: 'assigned', onlyTo: ['op_zoe'], title: 'An automation assigned you a contact',
+      body: 'Derek Lane', target: { screen: 'contact', id: contactId },
+    }])
+    expect(alerts[0]!.actorId).toBeUndefined()
+  })
+
   test("makes the person the owner of the run's contact and leaves other contacts", async () => {
     const { db, addWorkflow } = await setup()
     await addWorkflow([assignTo('op_zoe')])

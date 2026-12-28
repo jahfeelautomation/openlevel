@@ -9,6 +9,8 @@ import type { WorkflowRunnerDeps } from './workflow-runner'
 
 export const AGENT_REPLY_QUEUE = 'agent.reply.dispatch'
 export const WORKFLOW_DISPATCH_QUEUE = 'workflow.dispatch'
+/** Alerts to people's phones and bells. Separate, so a slow push service never holds up automations. */
+export const NOTIFY_QUEUE = 'notify.deliver'
 
 // Where a job lands once it has exhausted every retry. pg-boss copies the failed
 // job's payload here instead of letting it vanish, so a reply or automation that
@@ -16,6 +18,7 @@ export const WORKFLOW_DISPATCH_QUEUE = 'workflow.dispatch'
 // the opposite of GoHighLevel quietly dropping a failed AI action.
 export const AGENT_REPLY_DLQ = 'agent.reply.dead'
 export const WORKFLOW_DISPATCH_DLQ = 'workflow.dispatch.dead'
+export const NOTIFY_DLQ = 'notify.dead'
 
 /**
  * Retry policy for jobs that call out to a flaky dependency — the Anthropic API,
@@ -50,8 +53,10 @@ export const SINGLE_JOB = { batchSize: 1 } as const
 export async function ensureQueues(boss: Pick<PgBoss, 'createQueue'>): Promise<void> {
   await boss.createQueue(AGENT_REPLY_DLQ)
   await boss.createQueue(WORKFLOW_DISPATCH_DLQ)
+  await boss.createQueue(NOTIFY_DLQ)
   await boss.createQueue(AGENT_REPLY_QUEUE, { ...RESILIENT_RETRY, deadLetter: AGENT_REPLY_DLQ })
   await boss.createQueue(WORKFLOW_DISPATCH_QUEUE, { ...RESILIENT_RETRY, deadLetter: WORKFLOW_DISPATCH_DLQ })
+  await boss.createQueue(NOTIFY_QUEUE, { ...RESILIENT_RETRY, deadLetter: NOTIFY_DLQ })
 }
 
 /** Start pg-boss against DATABASE_URL and ensure our queues exist. */
@@ -100,6 +105,6 @@ export async function registerWorkflowDispatchWorker(
 }
 
 /** Enqueue a workflow event — called by routes/webhooks when a trigger fires. */
-export async function enqueueWorkflowEvent(boss: PgBoss, event: WorkflowEvent): Promise<void> {
+export async function enqueueWorkflowEvent(boss: Pick<PgBoss, 'send'>, event: WorkflowEvent): Promise<void> {
   await boss.send(WORKFLOW_DISPATCH_QUEUE, event)
 }

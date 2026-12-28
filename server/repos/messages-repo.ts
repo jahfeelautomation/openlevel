@@ -58,6 +58,7 @@ export interface OutboundInput {
 export interface StartSendInput {
   conversationId: string
   body: string
+  attachments?: unknown[]
   authorType: string
   authorId: string | null
   sendKey?: string | null
@@ -188,8 +189,8 @@ export class MessagesRepo extends LocationScopedRepo {
   async startSend(input: StartSendInput): Promise<Message | null> {
     const rows = await this.db.query<Message>(
       `WITH saved AS (
-         INSERT INTO messages (id, location_id, conversation_id, contact_id, direction, channel, provider, body, author_type, author_id, status, send_key)
-         SELECT $2, c.location_id, c.id, c.contact_id, 'outbound', c.channel, c.provider, $4, $5, $6, 'sending', $7
+         INSERT INTO messages (id, location_id, conversation_id, contact_id, direction, channel, provider, body, author_type, author_id, status, send_key, attachments)
+         SELECT $2, c.location_id, c.id, c.contact_id, 'outbound', c.channel, c.provider, $4, $5, $6, 'sending', $7, $8::jsonb
          FROM conversations c WHERE c.location_id = $1 AND c.id = $3
          FOR UPDATE
          ON CONFLICT (location_id, send_key) DO NOTHING
@@ -208,6 +209,7 @@ export class MessagesRepo extends LocationScopedRepo {
         input.authorType,
         input.authorId,
         input.sendKey ?? null,
+        JSON.stringify(input.attachments ?? []),
       ],
     )
     return rows[0] ?? null

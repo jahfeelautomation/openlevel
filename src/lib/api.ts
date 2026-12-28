@@ -1,6 +1,9 @@
 // Typed client for the OpenLevel Hono API. All calls are same-origin under /api
 // (Vite proxies to the backend in dev) and send the session cookie.
 
+import type { BulkChange, BulkCounts } from '../features/contacts/bulk-contacts'
+import type { ImportRow } from './csv'
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -59,6 +62,12 @@ export interface Location {
   settings: Record<string, unknown>
 }
 
+/** Who sent a contact, and who that contact has sent. */
+export interface Referrals {
+  by: { id: string; name: string | null } | null
+  sent: { id: string; name: string | null }[]
+}
+
 export interface Contact {
   id: string
   name: string | null
@@ -80,6 +89,14 @@ export interface Contact {
   /** The person on this location's team who looks after the contact; null = no
    *  owner. Set via setContactOwner. */
   owner_id?: string | null
+  /** The contact who sent this one; null = nobody chosen. Set via setContactReferrer. */
+  referred_by?: string | null
+}
+
+/** Two contacts that look like the same person, and what they share. */
+export interface PossibleDuplicate {
+  contacts: [Contact, Contact]
+  same: ('phone' | 'email' | 'name')[]
 }
 
 /** A phone number or email that must not get marketing messages (workflows/opt-outs/CONTEXT.md). */
@@ -100,6 +117,25 @@ export interface TeamMember {
 
 /** One operator-defined custom-field *definition* (the "Custom Fields" settings
  *  area). The contact's value for it lives in Contact.custom_fields[key]. */
+/** A row that was not saved. `row` counts from 0 within the rows sent. */
+export interface ContactImportSkip {
+  row: number
+  reason: 'no_phone_or_email' | 'bad_phone' | 'bad_email'
+}
+
+export interface ContactImportResult {
+  created: number
+  matched: number
+  skipped: ContactImportSkip[]
+}
+
+export interface ContactImportCheck extends ContactImportResult {
+  /** Rows that are the same person as an earlier row. */
+  repeated: number
+  /** Rows saved without a phone or an email that could not be read. */
+  leftOut: { row: number; what: 'phone' | 'email' }[]
+}
+
 export interface CustomField {
   id: string
   key: string
@@ -382,6 +418,7 @@ export interface Message {
   direction: 'inbound' | 'outbound'
   channel: string | null
   body: string | null
+  attachments?: { url?: string; contentType: string | null }[] | null
   author_type: string | null
   author_id: string | null
   /** Outbound: sending, sent, failed or uncertain. `draft` rows are from older versions. */
@@ -408,6 +445,18 @@ export interface Unanswered {
   contact_name: string | null
   last_message: string | null
   last_message_at: string
+}
+
+/** One message found by its words (workflows/message-search). */
+export interface FoundMessage {
+  conversation_id: string
+  contact_id: string | null
+  contact_name: string | null
+  channel: string | null
+  message_id: string
+  body: string
+  direction: 'inbound' | 'outbound'
+  created_at: string
 }
 
 /** A waiting AI reply with who it is for and the message it answers (Needs review). */
@@ -618,6 +667,15 @@ export interface Appointment {
   notes: string | null
   /** The booked contact's name, when the list route attaches it. */
   contact_name?: string | null
+  /** Check-in at the visit. The place is there only if the person allowed it. */
+  arrived_at: string | null
+  arrived_by_name?: string | null
+  arrived_lat: number | null
+  arrived_lng: number | null
+  left_at: string | null
+  /** Who is doing the visit. */
+  assignee: string | null
+  assignee_name?: string | null
 }
 
 export interface NewAppointment {
@@ -628,6 +686,7 @@ export interface NewAppointment {
   contactId?: string | null
   locationText?: string | null
   notes?: string | null
+  assigneeId?: string | null
 }
 
 export type CampaignChannel = 'sms' | 'email'
@@ -712,6 +771,8 @@ export type TriggerType =
   | 'contact_created'
   | 'inbound_message'
   | 'appointment_booked'
+  | 'appointment_completed'
+  | 'appointment_no_show'
   | 'opportunity_created'
   | 'trigger_link_clicked'
   | 'survey_submitted'
@@ -733,6 +794,7 @@ export type ActionType =
   | 'create_task'
   | 'move_deal'
   | 'assign_owner'
+  | 'notify_team'
   | 'wait'
 export type WorkflowStatus = 'draft' | 'live'
 
@@ -2071,12 +2133,34 @@ export const api = {
   // contact resolves to THAT record (no duplicate), so the caller navigates to
   // whatever comes back rather than assuming a brand-new row.
   createContact: (loc: string, input: { name?: string; phone?: string; email?: string }) =>
-    req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts`, {
+    req<{ ok: true; contact: Contact; created: boolean }>(`/loc/${loc}/contacts`, {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  /** What an import would do. Saves nothing. */
+  checkContactImport: (loc: string, rows: ImportRow[]) =>
+    req<ContactImportCheck>(`/loc/${loc}/contacts/import/check`, {
+      method: 'POST',
+      body: JSON.stringify({ rows: rows.map(({ name, phone, email }) => ({ name, phone, email })) }),
+    }),
+  importContacts: (loc: string, rows: ImportRow[], tag: string) =>
+    req<ContactImportResult>(`/loc/${loc}/contacts/import`, {
+      method: 'POST',
+      body: JSON.stringify({ rows, tag: tag || undefined }),
+    }),
+  // One change for up to 500 contacts. Contract: workflows/contact-bulk/CONTEXT.md
+  bulkContacts: (loc: string, ids: string[], change: BulkChange) =>
+    req<BulkCounts>(`/loc/${loc}/contacts/bulk`, { method: 'POST', body: JSON.stringify({ ids, ...change }) }),
+  // Pairs that share a phone, an email or a full name, strongest reason first.
+  duplicateContacts: (loc: string) => req<{ pairs: PossibleDuplicate[] }>(`/loc/${loc}/contacts/duplicates`),
+  /** These two are different people: stop suggesting them. */
+  keepContactsSeparate: (loc: string, ids: [string, string]) =>
+    req<{ ok: true }>(`/loc/${loc}/contacts/duplicates/keep-separate`, { method: 'POST', body: JSON.stringify({ ids }) }),
+  /** Folds `fromId` into `id`. Everything moves over; there is no undo. */
+  mergeContacts: (loc: string, id: string, fromId: string) =>
+    req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/merge`, { method: 'POST', body: JSON.stringify({ fromId }) }),
   contact: (loc: string, id: string) =>
-    req<{ contact: Contact; timeline: TimelineEvent[]; opt_outs?: OptOut[] }>(`/loc/${loc}/contacts/${id}`),
+    req<{ contact: Contact; timeline: TimelineEvent[]; opt_outs?: OptOut[]; referrals?: Referrals }>(`/loc/${loc}/contacts/${id}`),
   // Archived (soft-deleted) contacts — the "Archived" view, newest-archived first.
   archivedContacts: (loc: string) =>
     req<{ contacts: Contact[] }>(`/loc/${loc}/contacts/archived`),
@@ -2125,6 +2209,11 @@ export const api = {
     req<{ ok: true; contact: Contact; changed: boolean }>(`/loc/${loc}/contacts/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ ...edit, was }),
+    }),
+  setContactReferrer: (loc: string, id: string, contactId: string | null) =>
+    req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/referrer`, {
+      method: 'PUT',
+      body: JSON.stringify({ contactId }),
     }),
   setContactOwner: (loc: string, id: string, ownerId: string | null) =>
     req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/owner`, {
@@ -2362,9 +2451,18 @@ export const api = {
     req<{ ok: true }>(`/loc/${loc}/templates/${id}`, { method: 'DELETE' }),
 
   conversations: (loc: string) => req<{ conversations: Conversation[] }>(`/loc/${loc}/conversations`),
+  /** Words inside any message, however old. Sent in the body so they stay out of server logs. */
+  searchMessages: (loc: string, text: string) =>
+    req<{ found: FoundMessage[] }>(`/loc/${loc}/conversations/search`, { method: 'POST', body: JSON.stringify({ text }) }),
   thread: (loc: string, id: string) =>
     // textOptedOut: the customer texted STOP, so nothing can be texted to them (workflows/opt-outs/CONTEXT.md).
     req<{ conversation: Conversation; messages: Message[]; textOptedOut?: boolean }>(`/loc/${loc}/conversations/${id}`),
+  /** Takes my alerts about this conversation off my phones, because I am reading it here. */
+  seenConversation: (loc: string, id: string) =>
+    req<{ unread: number }>('/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify({ about: { locationId: loc, screen: 'conversation', id } }),
+    }),
   /** Repeating a sendKey returns the first result instead of sending again. */
   sendMessage: (loc: string, id: string, body: string, sendKey: string) =>
     req<{ ok: true; message: Message }>(`/loc/${loc}/conversations/${id}/messages`, {
@@ -2494,6 +2592,11 @@ export const api = {
       `/loc/${loc}/calendars/appointments${q ? `?${q}` : ''}`,
     )
   },
+  assignAppointment: (loc: string, id: string, assigneeId: string | null) =>
+    req<{ ok: true; appointment: Appointment }>(`/loc/${loc}/calendars/appointments/${id}/assignee`, {
+      method: 'PUT',
+      body: JSON.stringify({ assigneeId }),
+    }),
   createAppointment: (loc: string, input: NewAppointment) =>
     req<{ ok: true; appointment: Appointment }>(`/loc/${loc}/calendars/appointments`, {
       method: 'POST',

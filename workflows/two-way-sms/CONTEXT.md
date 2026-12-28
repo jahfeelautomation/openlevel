@@ -56,6 +56,10 @@ Code enforces these. Each proof is a test name in [two-way-sms.test.ts](../../se
 | 9 | The assistant cannot text unless the location turned "assistant may text" on. A person still can | `the AI agent cannot text unless the location lets it` |
 | 10 | A delivery word only moves a text forward, never changes its send status, and cannot touch another location's message with the same id | `delivery callbacks move a text forward only`, `a delivery callback cannot touch another location's message` |
 | 11 | Every phone switch starts off and only an owner turns one on | `every phone switch starts off` |
+| 12 | Texting someone new opens the same thread their reply would land in | `texting someone new opens the same thread` in [start-text.test.ts](../../server/routes/start-text.test.ts) |
+| 13 | Texted pictures are fetched with the business's own Twilio login and shown only to signed-in staff | [twilio-files.test.ts](../../server/routes/twilio-files.test.ts) |
+| 14 | A photo goes out by text only: one real JPEG, PNG or GIF up to 5 MB. Twilio reads it from an unguessable link that stops after a day. It needs `PUBLIC_APP_URL` | [send-photo.test.ts](../../server/routes/send-photo.test.ts) |
+| 15 | A photo follows every texting rule above. Nothing goes out after STOP, and a repeat sends once | `no photo after STOP`, `a repeat sends once` in the same file |
 
 ## Needs Bryan (never done by this work)
 

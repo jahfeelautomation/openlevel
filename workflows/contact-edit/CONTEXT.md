@@ -91,7 +91,7 @@ project notes).
 
 - Only the main phone and main email can be edited. Other saved numbers can be seen, not changed.
 - A conversation already open keeps the number it started with, because the message service holds it.
-- The app stores no text opt-outs, so a new number carries none over and an old number keeps none.
-- Merging two contacts is not built. A duplicate is refused, never merged.
+- A STOP belongs to the number it came from, so a new number does not carry it over.
+- An edit never merges. A duplicate is refused, and joining the two is its own step: [contact-merge](../contact-merge/CONTEXT.md).
 - No automation starts when a contact is edited.
 - The rest of the contact (address, company, date of birth and so on) has no saved fields yet.

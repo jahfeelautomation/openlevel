@@ -14,6 +14,11 @@ import { CustomFieldsRepo } from '../repos/custom-fields-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
+import { contactBulkRoute } from './contact-bulk'
+import { contactImportRoute } from './contact-import'
+import { markDealtWith } from '../notifications/dealt-with'
+import type { PushSender } from '../notifications/expo-push'
+import { assigneeBefore, type Notify, tellAssigned } from '../notifications/people-alerts'
 
 /** The most contacts one location's list returns. */
 const CONTACT_LIST_MAX = 10_000
@@ -31,6 +36,9 @@ const createContactSchema = z
   .refine((v) => Boolean(v.name || v.phone || v.email), {
     message: 'provide a name, phone, or email',
   })
+
+const mergeSchema = z.object({ fromId: z.string().min(1) })
+const keepSeparateSchema = z.object({ ids: z.tuple([z.string().min(1), z.string().min(1)]) })
 
 const createNoteSchema = z.object({
   body: z.string().min(1),
@@ -106,6 +114,10 @@ const contactStateSchema = z.object({ state: z.string().trim().nullable() })
 // The key must be present. Contract: workflows/contact-owner/CONTEXT.md
 const contactOwnerSchema = z.object({ ownerId: z.string().trim().min(1).nullable() })
 
+// Who sent this contact: another contact here, or null for nobody.
+// The key must be present. Contract: workflows/contact-referral/CONTEXT.md
+const referrerSchema = z.object({ contactId: z.string().trim().min(1).nullable() })
+
 // A person opts the contact's main phone or main email out. Contract: workflows/opt-outs/CONTEXT.md
 const optOutSchema = z.object({ channel: z.enum(['sms', 'email']) })
 
@@ -132,7 +144,7 @@ const editContactSchema = z
  * /:id/notes, and operator to-dos (the "Tasks" panel), nested at /:id/tasks.
  * Both are operator-only and never move money or send anything.
  */
-export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch }): Hono<AppEnv> {
+export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch; notify?: Notify; push?: PushSender }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   app.get('/', async (c) => {
@@ -156,19 +168,49 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
   app.post('/', zValidator('json', createContactSchema), async (c) => {
     const loc = c.get('locationId')
     const { name, phone, email } = c.req.valid('json')
-    const { contact, created } = await new ContactsRepo(deps.db, loc).upsertByMatchReporting(
+    const repo = new ContactsRepo(deps.db, loc)
+    const found = await repo.upsertByMatchReporting(
       { name: name || undefined, phone: phone || undefined, email: email || undefined },
       'manual',
     )
+    const { created } = found
+    const contact = created ? found.contact : await repo.fillBlanks(found.contact, { name, email }, c.get('operatorId'))
     if (created) {
       await deps.dispatch?.({
         locationId: loc,
         triggerType: 'contact_created',
         contactId: contact.id,
         eventKey: eventKey('contact_created', 'contact', contact.id),
+        actorId: c.get('operatorId'),
       })
     }
-    return c.json({ ok: true, contact }, 201)
+    return c.json({ ok: true, contact, created }, 201)
+  })
+
+  // Contacts from a spreadsheet. Contract: workflows/contact-import/CONTEXT.md
+  app.route('/import', contactImportRoute(deps))
+
+  // One change to many contacts. Contract: workflows/contact-bulk/CONTEXT.md
+  app.route('/bulk', contactBulkRoute(deps))
+
+  // Contacts that may be the same person. Both paths sit before GET /:id. Contract: workflows/contact-merge/CONTEXT.md
+  app.get('/duplicates', async (c) => {
+    return c.json({ pairs: await new ContactsRepo(deps.db, c.get('locationId')).possibleDuplicates() })
+  })
+
+  app.post('/duplicates/keep-separate', zValidator('json', keepSeparateSchema), async (c) => {
+    const { ids } = c.req.valid('json')
+    const saved = await new ContactsRepo(deps.db, c.get('locationId')).keepSeparate(ids, c.get('operatorId'))
+    return saved ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404)
+  })
+
+  // A person merges another contact into this one. It cannot be undone. NOT an AI tool.
+  app.post('/:id/merge', zValidator('json', mergeSchema), async (c) => {
+    const repo = new ContactsRepo(deps.db, c.get('locationId'))
+    const result = await repo.merge(c.req.param('id'), c.req.valid('json').fromId, c.get('operatorId'))
+    if (result.kind === 'same') return c.json({ error: 'Pick a different contact to merge.' }, 400)
+    if (result.kind === 'not_found') return c.json({ error: 'One of these contacts is no longer here.' }, 404)
+    return c.json({ ok: true, contact: result.contact })
   })
 
   // Archived (soft-deleted) contacts — the "Archived" view, newest-archived
@@ -182,12 +224,15 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
 
   app.get('/:id', async (c) => {
     const loc = c.get('locationId')
-    const id = c.req.param('id')
-    const contact = await new ContactsRepo(deps.db, loc).get(id)
+    const repo = new ContactsRepo(deps.db, loc)
+    let contact = await repo.get(c.req.param('id'))
+    // A link to a contact that was merged opens the one that was kept.
+    if (contact?.merged_into) contact = await repo.get(contact.merged_into)
     if (!contact) return c.json({ error: 'not found' }, 404)
-    const timeline = await new TimelineRepo(deps.db, loc).listByContact(id)
+    const timeline = await new TimelineRepo(deps.db, loc).listByContact(contact.id)
     const opt_outs = await new OptOutsRepo(deps.db, loc).listFor(contact.phones ?? [], contact.emails ?? [])
-    return c.json({ contact, timeline, opt_outs })
+    const referrals = await repo.referrals(contact)
+    return c.json({ contact, timeline, opt_outs, referrals })
   })
 
   // A person opts the contact's main phone or main email out of marketing messages, or undoes an opt-out a
@@ -305,11 +350,29 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
   app.put('/:id/owner', zValidator('json', contactOwnerSchema), async (c) => {
     const loc = c.get('locationId')
     const { ownerId } = c.req.valid('json')
-    const contact = await new ContactsRepo(deps.db, loc).setOwner(c.req.param('id'), ownerId)
-    if (contact) return c.json({ ok: true, contact })
+    const id = c.req.param('id')
+    const before = await assigneeBefore(deps, 'contact', loc, id)
+    const contact = await new ContactsRepo(deps.db, loc).setOwner(id, ownerId)
+    if (contact) {
+      await tellAssigned(deps, { what: 'contact', loc, id, to: ownerId, before, by: c.get('operatorId') })
+      return c.json({ ok: true, contact })
+    }
     if (ownerId && !(await new OperatorsRepo(deps.db).hasAccess(ownerId, loc))) {
       return c.json({ error: 'Pick someone on this team.' }, 400)
     }
+    return c.json({ error: 'not found' }, 404)
+  })
+
+  // Set (or clear) who sent this contact. A person picks it; NOT an AI tool.
+  // Contract: workflows/contact-referral/CONTEXT.md
+  app.put('/:id/referrer', zValidator('json', referrerSchema), async (c) => {
+    const { contactId } = c.req.valid('json')
+    const id = c.req.param('id')
+    if (contactId === id) return c.json({ error: 'A contact cannot refer themselves.' }, 400)
+    const repo = new ContactsRepo(deps.db, c.get('locationId'))
+    const contact = await repo.setReferrer(id, contactId)
+    if (contact) return c.json({ ok: true, contact })
+    if (await repo.get(id)) return c.json({ error: 'Pick a contact from this business.' }, 400)
     return c.json({ error: 'not found' }, 404)
   })
 
@@ -369,7 +432,10 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
       priority,
       repeat,
     })
-    if (task) return c.json({ ok: true, task }, 201)
+    if (task) {
+      await tellAssigned(deps, { what: 'task', loc, id: task.id, to: assigneeId, by: c.get('operatorId') })
+      return c.json({ ok: true, task }, 201)
+    }
     if (assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(assigneeId, loc))) {
       return c.json({ error: 'Pick someone on this team.' }, 400)
     }
@@ -378,6 +444,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
 
   app.patch('/:id/tasks/:taskId', zValidator('json', patchTaskSchema), async (c) => {
     const loc = c.get('locationId')
+    const before = await assigneeBefore(deps, 'task', loc, c.req.param('taskId'))
     const task = await new ContactTasksRepo(deps.db, loc).update(
       c.req.param('id'),
       c.req.param('taskId'),
@@ -390,6 +457,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
       }
       return c.json({ error: 'not found' }, 404)
     }
+    await tellAssigned(deps, { what: 'task', loc, id: task.id, to: c.req.valid('json').assigneeId, before, by: c.get('operatorId') })
     // Marking a repeating task done makes the next one, once (workflows/task-repeat/CONTEXT.md).
     if (c.req.valid('json').completed === true && task.completed_at && task.repeat !== 'none') {
       await new ContactTasksRepo(deps.db, loc).repeatNext(task.contact_id, task.id)
@@ -398,9 +466,11 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
     // the time it was first marked done, so marking it done again starts nothing new,
     // and if the first start failed, marking it done again starts it.
     if (c.req.valid('json').completed === true && task.completed_at) {
-      await deps.dispatch?.(
-        taskCompletedEvent(loc, { id: task.id, contact_id: task.contact_id, completed_at: task.completed_at }),
-      )
+      await markDealtWith(deps, { locationId: loc, screen: 'task', id: task.id })
+      await deps.dispatch?.({
+        ...taskCompletedEvent(loc, { id: task.id, contact_id: task.contact_id, completed_at: task.completed_at }),
+        actorId: c.get('operatorId'),
+      })
     }
     return c.json({ ok: true, task })
   })
@@ -428,7 +498,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch 
     )
     if (!contact) return c.json({ error: 'not found' }, 404)
     // Only a tag the contact didn't have starts the "Tag added" automations.
-    if (addId) await deps.dispatch?.(tagAddedEvent(loc, contact.id, tag, addId))
+    if (addId) await deps.dispatch?.({ ...tagAddedEvent(loc, contact.id, tag, addId), actorId: c.get('operatorId') })
     return c.json({ ok: true, contact })
   })
 

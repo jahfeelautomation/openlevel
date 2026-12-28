@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ContactNote, ContactTask, Opportunity, Pipeline, TimelineEvent } from '../../lib/api'
-import { activityOf, detailsFormOf, editOf, firstNameOf, linkedDealOf, nextActionOf, optOutText, whenText } from './contact-workspace'
+import { activityOf, detailsFormOf, editOf, firstNameOf, linkedDealOf, nextActionOf, optOutText, sameText, whenText } from './contact-workspace'
 
 const task = (id: string, over: Partial<ContactTask> = {}): ContactTask => ({
   id,
@@ -296,6 +296,31 @@ describe('editing the details', () => {
         'Name: Mia Sample to Maria Lopez. Phone: (555) 010-0111 to (555) 010-0456. Email added: maria@example.test. Phone removed: (555) 010-0456.',
       by: 'By Zoe Park',
     })
+  })
+})
+
+describe('merged contacts', () => {
+  const merged = (from: unknown) =>
+    activityOf('Maria', [ev('e1', 'contact_merged', { from }, '2026-12-02T10:00:00Z', { actor_type: 'person', actor_name: 'Zoe Park' })], [])[0]
+
+  test('a merge names the contact that was folded in and who did it', () => {
+    expect(merged({ id: 'c2', name: 'Mia Sample', phones: ['+15550100111'], emails: ['mia@example.test'] })).toMatchObject({
+      kind: 'other',
+      title: 'Merged with a duplicate',
+      detail: 'Mia Sample, (555) 010-0111, mia@example.test',
+      by: 'By Zoe Park',
+    })
+  })
+
+  test('a merge with a contact that had no name still shows its number', () => {
+    expect(merged({ id: 'c2', name: null, phones: ['+15550100111'], emails: [] })?.detail).toBe('(555) 010-0111')
+    expect(merged(undefined)?.detail).toBeNull()
+  })
+
+  test('says why two contacts look like the same person', () => {
+    expect(sameText(['phone'])).toBe('Same phone')
+    expect(sameText(['email', 'name'])).toBe('Same email and name')
+    expect(sameText(['phone', 'email', 'name'])).toBe('Same phone, email and name')
   })
 })
 

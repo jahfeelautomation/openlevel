@@ -9,6 +9,7 @@ import {
   planSend,
   unsubscribeLink,
 } from '../lib/sending/automation-send'
+import { type Notify, tellAssigned, tellTeam } from '../notifications/people-alerts'
 import { type Contact, ContactsRepo } from '../repos/contacts-repo'
 import { CustomValuesRepo } from '../repos/custom-values-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
@@ -45,6 +46,8 @@ export interface WorkflowRunnerDeps {
   publicOrigin?: string
   /** How long to wait for a provider before calling a send uncertain. */
   sendTimeoutMs?: number
+  /** Tells a teammate that an automation made them the owner. */
+  notify?: Notify
 }
 
 /** Tries a step gets, counting ones where the worker died, before its run fails. */
@@ -85,7 +88,8 @@ function waitLength(config: Record<string, unknown>): string {
  * the repo saves both together. Effects are real where we can be honest about
  * them: add_tag and remove_tag change the contact; create_task adds an open task for the
  * contact; move_deal moves the contact's one open deal in the stage's pipeline; assign_owner makes a
- * person on this location's team the contact's owner; send_sms/send_email render the body with
+ * person on this location's team the contact's owner; notify_team alerts the team in the app and on
+ * their phones, once the step is saved; send_sms/send_email render the body with
  * merge fields and log an activity event (wiring these to a live SMS/email
  * carrier is a later integration, so we never claim "delivered"). A missing
  * contact or empty config yields a `skipped` step rather than a failure.
@@ -98,6 +102,7 @@ function planAction(
   at: Date,
   deal: DealFacts | null = null,
   owner: OwnerFacts | null = null,
+  team: TeamFacts | null = null,
 ): { step: WorkflowRunStep; effect: StepEffect | null } {
   const base = { position, type: action.type }
   const skip = (detail: string) => ({ step: { ...base, status: 'skipped' as const, detail }, effect: null })
@@ -169,6 +174,16 @@ function planAction(
         step: { ...base, status: 'done', detail: `Assigned to ${nameOf(person)}${replacing}` },
         effect: { kind: 'assign_owner', contactId: contact.id, operatorId: person.id },
       }
+    }
+    case 'notify_team': {
+      if (!alertMessage(action.config, null, {}).written) return skip('No message to send')
+      if (!team || team.kind === 'no_person') return skip('Nobody picked to alert')
+      if (team.kind === 'not_on_team') return skip('That person is not on this team')
+      if (team.kind === 'no_owner') return skip('This contact has no owner to alert')
+      const { body } = alertMessage(action.config, contact, customValues)
+      if (!body) return skip('The message came out empty for this contact')
+      const whom = team.person ? nameOf(team.person) : 'the team'
+      return { step: { ...base, status: 'done', detail: `Alerted ${whom}: "${body}"` }, effect: null }
     }
     case 'send_sms':
     case 'send_email': {
@@ -280,6 +295,49 @@ async function readOwnerFacts(
   if (!current) return { kind: 'no_contact' }
   const previous = current.owner_id ? { id: current.owner_id, name: current.owner_name } : null
   return { kind: 'found', person, previous }
+}
+
+/** Who an "Alert the team" step reaches, read fresh just before it runs. */
+type TeamFacts =
+  | { kind: 'no_person' }
+  | { kind: 'not_on_team' }
+  | { kind: 'no_owner' }
+  | { kind: 'found'; person: TeamPerson | null; contactOwner: string | null }
+
+/** `to` is 'everyone', 'owner' or one person's id. `newOwner` is who an earlier dry-run step would
+ *  have made the owner. An owner who has left the team counts as no owner. */
+async function readTeamFacts(
+  db: Database,
+  locationId: string,
+  config: Record<string, unknown>,
+  contactId: string | null,
+  newOwner?: string,
+): Promise<TeamFacts> {
+  const to = typeof config.to === 'string' ? config.to.trim() : ''
+  if (!to) return { kind: 'no_person' }
+  const [row] = contactId
+    ? await db.query<{ owner_id: string | null }>('SELECT owner_id FROM contacts WHERE location_id = $1 AND id = $2', [
+        locationId,
+        contactId,
+      ])
+    : []
+  const contactOwner = newOwner ?? row?.owner_id ?? null
+  if (to === 'everyone') return { kind: 'found', person: null, contactOwner }
+  if (to === 'owner' && !contactOwner) return { kind: 'no_owner' }
+  const [person] = await db.query<TeamPerson>(
+    `SELECT o.id, o.name FROM operators o
+       JOIN operator_locations ol ON ol.operator_id = o.id
+      WHERE ol.location_id = $1 AND o.id = $2`,
+    [locationId, to === 'owner' ? contactOwner : to],
+  )
+  if (!person) return { kind: to === 'owner' ? 'no_owner' : 'not_on_team' }
+  return { kind: 'found', person, contactOwner }
+}
+
+/** The step's message for this contact, and whether anything was written at all. */
+function alertMessage(config: Record<string, unknown>, contact: Contact | null, customValues: Record<string, string>) {
+  const written = typeof config.message === 'string' ? config.message.trim() : ''
+  return { written, body: contact ? renderTemplate(written, contact, customValues).trim() : written }
 }
 
 /** The contact as a saved tag step left it, so later steps in the same pass see the change
@@ -492,12 +550,32 @@ async function executeRun(
         action.type === 'assign_owner'
           ? await readOwnerFacts(db, run.location_id, action.config, contact?.id ?? null)
           : null
-      const { step, effect } = planAction(action, contact, position, customValues, now(), deal, owner)
+      const team =
+        action.type === 'notify_team'
+          ? await readTeamFacts(db, run.location_id, action.config, contact?.id ?? null)
+          : null
+      const { step, effect } = planAction(action, contact, position, customValues, now(), deal, owner, team)
       const saved = await runsRepo.advance(claim(), step, effect, new Date(now().getTime() + CLAIM_MS))
       // Either the workflow was paused, so hold the run, or the claim was lost, in
       // which case hold does nothing.
       if (!saved) return orCurrent(await runsRepo.hold(claim(), now()))
       run = saved
+      if (effect?.kind === 'assign_owner') {
+        await tellAssigned(deps, {
+          what: 'contact', loc: run.location_id, id: effect.contactId, to: effect.operatorId,
+          eventKey: `assigned:contact:${effect.contactId}:run:${run.id}:${position}`,
+        })
+      }
+      if (team?.kind === 'found' && step.status === 'done') {
+        await tellTeam(deps, {
+          loc: run.location_id,
+          contact,
+          body: alertMessage(action.config, contact, customValues).body,
+          only: team.person?.id ?? null,
+          contactOwner: team.contactOwner,
+          eventKey: `automation:run:${run.id}:${position}`,
+        })
+      }
       contact = withTagChange(contact, effect)
       position += 1
       attempts = 1
@@ -633,12 +711,21 @@ export async function previewWorkflow(
     let facts = action.type === 'assign_owner' ? await readOwnerFacts(db, locationId, action.config, contact?.id ?? null) : null
     if (facts?.kind === 'found' && owner !== undefined) facts = { ...facts, previous: owner }
 
-    const { step, effect } = planAction(action, contact, position, customValues, at, deal, facts)
+    const team =
+      action.type === 'notify_team'
+        ? await readTeamFacts(db, locationId, action.config, contact?.id ?? null, owner?.id)
+        : null
+
+    const { step, effect } = planAction(action, contact, position, customValues, at, deal, facts, team)
     if (step.status === 'skipped') {
       steps.push({ ...base, outcome: 'skip', detail: step.detail })
       continue
     }
     contact = withTagChange(contact, effect)
+    if (action.type === 'notify_team') {
+      steps.push({ ...base, outcome: 'run', detail: step.detail.replace(/^Alerted/, 'Would alert') })
+      continue
+    }
     if (!effect) {
       // Done with nothing to change, such as a deal already in that stage.
       steps.push({ ...base, outcome: 'run', detail: `${step.detail}, so nothing would change` })

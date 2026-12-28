@@ -7,8 +7,15 @@ import type { SiteStatsSource } from './lib/site-stats'
 import { PgliteDatabase } from './db/pglite-database'
 import { type AppDeps, createApp } from './index'
 import { type ClaudeClient, handleAgentReply } from './jobs/agent-reply'
+import { handleNotify } from './jobs/notify'
 import { dispatchWorkflowEvent } from './jobs/workflow-dispatcher'
+import { inboundMessageEvent } from './lib/event-key'
+import { type PushSender, sendExpoPush } from './notifications/expo-push'
+import type { Notify } from './notifications/people-alerts'
 import { runWorkflow } from './jobs/workflow-runner'
+import { startNotifySweeper } from './jobs/notify-sweeper'
+import { sendReminders } from './notifications/reminders'
+import { sendSnoozed } from './notifications/snooze'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import type { sendChatwootMessage } from './lib/chatwoot-client'
 import { ProviderError } from './lib/provider-call'
@@ -143,6 +150,12 @@ async function prerunWelcomeWorkflow(db: PgliteDatabase): Promise<void> {
   }
 }
 
+/** Alerts fill the bell here but never leave this machine, unless DEV_REAL_ALERTS=1 sends them to phones signed in here. */
+const phones: PushSender =
+  process.env.DEV_REAL_ALERTS === '1'
+    ? (messages) => sendExpoPush(messages)
+    : async (messages) => messages.map(() => ({ status: 'ok', id: 'dev' }))
+
 async function main() {
   const pg = new PGlite() // in-memory; fresh on every boot
   await pg.exec(SCHEMA)
@@ -154,7 +167,9 @@ async function main() {
 
   await seedDatabase(db)
   await prerunWelcomeWorkflow(db)
-  startWorkflowSweeper({ db })
+  const notify: Notify = (alert) => handleNotify({ db, push: phones }, { alert })
+  startWorkflowSweeper({ db, notify })
+  startNotifySweeper([() => sendReminders({ db, push: phones }), () => sendSnoozed({ db, push: phones })])
 
   const app = createApp({
     db,
@@ -165,14 +180,18 @@ async function main() {
     sendMessage: devSendMessage,
     campaignSenders: devCampaignSenders,
     siteStats: demoSiteStats,
+    push: phones,
     // No pg-boss against pglite — run the dispatch in-process so triggers fire
     // right here. The sweeper above continues runs after their `wait` steps.
     dispatch: async (e) => {
       await dispatchWorkflowEvent({ db }, e)
+      await handleNotify({ db, push: phones }, { event: e })
     },
+    notify,
     // Production queues this job. Here it runs right away.
     onInbound: async (e) => {
-      await handleAgentReply({ db, claude: devClaude, sendMessage: devSendMessage }, e)
+      await handleAgentReply({ db, claude: devClaude, sendMessage: devSendMessage, notify }, e)
+      await handleNotify({ db, push: phones }, { event: inboundMessageEvent(e) })
     },
   })
 

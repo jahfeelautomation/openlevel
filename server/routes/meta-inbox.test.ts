@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from '../db/database'
+import type { Alert } from '../notifications/deliver'
 import { PgliteDatabase } from '../db/pglite-database'
 import { createApp } from '../index'
 import type { WorkflowEvent } from '../jobs/workflow-dispatcher'
@@ -38,6 +39,7 @@ let calls: Call[]
 let graph: Record<string, (c: Call) => Answer | Promise<Answer>>
 let inbound: InboundEvent[]
 let dispatched: WorkflowEvent[]
+let alerts: Alert[]
 let app: ReturnType<typeof createApp>
 
 const metaFetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -76,6 +78,7 @@ beforeEach(async () => {
   }
   inbound = []
   dispatched = []
+  alerts = []
   await db.query('DELETE FROM locations')
   await db.query('DELETE FROM operators')
   await db.query("INSERT INTO locations (id,name,slug) VALUES ($1,'DM Co','dmco'),($2,'Other Co','other')", [LOC, OTHER])
@@ -89,6 +92,7 @@ beforeEach(async () => {
     webhookSecret: 'w',
     onInbound: async (e) => void inbound.push(e),
     dispatch: async (e) => void dispatched.push(e),
+    notify: async (a) => void alerts.push(a),
     metaFetch,
   })
 })
@@ -353,6 +357,48 @@ describe('receiving', () => {
     await live()
     await deliver({ object: 'instagram', entry: [{ id: IG, standby: [event('s1', 'hello')] }] })
     expect((await counts())[2]).toBe(1)
+  })
+
+  test('alerts the team once, by name, however often it is delivered', async () => {
+    await live()
+    await deliver(ig(event('m1', 'hello')))
+    await deliver(ig(event('m1', 'hello')))
+    const [chat] = await conversations()
+    expect(alerts).toMatchObject([{ locationId: LOC, kind: 'message', body: 'hello', target: { screen: 'conversation', id: chat!.id } }])
+    expect(alerts[0]!.title).toContain('Pat Example')
+  })
+
+  test('a reply we sent from Instagram itself alerts nobody', async () => {
+    await live()
+    await deliver(ig(event('m0', 'hello')))
+    alerts = []
+    await deliver(ig(echo('m1', 'on my way')))
+    expect((await counts())[2]).toBe(2)
+    expect(alerts).toEqual([])
+  })
+
+  test('an alert that cannot be raised does not make Meta send the message again', async () => {
+    await live()
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const target = createApp({
+      db, sessionSecret: 's', webhookSecret: 'w', metaFetch, notify: async () => { throw new Error('queue down') },
+    })
+    expect((await deliver(ig(event('m1', 'hello')), undefined, target)).status).toBe(200)
+    expect(quiet).toHaveBeenCalledWith('Could not raise an alert:', expect.anything())
+    quiet.mockRestore()
+  })
+
+  test('the messages that were saved still alert when another one hits a database error', async () => {
+    await live()
+    const flaky: Database = {
+      query: (sql, p) =>
+        sql.includes('INSERT INTO messages') && JSON.stringify(p).includes('m_bad') ? Promise.reject(new Error('db down')) : db.query(sql, p),
+    }
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const target = createApp({ db: flaky, sessionSecret: 's', webhookSecret: 'w', metaFetch, notify: async (a) => void alerts.push(a) })
+    expect((await deliver(ig(event('m_bad', 'bad'), event('m2', 'good')), undefined, target)).status).toBe(500)
+    quiet.mockRestore()
+    expect(alerts).toMatchObject([{ kind: 'message', body: 'good' }])
   })
 
   test('starts no assistant draft and no automation', async () => {

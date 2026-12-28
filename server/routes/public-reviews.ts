@@ -9,6 +9,7 @@ import { LocationsRepo } from '../repos/locations-repo'
 import { ReviewRequestsRepo } from '../repos/review-requests-repo'
 import { ReviewsRepo } from '../repos/reviews-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
+import { type Notify, tellReview } from '../notifications/people-alerts'
 
 const submitSchema = z.object({
   rating: z.number().int().min(1).max(5),
@@ -29,7 +30,7 @@ const submitSchema = z.object({
  * It never invents a review and never gates by rating — every rating is captured
  * the same way, which is both honest and what Google's policies require.
  */
-export function publicReviewsRoute(deps: { db: Database }): Hono<AppEnv> {
+export function publicReviewsRoute(deps: { db: Database; notify?: Notify }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   /** Display name + branding color for the location, for the rendered pages. */
@@ -104,6 +105,7 @@ export function publicReviewsRoute(deps: { db: Database }): Hono<AppEnv> {
         payload: { rating },
       })
     }
+    await tellReview(deps, loc, review)
 
     return c.json({ ok: true })
   })

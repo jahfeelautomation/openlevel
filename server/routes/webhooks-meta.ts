@@ -11,6 +11,7 @@ import { receiveDelivery } from '../lib/meta-inbox'
 import { REQUIRED_PERMISSIONS, connectOrigin, readState, redirectUri } from '../lib/meta-login'
 import { readSession } from '../lib/session'
 import { SESSION_COOKIE } from '../middleware/auth'
+import type { Notify } from '../notifications/people-alerts'
 import { OperatorsRepo } from '../repos/operators-repo'
 
 export interface MetaRouteDeps {
@@ -18,6 +19,7 @@ export interface MetaRouteDeps {
   sessionSecret: string
   /** Injectable for tests: the HTTP calls to Meta. */
   metaFetch?: typeof fetch
+  notify?: Notify
 }
 
 function same(a: string, b: string): boolean {
@@ -59,7 +61,7 @@ export function metaWebhookRoute(deps: MetaRouteDeps): Hono<AppEnv> {
       return c.json({ ok: true })
     }
     try {
-      await receiveDelivery(deps.db, new MetaGraph(deps.metaFetch), payload)
+      await receiveDelivery(deps.db, new MetaGraph(deps.metaFetch), payload, deps.notify)
     } catch (err) {
       // Repeats are ignored by message id, so having Meta send the whole delivery again is safe.
       console.error('meta: could not save a delivery', err)

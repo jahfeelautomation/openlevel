@@ -1,5 +1,8 @@
 import {
+  BellRing,
   CalendarCheck,
+  CalendarCheck2,
+  CalendarX2,
   ClipboardCheck,
   CircleCheck,
   Clock,
@@ -30,6 +33,8 @@ export const TRIGGERS: TriggerType[] = [
   'contact_created',
   'inbound_message',
   'appointment_booked',
+  'appointment_completed',
+  'appointment_no_show',
   'opportunity_created',
   'trigger_link_clicked',
   'survey_submitted',
@@ -44,7 +49,7 @@ export const TRIGGERS: TriggerType[] = [
   'voicemail_left',
   'text_failed',
 ]
-export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'assign_owner', 'wait']
+export const ACTIONS: ActionType[] = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'assign_owner', 'notify_team', 'wait']
 
 interface TriggerMeta {
   label: string
@@ -55,6 +60,8 @@ const TRIGGER_META: Record<TriggerType, TriggerMeta> = {
   contact_created: DEFAULT_TRIGGER,
   inbound_message: { label: 'Inbound message received', icon: MessageSquare },
   appointment_booked: { label: 'Appointment booked', icon: CalendarCheck },
+  appointment_completed: { label: 'Visit completed', icon: CalendarCheck2 },
+  appointment_no_show: { label: 'Customer did not show up', icon: CalendarX2 },
   opportunity_created: { label: 'Opportunity created', icon: Target },
   trigger_link_clicked: { label: 'Trigger link clicked', icon: MousePointerClick },
   survey_submitted: { label: 'Survey submitted', icon: ClipboardCheck },
@@ -126,6 +133,7 @@ const ACTION_META: Record<ActionType, ActionMeta> = {
   create_task: { label: 'Create a task', icon: ListTodo, tile: 'bg-sky-50 text-sky-600' },
   move_deal: { label: 'Move a deal', icon: Kanban, tile: 'bg-indigo-50 text-indigo-600' },
   assign_owner: { label: 'Assign someone', icon: UserRound, tile: 'bg-teal-50 text-teal-600' },
+  notify_team: { label: 'Alert the team', icon: BellRing, tile: 'bg-orange-50 text-orange-600' },
   wait: { label: 'Wait', icon: Clock, tile: 'bg-amber-50 text-amber-600' },
 }
 export const actionMeta = (t: string): ActionMeta => ACTION_META[t as ActionType] ?? DEFAULT_ACTION
@@ -189,6 +197,17 @@ export function actionSummary(
       if (!people) return 'Assign someone'
       const name = people[id]
       return name === undefined ? 'Assign to someone no longer on this team' : `Assign to “${name}”`
+    }
+    case 'notify_team': {
+      const message = str(config.message)
+      if (!message) return 'No message yet'
+      const to = str(config.to)
+      if (!to) return 'Nobody picked yet'
+      if (to === 'everyone') return `Alert everyone: “${message}”`
+      if (to === 'owner') return `Alert the contact's owner: “${message}”`
+      if (!people) return `Alert one person: “${message}”`
+      const name = people[to]
+      return name === undefined ? 'Alert someone no longer on this team' : `Alert ${name}: “${message}”`
     }
     case 'wait':
       return waitLength(config)

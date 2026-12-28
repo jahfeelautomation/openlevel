@@ -7,6 +7,8 @@ export const TRIGGER_TYPES = [
   'contact_created',
   'inbound_message',
   'appointment_booked',
+  'appointment_completed',
+  'appointment_no_show',
   'opportunity_created',
   'trigger_link_clicked',
   'survey_submitted',
@@ -22,7 +24,7 @@ export const TRIGGER_TYPES = [
   'text_failed',
 ] as const
 
-export const ACTION_TYPES = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'assign_owner', 'wait'] as const
+export const ACTION_TYPES = ['send_sms', 'send_email', 'add_tag', 'remove_tag', 'create_task', 'move_deal', 'assign_owner', 'notify_team', 'wait'] as const
 
 export type TriggerType = (typeof TRIGGER_TYPES)[number]
 export type ActionType = (typeof ACTION_TYPES)[number]
@@ -31,6 +33,8 @@ export const TRIGGER_LABELS: Record<TriggerType, string> = {
   contact_created: 'New contact created',
   inbound_message: 'Inbound message received',
   appointment_booked: 'Appointment booked',
+  appointment_completed: 'Visit completed',
+  appointment_no_show: 'Customer did not show up',
   opportunity_created: 'Opportunity created',
   trigger_link_clicked: 'Trigger link clicked',
   survey_submitted: 'Survey submitted',
@@ -54,5 +58,6 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   create_task: 'Create a task',
   move_deal: 'Move a deal',
   assign_owner: 'Assign someone',
+  notify_team: 'Alert the team',
   wait: 'Wait',
 }

@@ -111,7 +111,7 @@ export function taskCompletedEvent(
 
 /** The event for a new customer message. */
 export function inboundMessageEvent(
-  e: Pick<InboundEvent, 'locationId' | 'contactId' | 'messageId'>,
+  e: Pick<InboundEvent, 'locationId' | 'messageId'> & { contactId: string | null },
 ): WorkflowEvent {
   return {
     locationId: e.locationId,

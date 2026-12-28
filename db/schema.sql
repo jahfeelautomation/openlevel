@@ -58,6 +58,22 @@ CREATE INDEX IF NOT EXISTS contacts_live ON contacts(location_id) WHERE archived
 -- unknown_state rather than guessing a timezone (an Arizona guess would wave a
 -- too-late North-Carolina text through). Bryan's leads are AZ + NC today.
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS state text;
+-- Merged contacts: when two contacts turn out to be one person, everything moves
+-- to the one that is kept and the other keeps its old details here, hidden, with
+-- merged_into naming where it went. Old links follow it. It never shows in the
+-- list or in Archived and cannot be restored. See ContactsRepo.merge.
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS merged_into text REFERENCES contacts(id) ON DELETE SET NULL;
+
+-- Pairs a person said are two different people, so they are not suggested as
+-- duplicates again. contact_a is always the smaller id.
+CREATE TABLE IF NOT EXISTS contacts_kept_separate (
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  contact_a   text NOT NULL,
+  contact_b   text NOT NULL,
+  operator_id text REFERENCES operators(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (location_id, contact_a, contact_b)
+);
 -- Contact owner: the one person on the team who looks after this contact. NULL =
 -- no owner. Only someone with access to the contact's location can be set
 -- (ContactsRepo.setOwner checks operator_locations in the same statement). If
@@ -65,6 +81,13 @@ ALTER TABLE contacts ADD COLUMN IF NOT EXISTS state text;
 -- Losing access to one location does not clear it here; the panel shows that
 -- person as no longer on the team. See workflows/contact-owner/CONTEXT.md.
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_id text REFERENCES operators(id) ON DELETE SET NULL;
+
+-- The contact who sent this one, picked by a person. Null = nobody recorded.
+-- The repo only accepts a live contact of the same location, never the contact
+-- itself, and a merge moves it along. See workflows/contact-referral/CONTEXT.md.
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS referred_by text REFERENCES contacts(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS contacts_referred_by ON contacts (location_id, referred_by)
+  WHERE referred_by IS NOT NULL;
 
 -- Operator-defined custom field *definitions* (the GHL "Custom Fields" settings
 -- area). Each row is a field the operator added to their contact records: a
@@ -175,6 +198,8 @@ UPDATE conversations c SET latest_inbound_id = (
 -- A repeated send_key returns the first message instead of sending another.
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS send_key text;
 CREATE UNIQUE INDEX IF NOT EXISTS messages_send_key ON messages(location_id, send_key);
+-- The inbox looks up the newest message of every conversation.
+CREATE INDEX IF NOT EXISTS messages_by_conversation ON messages(location_id, conversation_id, created_at DESC);
 
 -- Who recorded what happened to an unconfirmed send, and when.
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS resolved_by text;
@@ -354,6 +379,16 @@ CREATE INDEX IF NOT EXISTS appointments_by_time
 -- cancelled appointment frees its slot, so the uniqueness is partial on status.
 CREATE UNIQUE INDEX IF NOT EXISTS appointments_no_double_book
   ON appointments(calendar_id, starts_at) WHERE status <> 'cancelled';
+
+-- Checking in at a visit: who arrived, when, and when they left. The place is saved only
+-- when the person's phone shares it as they tap the button.
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_at timestamptz;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_by text REFERENCES operators(id) ON DELETE SET NULL;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_lat double precision;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_lng double precision;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS left_at timestamptz;
+-- Who on the team is doing the visit. Empty means nobody has been picked.
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS assignee text REFERENCES operators(id) ON DELETE SET NULL;
 
 -- Marketing (slice 4): one-off SMS/email campaigns -> per-recipient rows.
 
@@ -1438,4 +1473,54 @@ CREATE TABLE IF NOT EXISTS meta_people (
   lookups         integer NOT NULL DEFAULT 0,
   next_lookup_at  timestamptz NOT NULL DEFAULT now(),
   UNIQUE (location_id, channel, account_id, person_id)
+);
+
+-- App alerts: one row per person per thing that happened. The bell reads these, and the unique
+-- index is what stops a retried job from alerting someone twice.
+CREATE TABLE IF NOT EXISTS notifications (
+  id          text PRIMARY KEY,
+  operator_id text NOT NULL REFERENCES operators(id) ON DELETE CASCADE,
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  kind        text NOT NULL,
+  event_key   text NOT NULL,
+  title       text NOT NULL,
+  body        text NOT NULL DEFAULT '',
+  target      jsonb NOT NULL DEFAULT '{}'::jsonb, -- the app screen a tap opens
+  in_bell     boolean NOT NULL DEFAULT true,
+  push_state  text NOT NULL DEFAULT 'none' CHECK (push_state IN ('none','waiting','sent')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  read_at     timestamptz,
+  cleared_at  timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS notifications_once
+  ON notifications(operator_id, kind, event_key);
+CREATE INDEX IF NOT EXISTS notifications_by_operator
+  ON notifications(operator_id, created_at DESC);
+-- When "Remind me in an hour" sends this alert again (server/notifications/snooze.ts).
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS remind_at timestamptz;
+CREATE INDEX IF NOT EXISTS notifications_to_remind ON notifications(remind_at) WHERE remind_at IS NOT NULL;
+
+-- Each person's alert choices (server/notifications/settings.ts). No row means everything is on.
+-- One row per alert Expo accepted, until we learn whether the phone got it.
+CREATE TABLE IF NOT EXISTS push_receipts (
+  ticket_id  text PRIMARY KEY,
+  token      text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS notification_settings (
+  operator_id text PRIMARY KEY REFERENCES operators(id) ON DELETE CASCADE,
+  settings    jsonb NOT NULL DEFAULT '{}'::jsonb,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Pictures staff send by text. Twilio fetches one by its token, which works for a day; staff see it by id.
+CREATE TABLE IF NOT EXISTS message_files (
+  id           text PRIMARY KEY,
+  location_id  text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  token        text NOT NULL UNIQUE,
+  content_type text NOT NULL,
+  data         bytea NOT NULL,
+  operator_id  text,
+  created_at   timestamptz NOT NULL DEFAULT now()
 );

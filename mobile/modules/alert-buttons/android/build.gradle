@@ -1,0 +1,33 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.jahfeelautomation.openlevel'
+version = '1.0.0'
+
+expoModule {
+  canBePublished false
+}
+
+android {
+  namespace "com.jahfeelautomation.openlevel.alerts"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+// Expo ships expo-notifications ready-built, and includes it as a project only when it is built from source.
+def notifications = file('../../../node_modules/expo-notifications')
+def notificationsVersion = new groovy.json.JsonSlurper().parse(new File(notifications, 'package.json')).version
+
+repositories {
+  maven { url = new File(notifications, 'local-maven-repo') }
+}
+
+dependencies {
+  implementation findProject(':expo-notifications') ?: "host.exp.exponent:expo.modules.notifications:$notificationsVersion"
+  // The version expo-notifications uses.
+  implementation 'com.google.firebase:firebase-messaging:25.0.1'
+}

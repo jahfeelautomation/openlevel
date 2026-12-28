@@ -238,6 +238,8 @@ const NEWER: WorkflowActionInput[] = [
   { type: 'wait', config: { days: 1 } },
   { type: 'move_deal', config: { stageId: 's_gone' } },
   { type: 'assign_owner', config: { operatorId: 'op_gone' } },
+  { type: 'notify_team', config: { to: 'owner', message: 'Call {{first_name}}' } },
+  { type: 'notify_team', config: { to: 'everyone', message: 'Hi team' } },
 ]
 
 test('a dry run plans the newer steps, and later steps see what earlier ones would change', async () => {
@@ -257,6 +259,8 @@ test('a dry run plans the newer steps, and later steps see what earlier ones wou
     ['wait', 'Would wait 1 day'],
     ['skip', 'The stage was removed'],
     ['skip', 'That person is no longer on this team'],
+    ['run', 'Would alert Riley Park: "Call Derek"'],
+    ['run', 'Would alert the team: "Hi team"'],
   ])
 })
 

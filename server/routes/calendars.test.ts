@@ -326,3 +326,36 @@ test('PATCH /appointments/:id rejects an invalid status (400)', async () => {
   const res = await patchJson(harness(db), '/appointments/a1', { status: 'banana' })
   expect(res.status).toBe(400)
 })
+
+test('PATCH /appointments/:id does not confirm a booking that was cancelled since the alert', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([{ id: 'a1', status: 'cancelled' }])
+  const res = await patchJson(harness(db), '/appointments/a1', { status: 'confirmed', was: 'scheduled' })
+
+  expect(res.status).toBe(409)
+  expect(await res.json()).toEqual({ error: 'This appointment has changed since. Nothing was changed.' })
+  expect(db.calls).toHaveLength(1)
+})
+
+test('PATCH /appointments/:id confirms one that is still waiting', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([{ id: 'a1', status: 'scheduled' }])
+  db.enqueue([{ id: 'a1', status: 'confirmed' }])
+  const res = await patchJson(harness(db), '/appointments/a1', { status: 'confirmed', was: 'scheduled' })
+  expect(res.status).toBe(200)
+})
+
+test('GET /appointments/:id gives one appointment of this location', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([{ id: 'a1', title: 'Estimate' }])
+  const res = await harness(db).request('/appointments/a1')
+  expect(res.status).toBe(200)
+  expect(await res.json()).toEqual({ appointment: { id: 'a1', title: 'Estimate' } })
+  expect(db.calls[0]?.params).toEqual(['locA', 'a1'])
+})
+
+test('GET /appointments/:id is 404 when not in this location', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([])
+  expect((await harness(db).request('/appointments/nope')).status).toBe(404)
+})

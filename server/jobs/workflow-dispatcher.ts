@@ -20,6 +20,8 @@ export interface WorkflowEvent {
   stageId?: string
   /** For `deal_status_changed`: the deal's new status. Only automations for it start. */
   dealStatus?: string
+  /** The signed-in person who did it, so they are not alerted about their own action. */
+  actorId?: string
 }
 
 /** An event as read from the queue. Jobs queued before events had keys have none. */

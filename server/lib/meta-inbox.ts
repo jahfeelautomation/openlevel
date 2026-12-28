@@ -1,6 +1,8 @@
 import { nanoid } from 'nanoid'
 import type { Database } from '../db/database'
+import { type Notify, tellEvent } from '../notifications/people-alerts'
 import { isRefusedData } from './db-errors'
+import { inboundMessageEvent } from './event-key'
 import { type MetaConnection, SWITCH_ON, checkConnection, pageToken, setProblem } from './meta-connection'
 import { type MetaChannel, MetaGraph, isSignedOut } from './meta-graph'
 
@@ -80,10 +82,11 @@ function readDelivery(payload: unknown): Incoming[] {
  * Save a verified delivery. Tries every message, then throws if any might save on another try, so Meta sends it again.
  * One that never will is logged and left out: Meta switches off a webhook that keeps failing, for every location.
  */
-export async function receiveDelivery(db: Database, graph: MetaGraph, payload: unknown): Promise<void> {
+export async function receiveDelivery(db: Database, graph: MetaGraph, payload: unknown, notify?: Notify): Promise<void> {
   const accounts = new Map<string, MetaConnection | null>()
   const unlinked = new Map<string, MetaConnection>()
   const saved = new Set<string>()
+  const arrived: { locationId: string; messageId: string }[] = []
   let failure: unknown
   for (const m of readDelivery(payload)) {
     try {
@@ -96,6 +99,9 @@ export async function receiveDelivery(db: Database, graph: MetaGraph, payload: u
       const conversation = await saveMessage(db, connection.location_id, m)
       saved.add(connection.location_id)
       if (conversation && !conversation.contact_id) unlinked.set(conversation.id, connection)
+      if (conversation?.messageId && !m.fromUs && !m.deleted) {
+        arrived.push({ locationId: connection.location_id, messageId: conversation.messageId })
+      }
     } catch (err) {
       if (isRefusedData(err)) console.error('meta: a message was refused and left out', err)
       else failure = err
@@ -111,6 +117,9 @@ export async function receiveDelivery(db: Database, graph: MetaGraph, payload: u
       identify(db, graph, connection, id, signal).catch((err) => console.error('meta: could not link a sender', err)),
     ),
   )
+  // After the names are known, so the alert can say who wrote. Before the error, because Meta sends the whole delivery
+  // again after one and the messages saved here are no longer new then.
+  for (const m of arrived) await tellEvent({ db, notify }, inboundMessageEvent({ ...m, contactId: null }))
   if (failure) throw failure
 }
 
@@ -129,7 +138,10 @@ interface ConversationLink {
   contact_id: string | null
 }
 
-async function saveMessage(db: Database, loc: string, m: Incoming): Promise<ConversationLink | null> {
+/** `messageId` is set only when this delivery is the one that saved it. */
+async function saveMessage(
+  db: Database, loc: string, m: Incoming,
+): Promise<(ConversationLink & { messageId: string | null }) | null> {
   const external = `${m.accountId}|${m.personId}`
   // A message of ours only joins a chat the person started. People we merely wrote to are not filed.
   if (!m.fromUs) {
@@ -152,7 +164,7 @@ async function saveMessage(db: Database, loc: string, m: Incoming): Promise<Conv
     [conversation.id, loc, m.channel, m.accountId, m.personId],
   )
   // Locking the conversation first means a contact linked at the same moment is either seen here or backfilled after.
-  const saved = await db.query(
+  const saved = await db.query<{ id: string }>(
     `WITH conv AS (
        SELECT id, location_id, contact_id FROM conversations WHERE location_id = $1 AND id = $2 FOR UPDATE
      ), saved AS (
@@ -184,7 +196,7 @@ async function saveMessage(db: Database, loc: string, m: Incoming): Promise<Conv
     ],
   )
   if (m.deleted && !saved.length) await blankMessage(db, loc, m.mid)
-  return conversation
+  return { ...conversation, messageId: saved[0]?.id ?? null }
 }
 
 /** The sender took the message back, so the words go from the thread and from the contact's timeline. */

@@ -1,0 +1,99 @@
+import * as Haptics from 'expo-haptics'
+import { useRouter } from 'expo-router'
+import { useState } from 'react'
+import { SectionList, Text, View } from 'react-native'
+
+import { popUp } from '@/components/ask'
+import { Recording } from '@/components/files'
+import { icons } from '@/components/icons'
+import { Button, Choices, Empty, errorText, pull, Row, Screen, Sheet, useLoad } from '@/components/ui'
+import { api } from '@/lib/api'
+import { callDays, callRow, type CallFilter, type CallItem } from '@/lib/call-list'
+import { timeLabel } from '@/lib/format'
+import { useSession } from './ctx'
+
+const EMPTY: Record<CallFilter, string> = { all: 'No calls yet.', missed: 'No missed calls.', voicemail: 'No voicemails.' }
+
+export default function CallsScreen() {
+  const { location } = useSession()
+  const loc = location?.id ?? ''
+  const router = useRouter()
+  const [show, setShow] = useState<CallFilter>('all')
+  const [open, setOpen] = useState<CallItem | null>(null)
+  const [calling, setCalling] = useState(false)
+  const on = useLoad<CallItem[]>(async () => (await api.get(loc, 'calls')).calls, [loc])
+  const row = open && callRow(open)
+
+  async function callBack(contactId: string) {
+    setCalling(true)
+    try {
+      await api.change(loc, 'POST', 'calls', { contactId })
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      setOpen(null)
+      popUp('Your phone will ring', 'Pick up and you will be connected.')
+      on.reload()
+    } catch (e) {
+      popUp('The call did not start', errorText(e))
+    } finally {
+      setCalling(false)
+    }
+  }
+
+  return (
+    <Screen title="Calls" on={on} scroll={false}>
+      <View className="px-4 pt-3">
+        <Choices
+          options={[{ id: 'all', label: 'All' }, { id: 'missed', label: 'Missed' }, { id: 'voicemail', label: 'Voicemail' }]}
+          value={show}
+          onChange={(id) => setShow(id as CallFilter)}
+        />
+      </View>
+      <SectionList
+        sections={callDays(on.data ?? [], new Date(), show)}
+        keyExtractor={(item) => item.id}
+        refreshControl={pull(on)}
+        stickySectionHeadersEnabled={false}
+        contentContainerStyle={{ paddingBottom: 48, flexGrow: 1 }}
+        renderSectionHeader={({ section }) => (
+          <Text accessibilityRole="header" className="px-4 pt-5 pb-1 text-sm font-semibold text-zinc-400">{section.title}</Text>
+        )}
+        renderItem={({ item }) => {
+          const line = callRow(item)
+          return (
+            <Row
+              title={line.who}
+              detail={`${line.what}, ${timeLabel(item.created_at)}`}
+              icon={line.voicemail ? icons.voicemail : line.missed ? icons.missed : icons.call}
+              onPress={() => setOpen(item)}
+            />
+          )
+        }}
+        ListEmptyComponent={<Empty icon={icons.call} text={EMPTY[show]} />}
+      />
+      <Sheet open={Boolean(open)} title={row?.who ?? ''} onClose={() => setOpen(null)}>
+        {open && row ? (
+          <View className="gap-3">
+            <Text className="text-base text-zinc-300">{`${row.what}, ${timeLabel(open.created_at)}`}</Text>
+            {row.playable ? <Recording locationId={loc} callId={open.id} /> : null}
+            {open.summary ? <Text className="text-base text-white">{open.summary}</Text> : null}
+            {open.transcript ? <Text selectable className="text-base text-zinc-300">{open.transcript}</Text> : null}
+            {open.contact_id ? (
+              <>
+                <Button title="Ring my phone and connect us" busy={calling} onPress={() => callBack(open.contact_id!)} />
+                <Button
+                  tone="quiet"
+                  title="Open contact"
+                  onPress={() => {
+                    const id = open.contact_id
+                    setOpen(null)
+                    router.push(`/contact/${id}`)
+                  }}
+                />
+              </>
+            ) : null}
+          </View>
+        ) : null}
+      </Sheet>
+    </Screen>
+  )
+}

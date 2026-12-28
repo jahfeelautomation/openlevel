@@ -5,12 +5,15 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { isUniqueViolation } from '../lib/db-errors'
+import type { TriggerType } from '../lib/automation-vocab'
 import { eventKey } from '../lib/event-key'
 import { AppointmentsRepo } from '../repos/appointments-repo'
 import type { Appointment } from '../repos/appointments-repo'
 import { CalendarsRepo } from '../repos/calendars-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import type { Database } from '../db/database'
+import { OperatorsRepo } from '../repos/operators-repo'
+import { type Notify, assigneeBefore, tellAssigned, tellBookingChanged } from '../notifications/people-alerts'
 
 const APPOINTMENT_STATUS = ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'] as const
 
@@ -19,6 +22,8 @@ const APPOINTMENT_STATUS = ['scheduled', 'confirmed', 'completed', 'cancelled', 
 // reaching the DB as a 500, and the refine rejects a backwards appointment
 // (end at or before start) that the plain unique double-book index wouldn't catch.
 const END_AFTER_START = 'The end time must be after the start time.'
+
+const visitAssigneeSchema = z.object({ assigneeId: z.string().trim().min(1).nullable() })
 
 const createApptSchema = z
   .object({
@@ -29,6 +34,7 @@ const createApptSchema = z
     contactId: z.string().nullable().optional(),
     locationText: z.string().nullable().optional(),
     notes: z.string().nullable().optional(),
+  assigneeId: z.string().trim().min(1).nullable().optional(),
   })
   .refine((v) => new Date(v.endsAt) > new Date(v.startsAt), {
     message: END_AFTER_START,
@@ -40,6 +46,8 @@ const patchApptSchema = z
     startsAt: z.string().datetime().optional(),
     endsAt: z.string().datetime().optional(),
     status: z.enum(APPOINTMENT_STATUS).optional(),
+    /** The status the person was looking at. A phone alert can be hours old. */
+    was: z.enum(APPOINTMENT_STATUS).optional(),
   })
   // Only enforce ordering when a reschedule supplies both ends; a status-only
   // patch leaves both undefined and passes untouched.
@@ -47,6 +55,11 @@ const patchApptSchema = z
     message: END_AFTER_START,
     path: ['endsAt'],
   })
+
+/** A place is both numbers or neither. */
+const arriveSchema = z
+  .object({ lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional() })
+  .refine((place) => (place.lat === undefined) === (place.lng === undefined))
 
 /** A 400 whose error is a sentence a person can read, never a validation object. */
 function sentenceOn400(fallback: string) {
@@ -128,7 +141,13 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
  * GET /appointments?from&to (defaults: now .. +30d); POST /appointments books;
  * PATCH /appointments/:id reschedules ({startsAt,endsAt}) or sets {status}.
  */
-export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch }): Hono<AppEnv> {
+/** The visit results that start automations of their own. */
+const RESULT_TRIGGERS: Partial<Record<Appointment['status'], TriggerType>> = {
+  completed: 'appointment_completed',
+  no_show: 'appointment_no_show',
+}
+
+export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch; notify?: Notify }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
   app.get('/', async (c) => {
@@ -188,6 +207,9 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
       if (input.contactId && !(await new ContactsRepo(deps.db, loc).get(input.contactId))) {
         return c.json({ error: "That contact isn't in this location. Nothing was booked." }, 400)
       }
+      if (input.assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(input.assigneeId, loc))) {
+        return c.json({ error: "That person isn't on this team. Nothing was booked." }, 400)
+      }
       const repo = new AppointmentsRepo(deps.db, loc)
       let appointment: Appointment | undefined
       try {
@@ -203,8 +225,38 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
         triggerType: 'appointment_booked',
         contactId: appointment.contact_id ?? null,
         eventKey: eventKey('appointment_booked', 'appointment', appointment.id),
+        actorId: c.get('operatorId'),
+      })
+      await tellAssigned(deps, {
+        what: 'appointment', loc, id: appointment.id, to: input.assigneeId ?? null, before: null, by: c.get('operatorId'),
       })
       return c.json({ ok: true, appointment }, 201)
+    },
+  )
+
+  app.get('/appointments/:id', async (c) => {
+    const appointment = await new AppointmentsRepo(deps.db, c.get('locationId')).get(c.req.param('id'))
+    return appointment ? c.json({ appointment }) : c.json({ error: 'This appointment was not found.' }, 404)
+  })
+
+  // Who on the team is doing the visit. Null means nobody has been picked.
+  app.put(
+    '/appointments/:id/assignee',
+    zValidator('json', visitAssigneeSchema, sentenceOn400('Pick someone on this team.')),
+    async (c) => {
+      const loc = c.get('locationId')
+      const id = c.req.param('id')
+      const { assigneeId } = c.req.valid('json')
+      const before = await assigneeBefore(deps, 'appointment', loc, id)
+      const appointment = await new AppointmentsRepo(deps.db, loc).setAssignee(id, assigneeId)
+      if (appointment) {
+        await tellAssigned(deps, { what: 'appointment', loc, id, to: assigneeId, before, by: c.get('operatorId') })
+        return c.json({ ok: true, appointment })
+      }
+      if (assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(assigneeId, loc))) {
+        return c.json({ error: 'Pick someone on this team.' }, 400)
+      }
+      return c.json({ error: 'This appointment was not found. Nothing was changed.' }, 404)
     },
   )
 
@@ -228,6 +280,9 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
         )
 
       const repo = new AppointmentsRepo(deps.db, loc)
+      const before = deps.notify || body.was ? await repo.get(id) : undefined
+      if (body.was && before && before.status !== body.was)
+        return c.json({ error: 'This appointment has changed since. Nothing was changed.' }, 409)
       let appointment: Appointment | undefined
       try {
         appointment = await repo.edit(id, body)
@@ -235,7 +290,21 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
         // The same-start index refused it: another booking won at the same moment.
         if (!isUniqueViolation(err)) throw err
       }
-      if (appointment) return c.json({ ok: true, appointment })
+      if (appointment) {
+        await tellBookingChanged(deps, { loc, id, before, after: appointment, by: c.get('operatorId') })
+        // The key is the visit and its result, so marking it again only starts
+        // what did not start the first time.
+        const triggerType = body.status && RESULT_TRIGGERS[body.status]
+        if (triggerType)
+          await deps.dispatch?.({
+            locationId: loc,
+            triggerType,
+            contactId: appointment.contact_id,
+            eventKey: eventKey(triggerType, 'appointment', appointment.id),
+            actorId: c.get('operatorId'),
+          })
+        return c.json({ ok: true, appointment })
+      }
 
       const current = await repo.get(id)
       if (!current) return c.json({ error: 'This appointment was not found. Nothing was changed.' }, 404)
@@ -250,6 +319,43 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
       )
     },
   )
+
+  const notFound = { error: 'This appointment was not found.' }
+
+  app.post(
+    '/appointments/:id/arrive',
+    zValidator('json', arriveSchema, sentenceOn400('The place for this check-in is not valid. Nothing was changed.')),
+    async (c) => {
+      const repo = new AppointmentsRepo(deps.db, c.get('locationId'))
+      const id = c.req.param('id')
+      const { lat, lng } = c.req.valid('json')
+      await repo.arrive(id, c.get('operatorId'), lat === undefined || lng === undefined ? undefined : { lat, lng })
+      const appointment = await repo.get(id)
+      if (!appointment) return c.json(notFound, 404)
+      if (!appointment.arrived_at)
+        return c.json({ error: 'This appointment is cancelled, so you cannot check in. Nothing was changed.' }, 409)
+      return c.json({ appointment })
+    },
+  )
+
+  app.post('/appointments/:id/leave', async (c) => {
+    const repo = new AppointmentsRepo(deps.db, c.get('locationId'))
+    const id = c.req.param('id')
+    await repo.leave(id)
+    const appointment = await repo.get(id)
+    if (!appointment) return c.json(notFound, 404)
+    if (!appointment.arrived_at)
+      return c.json({ error: 'Nobody has checked in at this appointment yet. Nothing was changed.' }, 409)
+    return c.json({ appointment })
+  })
+
+  app.delete('/appointments/:id/arrive', async (c) => {
+    const repo = new AppointmentsRepo(deps.db, c.get('locationId'))
+    const id = c.req.param('id')
+    await repo.undoArrive(id)
+    const appointment = await repo.get(id)
+    return appointment ? c.json({ appointment }) : c.json(notFound, 404)
+  })
 
   return app
 }

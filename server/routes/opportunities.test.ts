@@ -100,6 +100,7 @@ test('POST / dispatches an opportunity_created event carrying the contact', asyn
       triggerType: 'opportunity_created',
       contactId: 'c7',
       eventKey: 'opportunity_created:opportunity:o_new',
+      actorId: 'op1',
     },
   ])
 })

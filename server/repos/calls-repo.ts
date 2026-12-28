@@ -1,3 +1,4 @@
+import { CONTACT_NAME } from './contact-name'
 import { nanoid } from 'nanoid'
 import { normalizePhone } from '../lib/contact-match'
 import { LocationScopedRepo } from './base-repo'
@@ -68,8 +69,11 @@ function customerPhone(input: { direction: CallDirection; fromNumber?: string | 
  * or a transcript; every field is what the provider reported.
  */
 export class CallsRepo extends LocationScopedRepo {
-  list(): Promise<Call[]> {
-    return this.scopedSelect<Call>('SELECT * FROM calls ORDER BY created_at DESC')
+  list(): Promise<(Call & { contact_name: string | null })[]> {
+    return this.db.query(
+      `SELECT t.*, ${CONTACT_NAME} FROM calls t WHERE location_id = $1 ORDER BY created_at DESC`,
+      [this.locationId],
+    )
   }
 
   async get(id: string): Promise<Call | undefined> {

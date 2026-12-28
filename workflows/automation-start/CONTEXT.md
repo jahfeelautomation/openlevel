@@ -60,6 +60,7 @@ A key is `<trigger>:<record>:<record ID>`. The record is saved before the event 
 |---|---|---|
 | Public booking, or a booking by the AI agent | `appointment_booked` | `appointment` |
 | Booking made by staff on the calendar | `appointment_booked` | `appointment` |
+| A visit marked completed or no-show, on the web calendar or in the phone app | `appointment_completed` or `appointment_no_show` | `appointment` |
 | Booking the staff assistant proposed, once a person confirms it in the web app or through the hub | `appointment_booked` | `appointment` |
 | Contact added by hand, when no contact here has that phone or email | `contact_created` | `contact` |
 | Form sent | `contact_created` | `form_submission` |
@@ -93,7 +94,7 @@ app checks that each of these routes is given the automation starter. None has b
 | 7 | A new record is a new event, even for the same contact | `each form submission is its own event, even from the same contact`, `each funnel submission is keyed by its own timeline entry`, `each click by a known contact is its own event` and `the same event queued twice starts the automation once` |
 | 8 | If one automation can't start, the others still do. The retry starts only the ones with no run | `a redelivered event starts only the automations that never got a run` |
 | 9 | A contact added by hand starts the new-contact automations once, keyed by the contact. If the phone or email matches a contact already here, nothing starts | `trigger-gaps.test.ts`, "rule 9". App |
-| 10 | A booking made by staff on the calendar starts the booking automations once, keyed by the appointment. A refused booking starts nothing, and moving, cancelling or changing a booking's status starts nothing new | `trigger-gaps.test.ts`, "rule 10". App |
+| 10 | A booking made by staff on the calendar starts the booking automations once, keyed by the appointment. A refused booking starts nothing, and moving, cancelling or changing a booking's status never starts the booking automations again (a visit's result has its own, rules 33 to 35) | `trigger-gaps.test.ts`, "rule 10". App |
 | 11 | A booking the staff assistant proposed starts the booking automations only once a person confirms it, once, keyed by the appointment. Confirming it again is refused and starts nothing. Other confirmed changes start no booking automation | `trigger-gaps.test.ts`, "rule 11". App, with a stand-in proposal because the local demo's assistant does not propose |
 | 12 | A staff booking for a contact in another location is refused with "That contact isn't in this location. Nothing was booked." It saves no appointment and starts nothing | `trigger-gaps.test.ts`, "rule 10", `a booking for another location's contact is refused and starts nothing`. Tests only: the calendar screen lists only this location's contacts |
 
@@ -146,6 +147,12 @@ Broken on purpose, one change at a time, for rules 25 to 28: the route tests cau
 | 32 | If the automations can't be started, the task stays done and the screen is told it failed. The Tasks page and the contact panel say "Could not update the task." and leave the row as it was, so marking it done again starts them, once | `task-completed-trigger.test.ts`, "rule 32". App, on the Tasks page |
 
 Broken on purpose, one change at a time, for rules 29 to 32: the route tests caught 11 of 11 breaks (marking a task done starting nothing, any edit to a done task starting them, every task update starting them, a reopen starting them, marking it done again restamping the time, a key without the time, a new key each request, one key for every task, a failed start hidden from the screen, the trigger missing from the list, and the app not handing the task route the starter), and the app proof caught 3 of 3 (the dialog not offering the trigger, Mark complete starting nothing, and the Tasks page hiding a failure).
+
+| # | Rule | Proof |
+|---|---|---|
+| 33 | Marking a visit completed starts the live "Visit completed" automations once, and marking it a no-show starts the live "Customer did not show up" ones once, each for the visit's contact. Neither starts the other's | `visit-result-trigger.test.ts` |
+| 34 | Marking it the same again, or undoing it and marking it again, starts nothing new. Neither does confirming, cancelling or moving a visit, or a change that is refused | `visit-result-trigger.test.ts` |
+| 35 | If the automations can't be started, the visit keeps its result and the screen is told it failed. Marking it again starts them, once | `visit-result-trigger.test.ts` |
 
 ## Outputs
 

@@ -8,11 +8,17 @@ import { createPool } from './db/pool'
 import type { ClaudeClient } from './jobs/agent-reply'
 import {
   enqueueAgentReply,
-  enqueueWorkflowEvent,
   registerAgentReplyWorker,
   registerWorkflowDispatchWorker,
   startBoss,
 } from './jobs/boss'
+import { raiseAlert, raiseEvent, registerNotifyWorker } from './jobs/notify'
+import { startNotifySweeper } from './jobs/notify-sweeper'
+import { checkReceipts } from './notifications/receipts'
+import { sendReminders } from './notifications/reminders'
+import { sendSnoozed } from './notifications/snooze'
+import type { Notify } from './notifications/people-alerts'
+import { type PushSender, sendExpoPush } from './notifications/expo-push'
 import type { WorkflowDispatch } from './jobs/workflow-dispatcher'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
 import { createAnthropicClient } from './lib/anthropic'
@@ -55,6 +61,7 @@ import { couponsRoute } from './routes/coupons'
 import { pipelinesRoute } from './routes/pipelines'
 import { productsRoute } from './routes/products'
 import { proposalsRoute } from './routes/proposals'
+import { notificationsRoute } from './routes/notifications'
 import { pushTokensRoute } from './routes/push-tokens'
 import { settingsRoute } from './routes/settings'
 import { subscriptionsRoute } from './routes/subscriptions'
@@ -64,6 +71,7 @@ import { publicBlogRoute } from './routes/public-blog'
 import { publicBookingRoute } from './routes/public-booking'
 import { publicCommunitiesRoute } from './routes/public-communities'
 import { publicCoursesRoute } from './routes/public-courses'
+import { publicFilesRoute } from './routes/public-files'
 import { publicFormsRoute } from './routes/public-forms'
 import { publicFunnelsRoute } from './routes/public-funnels'
 import { publicProposalsRoute } from './routes/public-proposals'
@@ -103,6 +111,10 @@ export interface AppDeps {
   onInbound?: (e: InboundEvent) => void | Promise<void>
   /** Phase 7 hook: fan a trigger event out to its live workflows. */
   dispatch?: WorkflowDispatch
+  /** Raises a phone and bell alert (workflows/app-notifications/CONTEXT.md). Off when unset. */
+  notify?: Notify
+  /** Sends the test alert and takes dealt-with alerts off phones. New alerts go through the notify queue. */
+  push?: PushSender
   /** Claude client for the "Draft from agent" composer button. */
   claude?: ClaudeClient
   /** Injectable Chatwoot sender — dev-server stubs it so Send works offline. */
@@ -159,7 +171,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // URL. Mounted before the operatorAuth boundary so visitors never hit a login.
   app.route('/api/public/f', publicFunnelsRoute({ db: deps.db, dispatch: deps.dispatch }))
   app.route('/api/public/forms', publicFormsRoute({ db: deps.db, dispatch: deps.dispatch }))
-  app.route('/api/public/reviews', publicReviewsRoute({ db: deps.db }))
+  app.route('/api/public/reviews', publicReviewsRoute({ db: deps.db, notify: deps.notify }))
   // Campaign email unsubscribe links (workflows/opt-outs/CONTEXT.md). Asks on GET, opts out on POST.
   app.route('/api/public/unsubscribe', publicUnsubscribeRoute({ db: deps.db }))
   app.route('/api/public/courses', publicCoursesRoute({ db: deps.db }))
@@ -185,14 +197,15 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // Voice-provider webhooks (Twilio status callbacks / Vapi call reports).
   // Signature-verified per location; events keep the call log honest.
   app.route('/api/public/voice/dialer', dialerWebhookRoute({ db: deps.db }))
-  app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch }))
-  app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
+  app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
   // Twilio text webhooks (a customer's text, and the carrier's delivery word). Signature-verified per location,
   // and 404 until an owner switches texting on (workflows/two-way-sms/CONTEXT.md).
+  app.route('/api/public/files', publicFilesRoute({ db: deps.db }))
   app.route('/api/public/sms', smsWebhookRoute({ db: deps.db, onInbound: deps.onInbound, dispatch: deps.dispatch }))
   // Instagram and Messenger: deliveries and the return from the Facebook sign-in. No onInbound and no dispatch, so
-  // nothing is drafted, automated or sent (workflows/social-inbox/CONTEXT.md).
-  const meta = { db: deps.db, sessionSecret: deps.sessionSecret, metaFetch: deps.metaFetch }
+  // nothing is drafted, automated or sent. The team is still alerted (workflows/social-inbox/CONTEXT.md).
+  const meta = { db: deps.db, sessionSecret: deps.sessionSecret, metaFetch: deps.metaFetch, notify: deps.notify }
   app.route('/api/public/meta', metaWebhookRoute(meta))
 
   // The Acme Hub federation surface. Mounted OUTSIDE the operator-session
@@ -213,16 +226,22 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.use('/api/locations', operatorAuth(deps.sessionSecret))
   app.route('/api/locations', locationsRoute({ db: deps.db }))
 
-  app.use('/api/push-tokens', operatorAuth(deps.sessionSecret))
+  // The /* also covers /api/push-tokens itself, so removing a phone is signed in too.
+  app.use('/api/push-tokens/*', operatorAuth(deps.sessionSecret))
   app.route('/api/push-tokens', pushTokensRoute({ db: deps.db }))
+
+  app.use('/api/notifications/*', operatorAuth(deps.sessionSecret))
+  app.route('/api/notifications', notificationsRoute({ db: deps.db, push: deps.push }))
 
   app.use('/api/loc/:loc/*', operatorAuth(deps.sessionSecret))
   app.use('/api/loc/:loc/*', locationAccess(deps.db))
-  app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, push: deps.push }))
   app.route('/api/loc/:loc/team', teamRoute({ db: deps.db }))
   app.route(
     '/api/loc/:loc/conversations',
     conversationsRoute({
+      notify: deps.notify,
+      push: deps.push,
       db: deps.db,
       claude: deps.claude,
       sendMessage: deps.sendMessage,
@@ -237,13 +256,13 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     '/api/loc/:loc/assistant',
     assistantRoute({ db: deps.db, claude: deps.claude, sendText: deps.sendText, dispatch: deps.dispatch }),
   )
-  app.route('/api/loc/:loc/opportunities', opportunitiesRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/loc/:loc/opportunities', opportunitiesRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
   // Pipeline + stage *structure* management (the Settings -> Pipelines area). The
   // opportunities route owns the board reads/writes; this owns create/rename/
   // delete of pipelines and their stages, with guarded deletes (never a silent
   // cascade over live deals).
   app.route('/api/loc/:loc/pipelines', pipelinesRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
   app.route('/api/loc/:loc/campaigns', campaignsRoute({ ...deps.campaignSenders, db: deps.db, sendTimeoutMs: deps.sendTimeoutMs }))
   app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
@@ -273,7 +292,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/calls', callsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/dialer', dialerRoute({ db: deps.db }))
   app.route('/api/loc/:loc/phone-numbers', phoneNumbersRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/reviews', reviewsRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/reviews', reviewsRoute({ db: deps.db, notify: deps.notify }))
   app.route('/api/loc/:loc/courses', coursesRoute({ db: deps.db }))
   app.route('/api/loc/:loc/blog', blogRoute({ db: deps.db }))
   app.route('/api/loc/:loc/communities', communitiesRoute({ db: deps.db }))
@@ -317,13 +336,21 @@ async function bootstrap() {
   // Jobs: pg-boss runs the agent-reply + workflow-dispatch workers; routes and
   // the webhook enqueue onto them.
   const boss = await startBoss(config.DATABASE_URL)
-  const dispatch: WorkflowDispatch = (e) => enqueueWorkflowEvent(boss, e)
+  const dispatch: WorkflowDispatch = (e) => raiseEvent(boss, e)
+  const notify: Notify = (alert) => raiseAlert(boss, alert)
   // The autonomous agent books/tags through real tools; thread the dispatcher so
   // an agent-booked appointment fires appointment_booked like the public page.
-  await registerAgentReplyWorker(boss, { db, claude: createAnthropicClient(), dispatch })
-  await registerWorkflowDispatchWorker(boss, { db })
+  await registerAgentReplyWorker(boss, { db, claude: createAnthropicClient(), dispatch, notify })
+  await registerWorkflowDispatchWorker(boss, { db, notify })
+  await registerNotifyWorker(boss, { db, push: sendExpoPush })
   // Waits and retries are saved in the database; this continues them when due.
-  startWorkflowSweeper({ db })
+  startWorkflowSweeper({ db, notify })
+  // Appointment and task reminders, the morning summary, and forgetting phones that dropped the app.
+  startNotifySweeper([
+    () => sendReminders({ db, push: sendExpoPush }),
+    () => sendSnoozed({ db, push: sendExpoPush }),
+    () => checkReceipts({ db }),
+  ])
   // Instagram and Messenger: does nothing for a location until an owner connects it and turns it on.
   startMetaSweeper({ db })
 
@@ -340,6 +367,8 @@ async function bootstrap() {
       : undefined,
     claude: createAnthropicClient(),
     dispatch,
+    notify,
+    push: sendExpoPush,
     // The approve-first text rail. Injected unconditionally — the env vars are the
     // deployment control, NOT a feature flag (no dormant texting toggle). When
     // GATEWAY_TEXT_URL/INTERNAL_PUSH_SECRET are unset, the rail honestly reports
@@ -361,7 +390,7 @@ async function bootstrap() {
         contactId: e.contactId,
         messageId: e.messageId,
       })
-      await enqueueWorkflowEvent(boss, inboundMessageEvent(e))
+      await raiseEvent(boss, inboundMessageEvent(e))
       // Nudge the Hub Android app out-of-process: a fresh inbound just landed.
       // Fire-and-forget — a down/unconfigured gateway must never block ingestion.
       void notifyPush(

@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+/modules/*/android/build/
+
+# Firebase settings for Android alerts, added at build time
+google-services.json

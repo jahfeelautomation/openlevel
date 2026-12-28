@@ -16,6 +16,10 @@ export interface Contact {
   source: string | null
   external_ids: Record<string, unknown>
   match_key: string | null
+  /** The contact this one was merged into. Null for every contact still in use. */
+  merged_into?: string | null
+  /** The contact who sent this one. Null when nobody is recorded. */
+  referred_by?: string | null
   created_at: string
   updated_at: string
   /** Soft-delete stamp: null = live (in the book); a timestamp = archived
@@ -72,6 +76,38 @@ const withMain = (list: string[] | null, next: string | null): string[] => {
   const rest = (list ?? []).slice(1).filter((v) => v !== next)
   return next ? [next, ...rest] : rest
 }
+
+/** Two contacts that may be one person, and what they have in common. */
+export interface PossibleDuplicate {
+  contacts: [Contact, Contact]
+  same: ('phone' | 'email' | 'name')[]
+}
+
+/** A full name shared by more contacts than this is a placeholder, such as "Unknown Caller". */
+const NAME_SHARED_BY_AT_MOST = 5
+
+export type MergeResult = { kind: 'merged'; contact: Contact } | { kind: 'same' } | { kind: 'not_found' }
+
+/** Every table that points at a contact. A test compares this with the real schema. */
+export const LINKED_TABLES = [
+  'conversations', 'messages', 'timeline_events', 'contact_notes', 'contact_tasks', 'opportunities',
+  'appointments', 'campaign_recipients', 'workflow_runs', 'form_submissions', 'invoices', 'review_requests',
+  'reviews', 'enrollments', 'trigger_link_clicks', 'survey_submissions', 'proposals', 'community_members',
+  'affiliates', 'affiliate_clicks', 'affiliate_referrals', 'subscriptions', 'calls', 'contact_tag_adds',
+  'automation_sends',
+] as const
+
+/** Two text[] columns joined, first come first kept, no repeats. */
+const joined = (column: 'phones' | 'emails' | 'tags') => `(
+  SELECT COALESCE(array_agg(d.x ORDER BY d.ord), '{}') FROM (
+    SELECT u.x, min(u.ord) AS ord
+      FROM unnest(COALESCE(k.${column}, '{}') || COALESCE(p.${column}, '{}')) WITH ORDINALITY u(x, ord)
+     GROUP BY u.x) d)`
+
+type Referral = { id: string; name: string | null }
+
+/** Who sent a contact, and who that contact has sent. */
+export type Referrals = { by: Referral | null; sent: Referral[] }
 
 export class ContactsRepo extends LocationScopedRepo {
   /**
@@ -155,7 +191,7 @@ export class ContactsRepo extends LocationScopedRepo {
               ($3::text IS NOT NULL AND $3::text = ANY(COALESCE(phones, '{}'))) AS by_phone,
               ($4::text IS NOT NULL AND $4::text = ANY(COALESCE(emails, '{}'))) AS by_email
          FROM contacts
-        WHERE location_id = $1 AND id <> $2
+        WHERE location_id = $1 AND id <> $2 AND merged_into IS NULL
           AND (($3::text IS NOT NULL AND $3::text = ANY(COALESCE(phones, '{}')))
             OR ($4::text IS NOT NULL AND $4::text = ANY(COALESCE(emails, '{}')))
             OR ($5::text IS NOT NULL AND match_key = $5::text))
@@ -169,6 +205,77 @@ export class ContactsRepo extends LocationScopedRepo {
     return { kind: 'duplicate', field, other: { id: o.id, name: o.name, archived: o.archived } }
   }
 
+  /**
+   * Two contacts that are one person: move everything from `fromId` to `keepId`, add the
+   * phones, emails, tags and blank fields the kept one is missing, and hide the other.
+   * One statement, so it all happens or none of it does. Opt-outs are kept by phone and
+   * email, not by contact, so a STOP still counts after a merge.
+   */
+  async merge(keepId: string, fromId: string, operatorId: string): Promise<MergeResult> {
+    if (keepId === fromId) return { kind: 'same' }
+    // Waiting in the same automation as both people, the one person would get every message twice.
+    const double = `(t.status IN ('running', 'waiting') AND EXISTS (
+      SELECT 1 FROM workflow_runs k WHERE k.location_id = $1 AND k.contact_id = $2
+         AND k.workflow_id = t.workflow_id AND k.status IN ('running', 'waiting')))`
+    const endDouble = `,
+              status = CASE WHEN ${double} THEN 'completed' ELSE t.status END,
+              finished_at = CASE WHEN ${double} THEN now() ELSE t.finished_at END,
+              steps = CASE WHEN ${double} THEN t.steps || jsonb_build_array(jsonb_build_object(
+                'position', COALESCE(t.next_position, 0),
+                'type', COALESCE(t.action_snapshot->t.next_position->>'type', 'wait'), 'status', 'skipped',
+                'detail', 'Stopped: this contact was merged with one already in this automation')) ELSE t.steps END`
+    const moves = LINKED_TABLES.map(
+      (t) => `moved_${t} AS (
+         UPDATE ${t} t SET contact_id = $2${t === 'workflow_runs' ? endDouble : ''}
+          WHERE location_id = $1 AND contact_id = $3 AND EXISTS (SELECT 1 FROM pair))`,
+    )
+    const rows = await this.scopedWrite<Contact>(
+      `WITH locked AS (
+         SELECT * FROM contacts
+          WHERE location_id = $1 AND id IN ($2, $3) AND merged_into IS NULL
+          ORDER BY id FOR UPDATE
+       ), pair AS (
+         SELECT g.* FROM locked g JOIN locked k ON k.id = $2 AND k.archived_at IS NULL WHERE g.id = $3
+       ), hidden AS (
+         UPDATE contacts c
+            SET merged_into = $2, match_key = NULL, archived_at = COALESCE(c.archived_at, now()), updated_at = now()
+           FROM pair WHERE c.location_id = $1 AND c.id = pair.id
+         RETURNING c.id
+       ), earlier AS (
+         UPDATE contacts SET merged_into = $2
+          WHERE location_id = $1 AND merged_into = $3 AND EXISTS (SELECT 1 FROM pair)
+       ), referred AS (
+         UPDATE contacts SET referred_by = $2
+          WHERE location_id = $1 AND referred_by = $3 AND id NOT IN ($2, $3)
+            AND merged_into IS DISTINCT FROM $3 AND EXISTS (SELECT 1 FROM pair)
+       ), ${moves.join(', ')}, logged AS (
+         INSERT INTO timeline_events (id, location_id, contact_id, type, payload, actor_type, actor_id)
+         SELECT $4, $1, $2, 'contact_merged',
+                jsonb_build_object('from', jsonb_build_object(
+                  'id', id, 'name', name, 'phones', to_jsonb(phones), 'emails', to_jsonb(emails))),
+                'person', $5
+           FROM pair
+       )
+       UPDATE contacts k
+          SET name = COALESCE(k.name, p.name),
+              first_name = CASE WHEN k.name IS NULL THEN COALESCE(k.first_name, p.first_name) ELSE k.first_name END,
+              last_name = CASE WHEN k.name IS NULL THEN COALESCE(k.last_name, p.last_name) ELSE k.last_name END,
+              phones = ${joined('phones')}, emails = ${joined('emails')}, tags = ${joined('tags')},
+              custom_fields = COALESCE(k.custom_fields, '{}') || COALESCE(p.custom_fields, '{}') || (
+                SELECT COALESCE(jsonb_object_agg(f.key, f.value), '{}') FROM jsonb_each(COALESCE(k.custom_fields, '{}')) f
+                 WHERE f.value NOT IN ('null'::jsonb, '""'::jsonb)),
+              external_ids = COALESCE(p.external_ids, '{}') || COALESCE(k.external_ids, '{}'),
+              state = COALESCE(k.state, p.state), owner_id = COALESCE(k.owner_id, p.owner_id),
+              referred_by = COALESCE(NULLIF(k.referred_by, $3), NULLIF(p.referred_by, $2)),
+              match_key = COALESCE(k.match_key, p.match_key),
+              created_at = LEAST(k.created_at, p.created_at), updated_at = now()
+         FROM pair p JOIN hidden h ON h.id = p.id
+        WHERE k.location_id = $1 AND k.id = $2
+       RETURNING k.*`,
+      [keepId, fromId, nanoid(), operatorId],
+    )
+    return rows[0] ? { kind: 'merged', contact: rows[0] } : { kind: 'not_found' }
+  }
 
   /**
    * Find a contact by its location-scoped match key, or insert a new one, in one
@@ -180,6 +287,11 @@ export class ContactsRepo extends LocationScopedRepo {
    * NULL), so a keyless anonymous contact (no phone/email) never conflicts and
    * always inserts fresh. The existing contact's name/phones/emails are preserved -
    * a sparser later webhook never clobbers richer earlier data.
+   *
+   * A contact is looked up by any phone it holds, not only the one its key was made
+   * from, so a second number or a merged one still finds its person. Email is used only
+   * when no phone came in: a household can share an email, so a new phone stays a new
+   * contact.
    */
   async upsertByMatch(input: ContactInput, source: string): Promise<Contact> {
     return (await this.upsertByMatchReporting(input, source)).contact
@@ -196,15 +308,43 @@ export class ContactsRepo extends LocationScopedRepo {
     const phones = input.phone ? [normalizePhone(input.phone)] : []
     const emails = input.email ? [normalizeEmail(input.email)] : []
     const rows = await this.db.query<Contact>(
-      `INSERT INTO contacts (id, location_id, name, phones, emails, match_key, source, external_ids)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       ON CONFLICT (location_id, match_key) WHERE match_key IS NOT NULL
-       DO UPDATE SET match_key = EXCLUDED.match_key
-       RETURNING *`,
+      `WITH known AS (
+         SELECT * FROM contacts
+          WHERE location_id = $2 AND merged_into IS NULL
+            AND (match_key = $6::text OR phones && $4::text[]
+                 OR (cardinality($4::text[]) = 0 AND emails && $5::text[]))
+          ORDER BY (match_key IS NOT DISTINCT FROM $6::text) DESC, archived_at NULLS FIRST, created_at
+          LIMIT 1
+       ), saved AS (
+         INSERT INTO contacts (id, location_id, name, phones, emails, match_key, source, external_ids)
+         SELECT $1::text,$2::text,$3::text,$4::text[],$5::text[],$6::text,$7::text,$8::jsonb
+          WHERE NOT EXISTS (SELECT 1 FROM known)
+         ON CONFLICT (location_id, match_key) WHERE match_key IS NOT NULL
+         DO UPDATE SET match_key = EXCLUDED.match_key
+         RETURNING *
+       )
+       SELECT * FROM known UNION ALL SELECT * FROM saved`,
       [id, this.locationId, input.name ?? null, phones, emails, key, source, input.externalIds ?? {}],
     )
     const contact = rows[0]!
     return { contact, created: contact.id === id }
+  }
+
+  /** Which contact each match key belongs to, found the way upsertByMatchReporting finds it. */
+  async idsByMatchKey(keys: string[]): Promise<Map<string, string>> {
+    const rows = await this.scopedSelect<{ key: string; id: string }>(
+      `WITH live AS (
+         SELECT * FROM contacts WHERE location_id = $1 AND merged_into IS NULL
+       ), known AS (
+         SELECT match_key AS key, id, 0 AS rank, archived_at, created_at FROM live WHERE match_key IS NOT NULL
+         UNION ALL SELECT $1 || '|phone|' || unnest(phones), id, 1, archived_at, created_at FROM live
+         UNION ALL SELECT $1 || '|email|' || unnest(emails), id, 1, archived_at, created_at FROM live
+       )
+       SELECT DISTINCT ON (key) key, id FROM known JOIN (SELECT DISTINCT unnest($2::text[]) AS key) wanted USING (key)
+        ORDER BY key, rank, archived_at NULLS FIRST, created_at`,
+      [keys],
+    )
+    return new Map(rows.map((r) => [r.key, r.id]))
   }
 
   list(limit = 50): Promise<Contact[]> {
@@ -212,6 +352,68 @@ export class ContactsRepo extends LocationScopedRepo {
       'SELECT * FROM contacts WHERE archived_at IS NULL ORDER BY updated_at DESC LIMIT $2',
       [limit],
     )
+  }
+
+  /** A person typed details for someone already here: add the name and email if they were blank. Never for
+   *  details a stranger sent in, who could put their own email on someone else's phone number. */
+  async fillBlanks(contact: Contact, typed: { name?: string; email?: string }, operatorId: string): Promise<Contact> {
+    const name = contact.name ? undefined : typed.name
+    const email = contact.emails?.length ? undefined : (typed.email && normalizeEmail(typed.email)) || undefined
+    let now = contact
+    for (const edit of [{ name }, { email }]) {
+      if (!Object.values(edit)[0]) continue
+      const result = await this.editDetails(now.id, edit, shown(now), operatorId)
+      if (result.kind === 'saved') now = result.contact
+    }
+    return now
+  }
+
+  /** Pairs that share a phone, an email or a full name, strongest reason first. */
+  async possibleDuplicates(limit = 100): Promise<PossibleDuplicate[]> {
+    const rows = await this.scopedSelect<{ a: Contact; b: Contact; same: PossibleDuplicate['same'] }>(
+      `WITH live AS (
+         SELECT * FROM contacts WHERE location_id = $1 AND archived_at IS NULL AND merged_into IS NULL
+       ), traits AS (
+         SELECT DISTINCT id, 'phone' AS trait, unnest(phones) AS value FROM live
+         UNION SELECT id, 'email', unnest(emails) FROM live
+         UNION SELECT id, 'name', lower(regexp_replace(trim(name), '\\s+', ' ', 'g')) FROM live WHERE trim(name) ~ '\\s'
+       ), shared AS (
+         SELECT trait, value FROM traits GROUP BY trait, value
+         HAVING count(*) > 1 AND (trait <> 'name' OR count(*) <= $3)
+       ), pairs AS (
+         SELECT x.id AS a, y.id AS b,
+                array_agg(DISTINCT x.trait) AS same,
+                min(CASE x.trait WHEN 'phone' THEN 1 WHEN 'email' THEN 2 ELSE 3 END) AS strength
+           FROM shared s
+           JOIN traits x ON x.trait = s.trait AND x.value = s.value
+           JOIN traits y ON y.trait = s.trait AND y.value = s.value AND x.id < y.id
+          GROUP BY x.id, y.id
+       )
+       SELECT to_jsonb(one) AS a, to_jsonb(two) AS b, p.same
+         FROM pairs p JOIN live one ON one.id = p.a JOIN live two ON two.id = p.b
+        WHERE NOT EXISTS (SELECT 1 FROM contacts_kept_separate k
+                           WHERE k.location_id = $1 AND k.contact_a = p.a AND k.contact_b = p.b)
+        ORDER BY p.strength, GREATEST(one.updated_at, two.updated_at) DESC, p.a, p.b
+        LIMIT $2`,
+      [limit, NAME_SHARED_BY_AT_MOST],
+    )
+    return rows.map((r) => ({ contacts: [r.a, r.b], same: r.same }))
+  }
+
+  /** Two contacts someone says are different people. False when either is not in this business. */
+  async keepSeparate(ids: [string, string], operatorId: string): Promise<boolean> {
+    const [a, b] = [...ids].sort()
+    const rows = await this.scopedWrite<{ n: number }>(
+      `WITH both_here AS (
+         SELECT 1 WHERE (SELECT count(*) FROM contacts WHERE location_id = $1 AND id IN ($2, $3)) = 2
+       ), saved AS (
+         INSERT INTO contacts_kept_separate (location_id, contact_a, contact_b, operator_id)
+         SELECT $1, $2, $3, $4 FROM both_here ON CONFLICT DO NOTHING
+       )
+       SELECT count(*)::int AS n FROM both_here`,
+      [a, b, operatorId],
+    )
+    return (rows[0]?.n ?? 0) > 0
   }
 
   /**
@@ -285,7 +487,7 @@ export class ContactsRepo extends LocationScopedRepo {
   async restore(id: string): Promise<Contact | undefined> {
     const rows = await this.scopedWrite<Contact>(
       `UPDATE contacts SET archived_at = NULL, updated_at = now()
-        WHERE location_id = $1 AND id = $2 RETURNING *`,
+        WHERE location_id = $1 AND id = $2 AND merged_into IS NULL RETURNING *`,
       [id],
     )
     return rows[0]
@@ -295,7 +497,7 @@ export class ContactsRepo extends LocationScopedRepo {
    *  the operator can find and restore something they removed. */
   listArchived(limit = 200): Promise<Contact[]> {
     return this.scopedSelect<Contact>(
-      'SELECT * FROM contacts WHERE archived_at IS NOT NULL ORDER BY archived_at DESC LIMIT $2',
+      'SELECT * FROM contacts WHERE archived_at IS NOT NULL AND merged_into IS NULL ORDER BY archived_at DESC LIMIT $2',
       [limit],
     )
   }
@@ -368,6 +570,36 @@ export class ContactsRepo extends LocationScopedRepo {
       [ownerId, id],
     )
     return rows[0]
+  }
+
+  /** Set or clear who sent this contact. The referrer must be another contact in
+   *  use in this location, checked in the same statement. undefined = contact not
+   *  in this location, or no such referrer; nothing is changed either way. */
+  async setReferrer(id: string, referrerId: string | null): Promise<Contact | undefined> {
+    const rows = await this.scopedWrite<Contact>(
+      `UPDATE contacts SET referred_by = $2::text, updated_at = now()
+        WHERE location_id = $1 AND id = $3
+          AND ($2::text IS NULL OR (id <> $2::text AND EXISTS (
+                SELECT 1 FROM contacts r
+                 WHERE r.location_id = $1 AND r.id = $2::text AND r.merged_into IS NULL)))
+        RETURNING *`,
+      [referrerId, id],
+    )
+    return rows[0]
+  }
+
+  /** Who sent this contact, and the contacts in the book this one has sent. */
+  async referrals(contact: Pick<Contact, 'id' | 'referred_by'>): Promise<Referrals> {
+    const rows = await this.db.query<{ id: string; name: string | null; sent: boolean }>(
+      `SELECT id, name, referred_by IS NOT DISTINCT FROM $2::text AS sent FROM contacts
+        WHERE location_id = $1
+          AND (id = $3::text OR (referred_by = $2::text AND archived_at IS NULL AND merged_into IS NULL))
+        ORDER BY created_at DESC, id`,
+      [this.locationId, contact.id, contact.referred_by ?? null],
+    )
+    const person = ({ id, name }: { id: string; name: string | null }) => ({ id, name })
+    const by = rows.find((r) => r.id === contact.referred_by)
+    return { by: by ? person(by) : null, sent: rows.filter((r) => r.sent).map(person) }
   }
 
   /** Strip a tag from one contact, idempotently — removing an absent tag is a

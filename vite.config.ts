@@ -8,6 +8,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5273,
+    // The phone app builds in here. Watching it crashes this server when Gradle locks a file.
+    watch: { ignored: ['**/mobile/**'] },
     proxy: {
       '/api': { target: 'http://localhost:8790', changeOrigin: true },
     },

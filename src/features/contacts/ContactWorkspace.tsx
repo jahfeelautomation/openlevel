@@ -12,7 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
 import { PageSpinner } from '../../components/ui/spinner'
 import {
@@ -20,6 +20,7 @@ import {
   type ContactNote,
   type ContactTask,
   type OptOut,
+  type Referrals,
   type Opportunity,
   type Pipeline,
   type TimelineEvent,
@@ -31,9 +32,11 @@ import { ConfirmDeleteContactDialog } from './ConfirmDeleteContactDialog'
 import { ContactCustomFields } from './ContactCustomFields'
 import { ContactOptOuts } from './ContactOptOuts'
 import { ContactOwner } from './ContactOwner'
+import { ContactReferrer } from './ContactReferrer'
 import { ContactState } from './ContactState'
 import { ContactTags } from './ContactTags'
 import { EditContactDetails } from './EditContactDetails'
+import { MergeContactDialog } from './MergeContactDialog'
 import { Notes } from './Notes'
 import { Tasks } from './Tasks'
 import {
@@ -50,6 +53,7 @@ interface Loaded {
   contact: Contact
   timeline: TimelineEvent[]
   optOuts: OptOut[]
+  referrals: Referrals
   tasks: ContactTask[] | null
   notes: ContactNote[] | null
   deal: LinkedDeal | null | undefined
@@ -65,7 +69,7 @@ async function loadDeal(loc: string, contactId: string): Promise<LinkedDeal | nu
 }
 
 async function load(loc: string, id: string): Promise<Loaded> {
-  const { contact, timeline, opt_outs } = await api.contact(loc, id)
+  const { contact, timeline, opt_outs, referrals } = await api.contact(loc, id)
   const [tasks, notes, deal] = await Promise.allSettled([
     api.contactTasks(loc, id),
     api.contactNotes(loc, id),
@@ -75,6 +79,7 @@ async function load(loc: string, id: string): Promise<Loaded> {
     contact,
     timeline,
     optOuts: opt_outs ?? [],
+    referrals: referrals ?? { by: null, sent: [] },
     tasks: ok(tasks)?.tasks ?? null,
     notes: ok(notes)?.notes ?? null,
     deal: deal.status === 'fulfilled' ? deal.value : undefined,
@@ -101,6 +106,10 @@ export function ContactWorkspace() {
   const [menu, setMenu] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [merging, setMerging] = useState(false)
+  /** Goes up after a merge, to load the page again with everything that moved over. */
+  const [merges, setMerges] = useState(0)
+  const already = (useLocation().state as { already?: boolean } | null)?.already === true
 
   useEffect(() => {
     if (!loc || !id) return
@@ -109,6 +118,11 @@ export function ContactWorkspace() {
     load(loc, id)
       .then((d) => {
         if (!active) return
+        // A merged contact's old link opens the contact it was merged into.
+        if (d.contact.id !== id) {
+          navigate(`/contacts/${d.contact.id}`, { replace: true })
+          return
+        }
         setData(d)
         setStatus('ready')
       })
@@ -116,7 +130,7 @@ export function ContactWorkspace() {
     return () => {
       active = false
     }
-  }, [loc, id])
+  }, [loc, id, merges, navigate])
 
   if (!loc || !id || status === 'loading') return <PageSpinner label="Loading contact" />
   if (status === 'error' || !data) {
@@ -155,7 +169,15 @@ export function ContactWorkspace() {
       .contact(loc!, id!)
       .then((r) =>
         setData((d) =>
-          d && d.contact.id === r.contact.id ? { ...d, contact: r.contact, timeline: r.timeline, optOuts: r.opt_outs ?? [] } : d,
+          d && d.contact.id === r.contact.id
+            ? {
+                ...d,
+                contact: r.contact,
+                timeline: r.timeline,
+                optOuts: r.opt_outs ?? [],
+                referrals: r.referrals ?? d.referrals,
+              }
+            : d,
         ),
       )
       .catch(() => undefined)
@@ -192,12 +214,21 @@ export function ContactWorkspace() {
           <MoreMenu
             open={menu}
             setOpen={setMenu}
+            onMerge={() => {
+              setMenu(false)
+              setMerging(true)
+            }}
             onDelete={() => {
               setMenu(false)
               setConfirming(true)
             }}
           />
         </header>
+        {already ? (
+          <p role="status" className="mt-4 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
+            {first} was already in your contacts, so no second contact was made.
+          </p>
+        ) : null}
         {stage ? <p className="mt-2 text-sm font-medium text-emerald-950 sm:hidden">Stage: {stage}</p> : null}
 
         <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -281,12 +312,31 @@ export function ContactWorkspace() {
               <ContactOptOuts locationId={loc} contact={contact} optOuts={data.optOuts} onChanged={() => contactChanged(contact)} />
               <ContactState locationId={loc} contactId={contact.id} initialState={contact.state} />
               <ContactOwner locationId={loc} contactId={contact.id} initialOwnerId={contact.owner_id} />
+
+              <ContactReferrer
+                key={contact.id}
+                locationId={loc}
+                contact={contact}
+                referrals={data.referrals}
+                onChanged={() => contactChanged(contact)}
+              />
               <ContactTags locationId={loc} contactId={contact.id} initialTags={contact.tags} />
               <ContactCustomFields locationId={loc} contactId={contact.id} initialValues={contact.custom_fields} />
             </div>
           </aside>
         </div>
       </div>
+      {merging ? (
+        <MergeContactDialog
+          locationId={loc}
+          contact={contact}
+          onCancel={() => setMerging(false)}
+          onMerged={() => {
+            setMerging(false)
+            setMerges((n) => n + 1)
+          }}
+        />
+      ) : null}
       {confirming ? (
         <ConfirmDeleteContactDialog name={name} onCancel={() => setConfirming(false)} onConfirm={archive} />
       ) : null}
@@ -294,7 +344,17 @@ export function ContactWorkspace() {
   )
 }
 
-function MoreMenu({ open, setOpen, onDelete }: { open: boolean; setOpen: (v: boolean) => void; onDelete: () => void }) {
+function MoreMenu({
+  open,
+  setOpen,
+  onMerge,
+  onDelete,
+}: {
+  open: boolean
+  setOpen: (v: boolean) => void
+  onMerge: () => void
+  onDelete: () => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -316,7 +376,15 @@ function MoreMenu({ open, setOpen, onDelete }: { open: boolean; setOpen: (v: boo
         <MoreHorizontal className="h-5 w-5" />
       </button>
       {open ? (
-        <div role="menu" className="absolute right-0 z-20 mt-2 w-52 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+        <div role="menu" className="absolute right-0 z-20 mt-2 w-60 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+          <button
+            type="button"
+            role="menuitem"
+            onClick={onMerge}
+            className="block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
+          >
+            Merge with another contact…
+          </button>
           <button
             type="button"
             role="menuitem"

@@ -52,6 +52,7 @@ Code enforces these. Each proof is a test name in [inbound-calls.test.ts](../../
 | 10 | An answered call is saved completed with its length and reaches the timeline. A voicemail stays a voicemail, with its own length, whatever status callback arrives before or after | `an answered call is saved completed`, `a status callback arriving before or after` |
 | 11 | A follow-up that throws never stops the history row or the hang-up. An unknown caller becomes a contact and their message is on the timeline even with text-back off | `a follow-up that throws still hangs up`, `an unknown caller is a contact` |
 | 12 | Answering settings are owner-only and validated (a real time zone, hours that close after they open, forbidden control characters dropped), and saving them never turns calls on | `how calls are answered is owner-only` |
+| 13 | Staff play a voicemail or recording through OpenLevel, never from a Twilio link | `a voicemail comes back as an mp3` in [twilio-files.test.ts](../../server/routes/twilio-files.test.ts) |
 
 A voicemail is always recorded: the caller chose to leave a message and the greeting says so. The recording switch and notice govern recording a live conversation only.
 

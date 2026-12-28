@@ -114,6 +114,9 @@ function rowOf(first: string, ev: TimelineEvent): ActivityRow {
   if (ev.type === 'contact_edited') {
     return { ...base, kind: 'other', title: 'Contact details changed', detail: editedText(ev.payload.changes) }
   }
+  if (ev.type === 'contact_merged') {
+    return { ...base, kind: 'other', title: 'Merged with a duplicate', detail: mergedText(ev.payload.from) }
+  }
   if (ev.type === 'agent_draft') return { ...base, kind: 'draft', title: 'Old AI draft, never sent' }
   if (ev.type === 'automation_action') {
     // With the location's automation sending off, a "send" step only logs the text. Say exactly what happened,
@@ -223,4 +226,17 @@ export function optOutText(
   if (o.source === 'keyword') return { text: 'Opted out: texted STOP', optedOut: true, byCustomer: true }
   if (o.source === 'link') return { text: 'Opted out: unsubscribe link', optedOut: true, byCustomer: true }
   return { text: 'Opted out by the team', optedOut: true, byCustomer: false }
+}
+
+/** The contact that was folded in, as it was: name, phones, emails. */
+function mergedText(from: unknown): string | null {
+  const was = (from ?? {}) as { name?: unknown; phones?: unknown; emails?: unknown }
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  const parts = [...(typeof was.name === 'string' && was.name ? [was.name] : []), ...list(was.phones).map(formatPhone), ...list(was.emails)]
+  return parts.join(', ') || null
+}
+
+/** Why two contacts look like the same person: "Same phone, email and name". */
+export function sameText(same: string[]): string {
+  return `Same ${same.length > 1 ? `${same.slice(0, -1).join(', ')} and ${same[same.length - 1]}` : (same[0] ?? 'details')}`
 }

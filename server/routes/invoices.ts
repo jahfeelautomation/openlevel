@@ -155,7 +155,7 @@ export function invoicesRoute(deps: {
     if (!current || !isOpenInvoice(current)) return refuse(c, current)
     const invoice = await repo.savePayment(current, method, null)
     if (!invoice) return refuse(c, await repo.get(id))
-    await deps.dispatch?.(paymentReceivedEvent(loc, invoice))
+    await deps.dispatch?.({ ...paymentReceivedEvent(loc, invoice), actorId: c.get('operatorId') })
     return c.json({ ok: true, invoice })
   })
 

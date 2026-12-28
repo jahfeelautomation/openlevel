@@ -12,6 +12,9 @@
       "bundleIdentifier": "com.jahfeelautomation.openlevel",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
+      },
+      "entitlements": {
+        "com.apple.developer.usernotifications.time-sensitive": true
       }
     },
     "android": {
@@ -21,7 +24,8 @@
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"]
     },
     "web": {
       "bundler": "metro",
@@ -29,6 +33,8 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "./plugins/live-alerts",
+      "./plugins/dark-pop-ups",
       "expo-router",
       [
         "expo-splash-screen",
@@ -39,9 +45,97 @@
         }
       ],
       "expo-secure-store",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#3f6b53",
+          "defaultChannel": "message",
+          "mode": "production",
+          "sounds": [
+            "./assets/sounds/message.wav",
+            "./assets/sounds/lead.wav",
+            "./assets/sounds/call.wav",
+            "./assets/sounds/money.wav"
+          ],
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-quick-actions",
+        {
+          "androidIcons": {
+            "shortcut_text": { "foregroundImage": "./assets/images/shortcut-text.png", "backgroundColor": "#18352a" },
+            "shortcut_contact": { "foregroundImage": "./assets/images/shortcut-contact.png", "backgroundColor": "#18352a" },
+            "shortcut_book": { "foregroundImage": "./assets/images/shortcut-book.png", "backgroundColor": "#18352a" },
+            "shortcut_search": { "foregroundImage": "./assets/images/shortcut-search.png", "backgroundColor": "#18352a" }
+          }
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "OpenLevel uses your photos so you can send pictures to a customer or add them to a contact.",
+          "cameraPermission": "OpenLevel uses the camera so you can send job photos to a customer or scan a business card.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "OpenLevel can bring in people you pick from your phone and save customers to it."
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": false,
+          "remindersPermission": false,
+          "writeOnlyCalendarPermission": "OpenLevel can add your appointments to this phone's calendar.",
+          "writeOnlyAccess": true
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "OpenLevel saves where you are only when you tap \"I'm here\" at an appointment.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "OpenLevel can use Face ID to keep your customers private if someone else has your phone."
+        }
+      ],
+      "expo-asset",
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.jahfeelautomation.openlevel.widgets",
+          "groupIdentifier": "group.com.jahfeelautomation.openlevel",
+          "widgets": [
+            {
+              "name": "Today",
+              "displayName": "Today",
+              "description": "Who is waiting on you, visits, tasks and open deals.",
+              "ios": { "supportedFamilies": ["systemSmall", "systemMedium", "accessoryRectangular"] }
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
@@ -58,7 +152,10 @@
       }
     },
     "updates": {
-      "url": "https://u.expo.dev/b36c4ef3-6ab6-4457-b619-56fa21656398"
+      "url": "https://u.expo.dev/b36c4ef3-6ab6-4457-b619-56fa21656398",
+      "requestHeaders": {
+        "expo-channel-name": "production"
+      }
     }
   }
 }

@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { callStats } from '../lib/call-math'
 import { publicOrigin } from '../lib/public-origin'
+import { twilioFile } from '../lib/twilio-file'
 import { resolveVoiceProvider } from '../lib/voice/resolve'
 import { CallsRepo } from '../repos/calls-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
@@ -21,6 +22,7 @@ const placeCallSchema = z.object({
  * asks for the call and records what the provider reports back:
  *
  *   GET  /        the call log, newest first, plus derived stats
+ *   GET  /:id/recording   the voicemail or recording, fetched from Twilio for the signed-in person
  *   POST /        place a call to a contact (twilio: bridge to the operator's
  *                 phone; vapi: the AI assistant makes the call)
  *
@@ -31,6 +33,8 @@ export function callsRoute(deps: {
   db: Database
   /** Injectable for tests — defaults to the real settings+vault resolver. */
   resolveVoice?: typeof resolveVoiceProvider
+  /** Fetches a recording from Twilio. Injectable for tests. */
+  fetchFile?: typeof fetch
 }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
   const resolveVoice = deps.resolveVoice ?? resolveVoiceProvider
@@ -39,6 +43,13 @@ export function callsRoute(deps: {
     const loc = c.get('locationId')
     const calls = await new CallsRepo(deps.db, loc).list()
     return c.json({ calls, stats: callStats(calls) })
+  })
+
+  app.get('/:id/recording', async (c) => {
+    const loc = c.get('locationId')
+    const address = (await new CallsRepo(deps.db, loc).get(c.req.param('id')))?.recording_url
+    // Twilio serves WAV unless asked for the much smaller MP3.
+    return twilioFile(deps.db, loc, address && `${address.replace(/\.(mp3|wav)$/, '')}.mp3`, deps.fetchFile)
   })
 
   app.post('/', zValidator('json', placeCallSchema), async (c) => {

@@ -23,7 +23,49 @@ export interface ConversationInput {
   channel: string
 }
 
+export interface InboxRow extends Conversation {
+  last_message: string | null
+  last_direction: 'inbound' | 'outbound' | null
+  last_status: string | null
+  last_files: number
+  waiting: boolean
+}
+
+export interface FoundMessage {
+  conversation_id: string
+  contact_id: string | null
+  contact_name: string | null
+  channel: string | null
+  message_id: string
+  body: string
+  direction: 'inbound' | 'outbound'
+  created_at: string
+}
+
 export class ConversationsRepo extends LocationScopedRepo {
+  /**
+   * Words anywhere in any message, open or closed, however old. Each conversation
+   * comes back once with its newest match. workflows/message-search/CONTEXT.md
+   */
+  searchMessages(text: string, limit = 30): Promise<FoundMessage[]> {
+    const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`
+    return this.db.query<FoundMessage>(
+      `SELECT * FROM (
+         SELECT DISTINCT ON (m.conversation_id)
+                m.conversation_id, c.contact_id, ct.name AS contact_name, c.channel,
+                m.id AS message_id, m.body, m.direction, m.created_at
+           FROM messages m
+           JOIN conversations c ON c.location_id = m.location_id AND c.id = m.conversation_id
+           LEFT JOIN contacts ct ON ct.location_id = c.location_id AND ct.id = c.contact_id
+          WHERE m.location_id = $1 AND m.body ILIKE $2
+          ORDER BY m.conversation_id, m.created_at DESC, m.id DESC
+       ) newest
+       ORDER BY created_at DESC, message_id DESC
+       LIMIT $3`,
+      [this.locationId, pattern, limit],
+    )
+  }
+
   /**
    * Open conversations where the customer wrote last: no reply has been sent
    * since their newest message. A reply that failed, was not sent or is not
@@ -71,6 +113,16 @@ export class ConversationsRepo extends LocationScopedRepo {
     return rows[0]!
   }
 
+  /** The newest text thread with a contact. */
+  async latestText(contactId: string): Promise<Conversation | undefined> {
+    const rows = await this.db.query<Conversation>(
+      `SELECT * FROM conversations WHERE location_id=$1 AND contact_id=$2 AND channel='sms'
+        ORDER BY last_message_at DESC NULLS LAST LIMIT 1`,
+      [this.locationId, contactId],
+    )
+    return rows[0]
+  }
+
   async touch(id: string): Promise<void> {
     await this.db.query('UPDATE conversations SET last_message_at=now() WHERE location_id=$1 AND id=$2', [
       this.locationId,
@@ -82,6 +134,28 @@ export class ConversationsRepo extends LocationScopedRepo {
     return this.scopedSelect<Conversation>(
       'SELECT * FROM conversations ORDER BY last_message_at DESC NULLS LAST LIMIT $2',
       [limit],
+    )
+  }
+
+  /** The inbox: each conversation with its last message, and whether the customer is still waiting (see listUnanswered). */
+  inbox(limit: number): Promise<InboxRow[]> {
+    return this.db.query<InboxRow>(
+      `SELECT c.*, last.body AS last_message, last.direction AS last_direction, last.status AS last_status,
+              COALESCE(jsonb_array_length(last.attachments), 0) AS last_files,
+              (c.status = 'open' AND heard.id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM messages o
+                 WHERE o.location_id = c.location_id AND o.conversation_id = c.id
+                   AND o.direction = 'outbound' AND o.status = 'sent' AND o.created_at >= heard.created_at)) AS waiting
+         FROM conversations c
+         LEFT JOIN messages heard ON heard.location_id = c.location_id AND heard.id = c.latest_inbound_id
+         LEFT JOIN LATERAL (
+           SELECT m.body, m.direction, m.status, m.attachments FROM messages m
+            WHERE m.location_id = c.location_id AND m.conversation_id = c.id
+            ORDER BY m.created_at DESC, m.id DESC LIMIT 1) last ON true
+        WHERE c.location_id = $1
+        ORDER BY c.last_message_at DESC NULLS LAST
+        LIMIT $2`,
+      [this.locationId, limit],
     )
   }
 

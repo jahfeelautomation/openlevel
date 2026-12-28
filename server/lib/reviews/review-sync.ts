@@ -1,4 +1,5 @@
 import type { Database } from '../../db/database'
+import { type NewReview, type Notify, tellReviews } from '../../notifications/people-alerts'
 import { ReviewsRepo } from '../../repos/reviews-repo'
 import { REVIEW_SYNC_SOURCES, resolveReviewSource } from './resolve'
 
@@ -6,6 +7,9 @@ export interface ReviewSyncDeps {
   db: Database
   /** Injectable for tests — defaults to the real settings+vault resolver. */
   resolveSource?: typeof resolveReviewSource
+  notify?: Notify
+  /** Who pressed Sync. They see the result on the page, so they are not alerted. */
+  by?: string
 }
 
 export type SourceSyncResult =
@@ -26,6 +30,7 @@ export async function syncReviews(deps: ReviewSyncDeps, locationId: string): Pro
   const resolveSource = deps.resolveSource ?? resolveReviewSource
   const repo = new ReviewsRepo(deps.db, locationId)
   const results: SourceSyncResult[] = []
+  const arrived: NewReview[] = []
 
   for (const source of REVIEW_SYNC_SOURCES) {
     const resolved = await resolveSource(deps.db, locationId, source)
@@ -39,7 +44,7 @@ export async function syncReviews(deps: ReviewSyncDeps, locationId: string): Pro
       let imported = 0
       let updated = 0
       for (const review of reviews) {
-        const { inserted } = await repo.upsertExternal({
+        const { review: kept, inserted } = await repo.upsertExternal({
           source,
           externalId: review.externalId,
           rating: review.rating,
@@ -47,8 +52,10 @@ export async function syncReviews(deps: ReviewSyncDeps, locationId: string): Pro
           reviewerName: review.reviewerName,
           createdAt: review.createdAt,
         })
-        if (inserted) imported++
-        else updated++
+        if (inserted) {
+          imported++
+          arrived.push(kept)
+        } else updated++
       }
       results.push({ source, ok: true, imported, updated })
     } catch (err) {
@@ -58,5 +65,6 @@ export async function syncReviews(deps: ReviewSyncDeps, locationId: string): Pro
     }
   }
 
+  await tellReviews(deps, locationId, arrived, deps.by)
   return results
 }

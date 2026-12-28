@@ -29,6 +29,21 @@ const DEAL_STATUSES = ['open', 'won', 'lost', 'abandoned']
 const NEEDS_STEP_STAGE = 'Pick a stage for each Move a deal step.'
 const NEEDS_STEP_PERSON = 'Pick someone on this team for each Assign someone step.'
 
+const NEEDS_STEP_ALERT = 'Write a message and pick who gets it, from this team, for each Alert the team step.'
+
+/** Every "Alert the team" step needs a message and someone here to get it. */
+async function stepAlertsOk(db: Database, loc: string, actions: { type: string; config?: Record<string, unknown> }[]) {
+  const operators = new OperatorsRepo(db)
+  for (const a of actions) {
+    if (a.type !== 'notify_team') continue
+    const message = typeof a.config?.message === 'string' ? a.config.message.trim() : ''
+    const to = typeof a.config?.to === 'string' ? a.config.to : ''
+    if (!message || !to) return false
+    if (to !== 'everyone' && to !== 'owner' && !(await operators.hasAccess(to, loc))) return false
+  }
+  return true
+}
+
 /** Every "Assign someone" step must name a person with access to this location. */
 async function stepPeopleOk(db: Database, loc: string, actions: { type: string; config?: Record<string, unknown> }[]) {
   const operators = new OperatorsRepo(db)
@@ -204,6 +219,7 @@ export function workflowsRoute(deps: {
     const steps = c.req.valid('json').actions
     if (!(await stepStagesOk(deps.db, loc, steps))) return c.json({ error: NEEDS_STEP_STAGE }, 400)
     if (!(await stepPeopleOk(deps.db, loc, steps))) return c.json({ error: NEEDS_STEP_PERSON }, 400)
+    if (!(await stepAlertsOk(deps.db, loc, steps))) return c.json({ error: NEEDS_STEP_ALERT }, 400)
     const actions = await new WorkflowActionsRepo(deps.db, loc).replaceAll(id, steps)
     return c.json({ ok: true, actions })
   })

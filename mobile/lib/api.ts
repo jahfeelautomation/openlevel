@@ -1,3 +1,4 @@
+import { locPath } from './loc-path'
 import * as SecureStore from 'expo-secure-store'
 import { Platform } from 'react-native'
 
@@ -11,9 +12,13 @@ const TOKEN_KEY = 'ol_session_token'
 const REFRESH_KEY = 'ol_refresh_token'
 
 const LOCATION_KEY = 'ol_location_id'
+const PUSH_KEY = 'ol_push_token'
+const OUTBOX_KEY = 'ol_outbox'
 
 // Secure storage only exists on a phone. The browser preview keeps values in memory.
 const memory = new Map<string, string>()
+// Alert buttons work from the lock screen, so the sign-in must be readable while locked.
+const readable = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
 const store =
   Platform.OS === 'web'
     ? {
@@ -22,9 +27,9 @@ const store =
         remove: async (key: string) => void memory.delete(key),
       }
     : {
-        get: (key: string) => SecureStore.getItemAsync(key),
-        set: (key: string, value: string) => SecureStore.setItemAsync(key, value),
-        remove: (key: string) => SecureStore.deleteItemAsync(key),
+        get: (key: string) => SecureStore.getItemAsync(key, readable),
+        set: (key: string, value: string) => SecureStore.setItemAsync(key, value, readable),
+        remove: (key: string) => SecureStore.deleteItemAsync(key, readable),
       }
 
 export const getToken = () => store.get(TOKEN_KEY)
@@ -33,6 +38,13 @@ export const removeToken = () => store.remove(TOKEN_KEY)
 export const getSavedLocationId = () => store.get(LOCATION_KEY)
 export const saveLocationId = (id: string) => store.set(LOCATION_KEY, id)
 export const removeSavedLocationId = () => store.remove(LOCATION_KEY)
+
+export const loadOutbox = () => store.get(OUTBOX_KEY)
+export const saveOutbox = (text: string) => store.set(OUTBOX_KEY, text)
+
+/** Small things this phone remembers, such as the last searches. */
+export const recall = (key: string) => store.get(`ol_${key}`)
+export const remember = (key: string, text: string) => store.set(`ol_${key}`, text)
 
 /** Saves both tokens from a sign-in or a refresh. */
 export async function saveTokens(data: { token?: string; refreshToken?: string }) {
@@ -141,7 +153,17 @@ export const api = {
     return data
   },
 
+  /** Any request, for the alert buttons. */
+  send: (request: { method: string; path: string; body?: unknown }) =>
+    apiFetch(request.path, { method: request.method, body: JSON.stringify(request.body ?? {}) }),
+
   logout: async () => {
+    // First, while still signed in: the next person on this phone must not get these alerts.
+    try {
+      const token = await store.get(PUSH_KEY)
+      if (token) await apiFetch('/api/push-tokens/remove', { method: 'POST', body: JSON.stringify({ token }) })
+    } catch (err) {}
+    await Promise.all([store.remove(PUSH_KEY), store.remove(OUTBOX_KEY)])
     try {
       const refreshToken = await store.get(REFRESH_KEY)
       if (refreshToken) {
@@ -164,14 +186,32 @@ export const api = {
   },
   
   registerPushToken: async (token: string) => {
+    await store.set(PUSH_KEY, token)
     return apiFetch('/api/push-tokens', {
       method: 'POST',
       body: JSON.stringify({
         token,
-        platform: Platform.OS,
+        platform: Platform.OS, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }),
     })
   },
+
+  getPushToken: () => store.get(PUSH_KEY),
+
+  getAlerts: (before?: string) =>
+    apiFetch(`/api/notifications?limit=30${before ? `&before=${encodeURIComponent(before)}` : ''}`),
+  readAlerts: (ids?: string[]) =>
+    apiFetch('/api/notifications/read', { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) }),
+  /** Marks my alerts about one thing read, because I am looking at it. */
+  seen: (about: { locationId: string; screen: string; id: string }) =>
+    apiFetch('/api/notifications/read', { method: 'POST', body: JSON.stringify({ about }) }),
+  clearAlerts: (ids?: string[]) =>
+    apiFetch('/api/notifications/clear', { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) }),
+  getAlertSettings: () => apiFetch('/api/notifications/settings'),
+  saveAlertSettings: (settings: unknown) =>
+    apiFetch('/api/notifications/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  testAlert: (token?: string | null) =>
+    apiFetch('/api/notifications/test', { method: 'POST', body: JSON.stringify(token ? { token } : {}) }),
 
   getConversations: async (locationId: string) => {
     const data = await apiFetch(`/api/loc/${locationId}/conversations`)
@@ -184,10 +224,33 @@ export const api = {
     return { ...data, conversation }
   },
 
-  sendMessage: async (locationId: string, conversationId: string, body: string) => {
+  /** Every deal in the business, across all its pipelines. */
+  getDeals: async (locationId: string): Promise<any[]> => {
+    const { pipelines } = await api.getPipelines(locationId)
+    const lists = await Promise.all(pipelines.map((p: { id: string }) => api.getOpportunities(locationId, p.id)))
+    return lists.flatMap((list) => list.opportunities)
+  },
+
+  /** Any read under one business, for example `get(loc, 'tasks')`. */
+  get: (locationId: string, path: string) => apiFetch(locPath(locationId, path)),
+  /** Any change under one business. */
+  change: (locationId: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: unknown = {}) =>
+    apiFetch(locPath(locationId, path), { method, body: JSON.stringify(body) }),
+
+  /** Hands OpenLevel a photo to text. Answers with its id, for `sendMessage`. */
+  uploadPhoto: async (locationId: string, conversationId: string, type: string, data: ArrayBuffer): Promise<string> => {
+    const { file } = await apiFetch(locPath(locationId, `conversations/${conversationId}/files`), {
+      method: 'POST',
+      headers: { 'Content-Type': type },
+      body: data,
+    })
+    return file.id
+  },
+
+  sendMessage: async (locationId: string, conversationId: string, body: string, sendKey?: string, files?: string[]) => {
     return apiFetch(`/api/loc/${locationId}/conversations/${conversationId}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ body }),
+      body: JSON.stringify({ body, sendKey, files }),
     })
   },
 
