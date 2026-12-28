@@ -111,3 +111,18 @@ test('nobody can snooze someone else\'s alert, and leaving the business ends it'
   expect(sent).toEqual([])
   vi.restoreAllMocks()
 })
+
+test('one reminder that cannot go out does not hold up the others', async () => {
+  const { db, sent, push, snooze, sweep } = await shop()
+  await snooze()
+  await db.query(
+    `INSERT INTO notifications (id, operator_id, location_id, kind, event_key, title, remind_at)
+     VALUES ('first', 'al', 'shop', 'message', 'm0', 'Broken', now())`)
+  await sweep(61, async (messages) => {
+    if (messages[0]?.title === 'Broken') throw new Error('refused')
+    return push(messages)
+  }).catch(() => {})
+  expect(sent.map((m) => m.title)).toEqual(['Dana Reed'])
+  await sweep(62)
+  expect(sent.map((m) => m.title)).toEqual(['Dana Reed', 'Broken'])
+})

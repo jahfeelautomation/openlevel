@@ -133,6 +133,17 @@ describe('importing', () => {
     expect(await optOuts.find('email', 'pat@example.com')).toBeTruthy()
   })
 
+  it('stops every phone and email the person already has, not only the ones in the row', async () => {
+    const { db, post, repo } = await open()
+    const saved = await repo.upsertByMatch({ name: 'Pat', email: 'pat@example.com' }, 'form')
+    await db.query("UPDATE contacts SET phones = ARRAY['(971) 555-0142'], emails = emails || '{pat@work.example}' WHERE id = $1", [saved.id])
+    await post('/import', { rows: [{ name: 'Pat', email: 'pat@example.com', doNotContact: true }] })
+    const optOuts = new OptOutsRepo(db, 'shop')
+    expect(await optOuts.find('sms', '+19715550142')).toBeTruthy()
+    expect(await optOuts.find('email', 'pat@example.com')).toBeTruthy()
+    expect(await optOuts.find('email', 'pat@work.example')).toBeTruthy()
+  })
+
   it('carries on past a row it cannot use and says which one', async () => {
     const { post, repo } = await open()
     const { body } = await post('/import', { rows: [{ name: 'Nobody' }, pat] })

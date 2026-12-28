@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Database } from '../db/database'
-import type { PushMessage, PushSender } from './expo-push'
+import type { PushMessage, PushSender, PushTicket } from './expo-push'
 import { ALERT_KINDS, type AlertKind, type AlertTarget, alertStyle } from './kinds'
 import { type AlertSettings, isQuiet, loadSettings, safeTimezone, whenText } from './settings'
 
@@ -74,15 +74,23 @@ export async function sendWaiting(
   { db, push, now }: DeliverDeps,
   alert: Pick<Alert, 'locationId' | 'kind' | 'eventKey' | 'title' | 'target'>,
 ): Promise<void> {
+  // Taken before sending, so a second worker on the same alert finds nothing left to send.
+  const taking = await db.query<{ id: string }>(
+    `UPDATE notifications SET push_state = 'sent'
+      WHERE location_id = $1 AND kind = $2 AND event_key = $3 AND push_state = 'waiting' RETURNING id`,
+    [alert.locationId, alert.kind, alert.eventKey],
+  )
+  if (!taking.length) return
+  const ids = taking.map((r) => r.id)
   const rows = await db.query<{ id: string; body: string; token: string; unread: number }>(
     `SELECT n.id, n.body, p.token,
             (SELECT count(*)::int FROM notifications u
               WHERE u.operator_id = n.operator_id AND u.in_bell AND u.read_at IS NULL AND u.cleared_at IS NULL) AS unread
        FROM notifications n
        JOIN push_tokens p ON p.operator_id = n.operator_id
-      WHERE n.location_id = $1 AND n.kind = $2 AND n.event_key = $3 AND n.push_state = 'waiting'
+      WHERE n.id = ANY($1::text[])
       ORDER BY p.token`,
-    [alert.locationId, alert.kind, alert.eventKey],
+    [ids],
   )
   const messages: PushMessage[] = rows.map((r) => ({
     to: r.token,
@@ -95,12 +103,13 @@ export async function sendWaiting(
     ...alertStyle(alert.kind, alert.target, alert.locationId),
     data: { ...alert.target, locationId: alert.locationId, kind: alert.kind, notificationId: r.id },
   }))
-  const tickets = messages.length ? await push(messages) : []
-  await db.query(
-    `UPDATE notifications SET push_state = 'sent'
-      WHERE location_id = $1 AND kind = $2 AND event_key = $3 AND push_state = 'waiting'`,
-    [alert.locationId, alert.kind, alert.eventKey],
-  )
+  let tickets: PushTicket[] = []
+  try {
+    if (messages.length) tickets = await push(messages)
+  } catch (error) {
+    await db.query("UPDATE notifications SET push_state = 'waiting' WHERE id = ANY($1::text[])", [ids])
+    throw error
+  }
   const gone = tickets.flatMap((t, i) =>
     t.status === 'error' && t.details?.error === 'DeviceNotRegistered' ? [messages[i]!.to] : [],
   )

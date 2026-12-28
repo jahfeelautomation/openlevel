@@ -40,7 +40,7 @@ Code enforces these. The tests are in `server/routes/contact-import.test.ts` and
 | 3 | What is saved is never overwritten. Only blanks are filled in | `fills in blanks on someone already here...`, `saves custom fields by their type...` |
 | 4 | An import starts no automation and sends no message | `starts no automation` |
 | 5 | Sending the same rows again makes nobody twice | `can be sent twice...` |
-| 6 | Someone marked do not contact is opted out of texts and email, right after they are saved | `marks people who must not be contacted...` |
+| 6 | Someone marked do not contact is opted out on every phone and email they have here, right after they are saved | `marks people who must not be contacted...`, `stops every phone and email the person already has...` |
 | 7 | A row with no usable phone or email is skipped and named, and the rest carry on | `carries on past a row it cannot use...` |
 | 8 | A bad phone or email is left out, and the person is saved with the other one | `counts new people...`, `keeps a row with a good email...` |
 | 9 | One file has at most 10,000 rows, saved 500 at a time | `checks ten thousand rows...`, `takes five hundred rows at a time` |

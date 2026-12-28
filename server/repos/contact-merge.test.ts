@@ -46,6 +46,30 @@ describe('merging two contacts', () => {
     }
   })
 
+  it('does not leave the person in the same automation twice, so no message goes out twice', async () => {
+    const { db, repo, byPhone, byEmail } = await shopWithTwo()
+    for (const id of ['follow-up', 'other']) {
+      await db.query(
+        `INSERT INTO workflows (id, location_id, name, trigger_type) VALUES ($1, 'shop', $1, 'contact_created')`, [id])
+    }
+    const run = (id: string, workflow: string, contactId: string, status: string) => db.query(
+      `INSERT INTO workflow_runs (id, location_id, workflow_id, contact_id, trigger_type, status, action_snapshot, next_position, resume_at)
+       VALUES ($1, 'shop', $2, $3, 'contact_created', $4, '[{"type":"send_sms","config":{}}]', 0, now())`,
+      [id, workflow, contactId, status])
+    await run('kept', 'follow-up', byPhone.id, 'waiting')
+    await run('double', 'follow-up', byEmail.id, 'waiting')
+    await run('only', 'other', byEmail.id, 'waiting')
+    await run('old', 'follow-up', byEmail.id, 'failed')
+    await repo.merge(byPhone.id, byEmail.id, 'zoe')
+    const rows = await db.query<{ id: string; status: string; contact_id: string; steps: { detail: string }[] }>(
+      'SELECT id, status, contact_id, steps FROM workflow_runs ORDER BY id')
+    expect(rows.map((r) => [r.id, r.status])).toEqual([
+      ['double', 'completed'], ['kept', 'waiting'], ['old', 'failed'], ['only', 'waiting'],
+    ])
+    expect(new Set(rows.map((r) => r.contact_id))).toEqual(new Set([byPhone.id]))
+    expect(rows[0]!.steps.at(-1)).toMatchObject({ type: 'send_sms', status: 'skipped', detail: expect.stringContaining('merged') })
+  })
+
   it('keeps the chosen name and main phone, and adds what was missing', async () => {
     const { db, repo, byPhone, byEmail } = await shopWithTwo()
     await db.query(`UPDATE contacts SET tags='{vip}', custom_fields='{"roof":"","gate":"12"}' WHERE id=$1`, [byPhone.id])

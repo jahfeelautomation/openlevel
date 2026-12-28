@@ -75,6 +75,7 @@ Tested against the real routes and SQL (PGlite). Paths are under `server/`.
 | 24 | A closed app loads its alert code before its screens | `../mobile/lib/entry.test.ts` |
 | 25 | An alert shows, with its buttons, whether the app is in front, behind another app or closed | `../mobile/lib/entry.test.ts` |
 | 26 | "Remind me in an hour" is timed by the server, not the phone. It is off once the customer is answered, the task is done or the alert is marked read. Only looking at it leaves it on | `notifications/snooze.test.ts` |
+| 27 | Each alert is taken by one worker before it is sent, so no phone buzzes twice. One that could not be handed over goes back to waiting, and one failing reminder does not hold up the rest | `notifications/deliver.test.ts`, `notifications/snooze.test.ts` |
 
 ## Outputs
 

@@ -213,9 +213,20 @@ export class ContactsRepo extends LocationScopedRepo {
    */
   async merge(keepId: string, fromId: string, operatorId: string): Promise<MergeResult> {
     if (keepId === fromId) return { kind: 'same' }
+    // Waiting in the same automation as both people, the one person would get every message twice.
+    const double = `(t.status IN ('running', 'waiting') AND EXISTS (
+      SELECT 1 FROM workflow_runs k WHERE k.location_id = $1 AND k.contact_id = $2
+         AND k.workflow_id = t.workflow_id AND k.status IN ('running', 'waiting')))`
+    const endDouble = `,
+              status = CASE WHEN ${double} THEN 'completed' ELSE t.status END,
+              finished_at = CASE WHEN ${double} THEN now() ELSE t.finished_at END,
+              steps = CASE WHEN ${double} THEN t.steps || jsonb_build_array(jsonb_build_object(
+                'position', COALESCE(t.next_position, 0),
+                'type', COALESCE(t.action_snapshot->t.next_position->>'type', 'wait'), 'status', 'skipped',
+                'detail', 'Stopped: this contact was merged with one already in this automation')) ELSE t.steps END`
     const moves = LINKED_TABLES.map(
       (t) => `moved_${t} AS (
-         UPDATE ${t} SET contact_id = $2
+         UPDATE ${t} t SET contact_id = $2${t === 'workflow_runs' ? endDouble : ''}
           WHERE location_id = $1 AND contact_id = $3 AND EXISTS (SELECT 1 FROM pair))`,
     )
     const rows = await this.scopedWrite<Contact>(

@@ -48,6 +48,7 @@ Code enforces these. The tests are in `server/repos/contact-merge.test.ts` and `
 | 9 | Web forms and incoming messages never fill in a blank name or email | Not enforced yet |
 | 10 | The timeline says who merged whom | `writes down who merged whom` |
 | 11 | Who referred a contact, and who they referred, moves too. Nobody ends up as their own referrer | `follows a referrer who is merged...`, `keeps who referred the merged contact...` in [contact-referral.test.ts](../../server/routes/contact-referral.test.ts) |
+| 12 | If both were waiting in the same automation, only the kept contact's run goes on, so no message goes out twice | `does not leave the person in the same automation twice...` |
 
 A STOP belongs to the phone number or email it came from, so it still counts after a merge.
 

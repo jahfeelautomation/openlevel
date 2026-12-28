@@ -35,10 +35,13 @@ export async function saveTimezone(db: Database, operatorId: string, timezone: s
   )
 }
 
+/** Saves all of someone's choices. Their clock stays when the new choices do not name one. */
 export async function saveSettings(db: Database, operatorId: string, settings: AlertSettings): Promise<void> {
   await db.query(
     `INSERT INTO notification_settings (operator_id, settings) VALUES ($1, $2)
-     ON CONFLICT (operator_id) DO UPDATE SET settings = EXCLUDED.settings, updated_at = now()`,
+     ON CONFLICT (operator_id) DO UPDATE SET
+       settings = jsonb_strip_nulls(jsonb_build_object('timezone', notification_settings.settings->'timezone'))
+                  || EXCLUDED.settings, updated_at = now()`,
     [operatorId, JSON.stringify(settings)],
   )
 }

@@ -23,10 +23,17 @@ export async function sendSnoozed(deps: DeliverDeps): Promise<void> {
       ORDER BY remind_at`,
     [deps.now?.() ?? new Date()],
   )
+  let failure: unknown
   for (const { id, location_id, kind, event_key, title, target } of due) {
     await db.query("UPDATE notifications SET push_state = 'waiting', read_at = NULL WHERE id = $1", [id])
-    await sendWaiting(deps, { locationId: location_id, kind, eventKey: event_key, title, target })
+    try {
+      await sendWaiting(deps, { locationId: location_id, kind, eventKey: event_key, title, target })
+    } catch (error) {
+      failure ??= error
+      continue
+    }
     // Last, so one that could not go out is tried again on the next run.
     await db.query('UPDATE notifications SET remind_at = NULL WHERE id = $1', [id])
   }
+  if (failure) throw failure
 }

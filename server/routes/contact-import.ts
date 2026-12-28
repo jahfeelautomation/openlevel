@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { cleanRow, type SkipReason } from '../lib/contact-import'
-import { matchKey } from '../lib/contact-match'
+import { matchKey, normalizeEmail, normalizePhone } from '../lib/contact-match'
 import { coerceCustomFieldValue } from '../lib/custom-field-key'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { CustomFieldsRepo } from '../repos/custom-fields-repo'
@@ -92,8 +92,11 @@ export function contactImportRoute({ db }: { db: Database }) {
       // Straight after the contact, before anything else that could fail. Sending the rows again also puts it right.
       if (raw.doNotContact) {
         const by = { type: 'person', operatorId } as const
-        if (phone) await optOuts.optOut('sms', phone, id, by)
-        if (email) await optOuts.optOut('email', email, id, by)
+        // Every number and address the person has here, not only the ones in this row.
+        const phones = new Set([phone, ...(found.contact.phones ?? []).map(normalizePhone)])
+        const emails = new Set([email, ...(found.contact.emails ?? []).map(normalizeEmail)])
+        for (const one of phones) if (one) await optOuts.optOut('sms', one, id, by)
+        for (const one of emails) if (one) await optOuts.optOut('email', one, id, by)
       }
       if (found.created) created++
       else await contacts.fillBlanks(found.contact, { name, email }, operatorId)

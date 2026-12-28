@@ -3,8 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { PgliteDatabase } from '../db/pglite-database'
-import { type Alert, deliverAlert } from './deliver'
+import { type Alert, deliverAlert, sendWaiting } from './deliver'
 import type { PushMessage, PushTicket } from './expo-push'
+import { loadSettings, saveSettings } from './settings'
 
 // One alert, to the right people, once (workflows/app-notifications/CONTEXT.md). Real SQL; only Expo is a stand-in.
 
@@ -170,4 +171,27 @@ test('a time in the words reads on each person’s own clock, on the phone and i
     { operator_id: 'al', body: 'Roof check · Wed, Dec 30, 10:30 AM' },
     { operator_id: 'zoe', body: 'Roof check · Wed, Dec 30, 1:30 PM' },
   ])
+})
+
+test('two workers sending the same alert at the same moment buzz each phone once', async () => {
+  const alert = { locationId: 'shop', kind: 'message', eventKey: 'twice', title: 'Dana', target: { screen: 'conversation', id: 'v1' } } as const
+  await db.query(
+    `INSERT INTO notifications (id, operator_id, location_id, kind, event_key, title, push_state)
+     VALUES ('n-twice', 'al', 'shop', 'message', 'twice', 'Dana', 'waiting')`)
+  await Promise.all([sendWaiting({ db, push }, alert), sendWaiting({ db, push }, alert)])
+  expect(sent.filter((m) => m.to === 'Tok[al]')).toHaveLength(1)
+})
+
+test('an alert that could not be handed over is still waiting, so the retry sends it', async () => {
+  push.mockImplementationOnce(async () => { throw new Error('no connection') })
+  await expect(run()).rejects.toThrow('no connection')
+  expect(sent).toEqual([])
+  await run()
+  expect(sent.filter((m) => m.to === 'Tok[al]')).toHaveLength(1)
+})
+
+test('saving choices without a clock keeps the clock the phone gave', async () => {
+  await settings('al', { timezone: 'America/Los_Angeles' })
+  await saveSettings(db, 'al', { onlyMine: true })
+  expect((await loadSettings(db, ['al'])).get('al')).toEqual({ timezone: 'America/Los_Angeles', onlyMine: true })
 })
