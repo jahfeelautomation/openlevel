@@ -25,6 +25,16 @@ export async function loadSettings(db: Database, operatorIds: string[]): Promise
   return new Map(rows.map((r) => [r.operator_id, r.settings]))
 }
 
+/** Keeps the clock of the person's newest phone, without touching their other choices. */
+export async function saveTimezone(db: Database, operatorId: string, timezone: string): Promise<void> {
+  if (safeTimezone(timezone) !== timezone) return
+  await db.query(
+    `INSERT INTO notification_settings (operator_id, settings) VALUES ($1, jsonb_build_object('timezone', $2::text))
+     ON CONFLICT (operator_id) DO UPDATE SET settings = notification_settings.settings || EXCLUDED.settings, updated_at = now()`,
+    [operatorId, timezone],
+  )
+}
+
 export async function saveSettings(db: Database, operatorId: string, settings: AlertSettings): Promise<void> {
   await db.query(
     `INSERT INTO notification_settings (operator_id, settings) VALUES ($1, $2)
@@ -60,4 +70,10 @@ export function isQuiet(settings: AlertSettings, now: Date): boolean {
   const { from, to } = settings.quiet
   const time = clockTime(now, settings.timezone)
   return from <= to ? time >= from && time < to : time >= from || time < to
+}
+
+export function whenText(at: string | Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  }).format(new Date(at)).replace(/\u202f/g, ' ')
 }

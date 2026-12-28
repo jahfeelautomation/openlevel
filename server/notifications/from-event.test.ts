@@ -101,6 +101,7 @@ test('a booking shows the time where the business is', async () => {
   await db.query("INSERT INTO appointments (id, location_id, calendar_id, contact_id, title, starts_at, ends_at) VALUES ('a1','shop','cal','dana','Kitchen estimate','2026-12-30T18:30:00Z','2026-12-30T19:00:00Z')")
   expect(await alertForEvent(db, event('appointment_booked', 'appointment', 'a1'))).toMatchObject({
     kind: 'booking', title: 'Dana Reed booked', body: 'Kitchen estimate · Wed, Dec 30, 10:30 AM', target: { screen: 'appointment', id: 'a1' },
+    time: { at: '2026-12-30T18:30:00.000Z', timezone: 'America/Los_Angeles' },
   })
 })
 

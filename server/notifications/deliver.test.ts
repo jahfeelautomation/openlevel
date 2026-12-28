@@ -157,3 +157,17 @@ test('a phone Expo says is gone is forgotten', async () => {
   const left = await db.query<{ token: string }>('SELECT token FROM push_tokens ORDER BY token')
   expect(left.map((r) => r.token)).toEqual(['Tok[al]', 'Tok[out]', 'Tok[zoe-phone]'])
 })
+
+test('a time in the words reads on each person’s own clock, on the phone and in the bell', async () => {
+  await settings('al', { timezone: 'America/Los_Angeles' })
+  await run({
+    kind: 'booking', eventKey: 'booking:a1', body: 'Roof check · Wed, Dec 30, 1:30 PM',
+    time: { at: '2026-12-30T18:30:00.000Z', timezone: 'America/New_York' },
+  })
+  expect(sent.find((m) => m.to === 'Tok[al]')!.body).toBe('Roof check · Wed, Dec 30, 10:30 AM')
+  expect(sent.find((m) => m.to === 'Tok[zoe-phone]')!.body).toBe('Roof check · Wed, Dec 30, 1:30 PM')
+  expect(await db.query('SELECT operator_id, body FROM notifications ORDER BY operator_id')).toEqual([
+    { operator_id: 'al', body: 'Roof check · Wed, Dec 30, 10:30 AM' },
+    { operator_id: 'zoe', body: 'Roof check · Wed, Dec 30, 1:30 PM' },
+  ])
+})

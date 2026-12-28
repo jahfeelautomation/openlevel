@@ -65,3 +65,24 @@ test("a person cannot remove someone else's phone", async () => {
   await call('POST', '/remove', { token: PHONE }, 'op_al')
   expect(await saved()).toEqual([{ operator_id: 'op_zoe', token: PHONE }])
 })
+
+const choices = () => db.query<{ settings: unknown }>("SELECT settings FROM notification_settings WHERE operator_id = 'op_zoe'")
+
+test('signing a phone up saves its clock and leaves the other alert choices alone', async () => {
+  await db.query("INSERT INTO notification_settings (operator_id, settings) VALUES ('op_zoe', $1)", [JSON.stringify({ onlyMine: true, timezone: 'America/New_York' })])
+  const res = await call('POST', '', { token: PHONE, platform: 'ios', timezone: 'America/Los_Angeles' }, 'op_zoe')
+  expect(res.status).toBe(200)
+  expect(await choices()).toEqual([{ settings: { onlyMine: true, timezone: 'America/Los_Angeles' } }])
+})
+
+test('a first phone saves its clock too', async () => {
+  await call('POST', '', { token: PHONE, platform: 'ios', timezone: 'America/Los_Angeles' }, 'op_zoe')
+  expect(await choices()).toEqual([{ settings: { timezone: 'America/Los_Angeles' } }])
+})
+
+test('a clock we do not know is ignored and the phone is still signed up', async () => {
+  const res = await call('POST', '', { token: PHONE, platform: 'ios', timezone: 'Mars/Base' }, 'op_zoe')
+  expect(res.status).toBe(200)
+  expect(await saved()).toHaveLength(1)
+  expect(await choices()).toEqual([])
+})

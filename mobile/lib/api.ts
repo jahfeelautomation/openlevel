@@ -191,7 +191,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({
         token,
-        platform: Platform.OS,
+        platform: Platform.OS, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }),
     })
   },

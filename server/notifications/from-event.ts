@@ -6,6 +6,7 @@ import { formatMoneyCents, proposalTotalCents, readLineItems } from '../lib/prop
 import { isTestSubmission } from '../lib/sending/lead-alert'
 import type { InvoiceItem } from '../repos/invoices-repo'
 import type { Alert } from './deliver'
+import { whenText } from './settings'
 
 const MAX_BODY = 160
 
@@ -35,12 +36,6 @@ export const who = (p: Person) => p.p_name?.trim() || reach(p) || 'Someone'
 export const join = (...parts: (string | null | undefined)[]) => oneLine(parts.filter(Boolean).join(' · '))
 export const money = (cents: number | string | null, currency?: string) => (Number(cents) > 0 ? formatMoneyCents(Number(cents), currency) : '')
 
-export function whenText(at: string | Date, timezone: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-  }).format(new Date(at)).replace(/\u202f/g, ' ')
-}
-
 /** The words for something that just happened, or null when nobody needs a buzz for it.
  *  Reads the saved record, so what the alert says is what the app will show. */
 export async function alertForEvent(db: Database, event: WorkflowEvent): Promise<Alert | null> {
@@ -49,7 +44,7 @@ export async function alertForEvent(db: Database, event: WorkflowEvent): Promise
   const id = rest.join(':')
   const one = async <T>(sql: string): Promise<(T & Person) | null> =>
     (await db.query<T & Person>(sql, [loc, id]))[0] ?? null
-  const make = (a: Pick<Alert, 'kind' | 'title' | 'body' | 'target' | 'assigneeId'>): Alert => ({
+  const make = (a: Pick<Alert, 'kind' | 'title' | 'body' | 'target' | 'assigneeId' | 'time'>): Alert => ({
     locationId: loc, eventKey: event.eventKey, actorId: event.actorId ?? null, ...a, title: oneLine(a.title),
   })
 
@@ -101,6 +96,7 @@ export async function alertForEvent(db: Database, event: WorkflowEvent): Promise
       const known = Boolean(a.p_name || reach(a))
       return make({
         kind: 'booking', title: known ? `${who(a)} booked` : 'New appointment', body: join(a.title, whenText(a.starts_at, a.timezone)),
+        time: { at: new Date(a.starts_at).toISOString(), timezone: a.timezone },
         target: { screen: 'appointment', id }, assigneeId: a.p_owner,
       })
     }

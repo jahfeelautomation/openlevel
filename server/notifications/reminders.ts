@@ -66,7 +66,7 @@ async function appointments(db: Database, m: Member, choice: AlertSettings, now:
     [m.operator_id, m.location_id, now, choice.remindBefore ?? 30, choice.onlyMine ?? false],
   )
   return rows.map((a) => {
-    const time = new Intl.DateTimeFormat('en-US', { timeZone: safeTimezone(a.timezone), hour: 'numeric', minute: '2-digit' })
+    const time = new Intl.DateTimeFormat('en-US', { timeZone: safeTimezone(choice.timezone ?? a.timezone), hour: 'numeric', minute: '2-digit' })
       .format(new Date(a.starts_at)).replace(/\u202f/g, ' ')
     return {
       kind: 'booking_reminder', eventKey: a.key, target: { screen: 'appointment', id: a.id },

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Database } from '../db/database'
 import type { PushMessage, PushSender } from './expo-push'
 import { ALERT_KINDS, type AlertKind, type AlertTarget, alertStyle } from './kinds'
-import { type AlertSettings, isQuiet, loadSettings } from './settings'
+import { type AlertSettings, isQuiet, loadSettings, safeTimezone, whenText } from './settings'
 
 export interface Alert {
   locationId: string
@@ -11,6 +11,8 @@ export interface Alert {
   eventKey: string
   title: string
   body: string
+  /** The time written in the body and the clock it was written for, so each person can read it on their own. */
+  time?: { at: string; timezone: string }
   /** The app screen a tap opens. */
   target: AlertTarget
   /** Whose work this is about, for people who only want their own. */
@@ -53,7 +55,7 @@ export async function deliverAlert(deps: DeliverDeps, alert: Alert): Promise<voi
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        ON CONFLICT (operator_id, kind, event_key) DO NOTHING`,
       [
-        randomUUID(), id, alert.locationId, alert.kind, alert.eventKey, alert.title, alert.body,
+        randomUUID(), id, alert.locationId, alert.kind, alert.eventKey, alert.title, bodyFor(alert, choice),
         JSON.stringify(alert.target), inBell, wantsPush && !isQuiet(choice, now) ? 'waiting' : 'none', now,
       ],
     )
@@ -61,9 +63,15 @@ export async function deliverAlert(deps: DeliverDeps, alert: Alert): Promise<voi
   await sendWaiting(deps, alert)
 }
 
+/** The body with its time on this person's own clock, like the app shows it. */
+function bodyFor({ body, time }: Alert, choice: AlertSettings): string {
+  if (!time || !choice.timezone) return body
+  return body.replace(whenText(time.at, time.timezone), whenText(time.at, safeTimezone(choice.timezone)))
+}
+
 async function sendWaiting({ db, push, now }: DeliverDeps, alert: Alert): Promise<void> {
-  const rows = await db.query<{ id: string; token: string; unread: number }>(
-    `SELECT n.id, p.token,
+  const rows = await db.query<{ id: string; body: string; token: string; unread: number }>(
+    `SELECT n.id, n.body, p.token,
             (SELECT count(*)::int FROM notifications u
               WHERE u.operator_id = n.operator_id AND u.in_bell AND u.read_at IS NULL AND u.cleared_at IS NULL) AS unread
        FROM notifications n
@@ -75,7 +83,7 @@ async function sendWaiting({ db, push, now }: DeliverDeps, alert: Alert): Promis
   const messages: PushMessage[] = rows.map((r) => ({
     to: r.token,
     title: alert.title,
-    body: alert.body,
+    body: r.body,
     sound: ALERT_KINDS[alert.kind].sound,
     channelId: alert.kind,
     priority: 'high',

@@ -180,3 +180,13 @@ test('one broken alert does not stop the others', async () => {
   // The next run retries only the one that failed.
   expect(await at('2027-01-05T14:01:00Z')).toHaveLength(1)
 })
+
+test('a reminder reads on each person’s own clock, like the app does', async () => {
+  await only('booking_reminder')
+  const off = { push: false, bell: false }
+  await choose('al', { timezone: 'America/Los_Angeles', kinds: { task_due: off, daily_summary: off } })
+  await visit('a1', '2027-01-05T15:00:00Z')
+  const said = await at('2027-01-05T14:30:00Z')
+  expect(said.find((s) => s.startsWith('Tok[al]'))).toContain('Dana Reed at 7:00 AM')
+  expect(said.find((s) => s.startsWith('Tok[zoe'))).toContain('Dana Reed at 10:00 AM')
+})

@@ -123,6 +123,7 @@ test('moving an appointment says the new time, in the calendar’s own time zone
     target: { screen: 'appointment', id: 'a1' },
   }])
   expect(alerts[0]!.body).toMatch(/^Roof check · Now Wed, Jan 6.*2:00 PM$/)
+  expect(alerts[0]!.time).toEqual({ at: '2027-01-06T19:00:00.000Z', timezone: 'America/New_York' })
   expect(alerts[0]!.onlyTo).toBeUndefined()
 })
 
@@ -134,6 +135,7 @@ test('cancelling tells the team once; confirming or finishing does not', async (
   await call('PATCH', 'calendars/appointments/a1', { status: 'cancelled' })
   expect(alerts).toMatchObject([{ kind: 'booking_changed', title: 'Cancelled: Dana Reed' }])
   expect(alerts[0]!.body).toMatch(/^Roof check · Was Tue, Jan 5.*10:00 AM$/)
+  expect(alerts[0]!.time).toEqual({ at: '2027-01-05T15:00:00.000Z', timezone: 'America/New_York' })
 })
 
 test('a new review says how many stars and what they wrote', async () => {

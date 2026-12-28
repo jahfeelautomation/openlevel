@@ -3,6 +3,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
+import { saveTimezone } from '../notifications/settings'
 
 export function pushTokensRoute(deps: { db: Database }) {
   const app = new Hono<AppEnv>()
@@ -14,11 +15,12 @@ export function pushTokensRoute(deps: { db: Database }) {
       z.object({
         token: z.string(),
         platform: z.enum(['ios', 'android', 'web']).optional(),
+        timezone: z.string().optional(),
       }),
     ),
     async (c) => {
       const operatorId = c.get('operatorId')
-      const { token, platform } = c.req.valid('json')
+      const { token, platform, timezone } = c.req.valid('json')
 
       // Upsert push token for this operator
       await deps.db.query(
@@ -32,6 +34,7 @@ export function pushTokensRoute(deps: { db: Database }) {
         `,
         [operatorId, token, platform]
       )
+      if (timezone) await saveTimezone(deps.db, operatorId, timezone)
 
       return c.json({ ok: true })
     },

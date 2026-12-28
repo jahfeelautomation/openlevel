@@ -60,6 +60,7 @@ Tested against the real routes and SQL (PGlite). Paths are under `server/`.
 | 15 | A reply typed on an alert is saved on the phone before it is sent. One that could not go says so and is never sent late | `../mobile/lib/outbox.test.ts` |
 | 16 | "Confirm" on an old alert never brings back a booking that was cancelled since | `routes/calendars.test.ts` |
 | 17 | An AI reply is never sent from the alert itself. The button opens the app to check it first | `../mobile/lib/alert-buttons.test.ts` |
+| 18 | A time in an appointment alert is on the person's own clock, the same as the app shows. Someone with no phone signed up sees the business's | `notifications/deliver.test.ts`, `notifications/reminders.test.ts`, `routes/push-tokens.test.ts` |
 | 18 | An automation's "Alert the team" step goes out as its own kind, so a person can turn it off without losing other alerts | `jobs/notify-team-step.test.ts`, `notifications/deliver.test.ts` |
 
 ## Outputs

@@ -2,8 +2,8 @@ import { nanoid } from 'nanoid'
 import type { Database } from '../db/database'
 import type { WorkflowEvent } from '../jobs/workflow-dispatcher'
 import type { Alert } from './deliver'
-import { alertForEvent, join, money, oneLine, PERSON, type Person, reach, whenText, who } from './from-event'
-import { loadSettings, DEFAULT_TIMEZONE } from './settings'
+import { alertForEvent, join, money, oneLine, PERSON, type Person, reach, who } from './from-event'
+import { loadSettings, DEFAULT_TIMEZONE, whenText } from './settings'
 
 // Alerts for things people (or the AI) do in the app that no automation event covers.
 // Contract: workflows/app-notifications/CONTEXT.md
@@ -135,10 +135,12 @@ export async function tellBookingChanged(
     if (!row) return null
     const zone = row.timezone ?? DEFAULT_TIMEZONE
     const name = row.p_name || reach(row)
+    const at = cancelled ? before.starts_at : after.starts_at
     return {
       locationId: loc, kind: 'booking_changed', eventKey: `booking_changed:${id}:${nanoid()}`,
       title: oneLine(`${cancelled ? 'Cancelled' : 'Moved'}: ${name || row.title}`),
-      body: join(name && row.title, cancelled ? `Was ${whenText(before.starts_at, zone)}` : `Now ${whenText(after.starts_at, zone)}`),
+      body: join(name && row.title, `${cancelled ? 'Was' : 'Now'} ${whenText(at, zone)}`),
+      time: { at: new Date(at).toISOString(), timezone: zone },
       target: { screen: 'appointment', id }, assigneeId: row.p_owner, actorId: by,
     }
   })
