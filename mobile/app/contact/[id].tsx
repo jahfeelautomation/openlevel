@@ -15,6 +15,7 @@ import { api } from '@/lib/api'
 import { ago } from '@/lib/format'
 import { mergeWarning } from '@/lib/merge'
 import { addressLinks, personName, phoneLabel } from '@/lib/people'
+import { type Referral, referralName, sentLine } from '@/lib/referrals'
 import { type TimelineEvent, timelineRow } from '@/lib/timeline'
 import { useSession } from '../ctx'
 
@@ -30,6 +31,7 @@ interface Loaded {
   contact: Contact
   timeline: TimelineEvent[]
   optOuts: { channel: 'sms' | 'email'; address: string }[]
+  referrals: { by: Referral | null; sent: Referral[] }
   notes: Note[]
   tasks: Task[]
   team: Member[]
@@ -69,13 +71,14 @@ export default function ContactScreen() {
       contact: main.contact,
       timeline: main.timeline,
       optOuts: main.opt_outs ?? [],
+      referrals: main.referrals ?? { by: null, sent: [] },
       notes: notes.notes,
       tasks: tasks.tasks,
       team: team.team,
     }
   }, [loc, id])
 
-  const [open, setOpen] = useState<null | 'edit' | 'call' | 'note' | 'task' | 'tag' | 'owner' | 'more' | 'merge'>(null)
+  const [open, setOpen] = useState<null | 'edit' | 'call' | 'note' | 'task' | 'tag' | 'owner' | 'more' | 'merge' | 'referral' | 'referrer'>(null)
   const [task, setTask] = useState<Task | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [words, setWords] = useState('')
@@ -195,6 +198,13 @@ export default function ContactScreen() {
 
   const data = on.data
   const owner = data?.team.find((member) => member.id === contact?.owner_id)
+  const sentBy = data?.referrals.by
+  const saveReferrer = (contactId: string | null) =>
+    change(() => api.change(loc, 'PUT', `/contacts/${id}/referrer`, { contactId }), contactId !== null)
+  const openContact = (contactId: string) => {
+    setOpen(null)
+    router.push(`/contact/${contactId}`)
+  }
   const openTasks = data?.tasks.filter((t) => !t.completed_at) ?? []
   return (
     <Screen
@@ -258,6 +268,12 @@ export default function ContactScreen() {
           </View>
 
           <Row title={owner ? `${owner.name} looks after ${first}` : `Nobody looks after ${first} yet`} icon={icons.person} onPress={() => show('owner')} />
+          <Row
+            title={sentBy ? `${referralName(sentBy)} sent ${first}` : `Who sent ${first}?`}
+            detail={sentLine(data.referrals.sent.length)}
+            icon={icons.people}
+            onPress={() => show(sentBy || data.referrals.sent.length ? 'referral' : 'referrer')}
+          />
 
           <Heading>Tasks</Heading>
           {openTasks.map((t) => (
@@ -359,6 +375,25 @@ export default function ContactScreen() {
             />
             <Problem text={problem} />
           </Sheet>
+
+          <Sheet open={open === 'referral'} title="Referrals" onClose={() => setOpen(null)}>
+            {sentBy && <Row title={referralName(sentBy)} detail={`Sent ${first}`} icon={icons.person} onPress={() => openContact(sentBy.id)} />}
+            {data.referrals.sent.map((person) => (
+              <Row key={person.id} title={referralName(person)} detail={`Sent by ${first}`} icon={icons.person} onPress={() => openContact(person.id)} />
+            ))}
+            <Problem text={problem} />
+            <Button title={sentBy ? `Change who sent ${first}` : `Choose who sent ${first}`} tone="quiet" onPress={() => show('referrer')} className="mt-3" />
+            {sentBy && <Button title={`Nobody sent ${first}`} tone="quiet" busy={busy} onPress={() => saveReferrer(null)} className="mt-3" />}
+          </Sheet>
+
+          <PickContact
+            open={open === 'referrer'}
+            title={`Who sent ${first}?`}
+            locationId={loc}
+            without={id}
+            onClose={() => setOpen(null)}
+            onPick={(person) => saveReferrer(person.id)}
+          />
 
           <PickContact
             open={open === 'merge'}

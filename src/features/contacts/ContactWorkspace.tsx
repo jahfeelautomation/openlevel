@@ -20,6 +20,7 @@ import {
   type ContactNote,
   type ContactTask,
   type OptOut,
+  type Referrals,
   type Opportunity,
   type Pipeline,
   type TimelineEvent,
@@ -31,6 +32,7 @@ import { ConfirmDeleteContactDialog } from './ConfirmDeleteContactDialog'
 import { ContactCustomFields } from './ContactCustomFields'
 import { ContactOptOuts } from './ContactOptOuts'
 import { ContactOwner } from './ContactOwner'
+import { ContactReferrer } from './ContactReferrer'
 import { ContactState } from './ContactState'
 import { ContactTags } from './ContactTags'
 import { EditContactDetails } from './EditContactDetails'
@@ -51,6 +53,7 @@ interface Loaded {
   contact: Contact
   timeline: TimelineEvent[]
   optOuts: OptOut[]
+  referrals: Referrals
   tasks: ContactTask[] | null
   notes: ContactNote[] | null
   deal: LinkedDeal | null | undefined
@@ -66,7 +69,7 @@ async function loadDeal(loc: string, contactId: string): Promise<LinkedDeal | nu
 }
 
 async function load(loc: string, id: string): Promise<Loaded> {
-  const { contact, timeline, opt_outs } = await api.contact(loc, id)
+  const { contact, timeline, opt_outs, referrals } = await api.contact(loc, id)
   const [tasks, notes, deal] = await Promise.allSettled([
     api.contactTasks(loc, id),
     api.contactNotes(loc, id),
@@ -76,6 +79,7 @@ async function load(loc: string, id: string): Promise<Loaded> {
     contact,
     timeline,
     optOuts: opt_outs ?? [],
+    referrals: referrals ?? { by: null, sent: [] },
     tasks: ok(tasks)?.tasks ?? null,
     notes: ok(notes)?.notes ?? null,
     deal: deal.status === 'fulfilled' ? deal.value : undefined,
@@ -165,7 +169,15 @@ export function ContactWorkspace() {
       .contact(loc!, id!)
       .then((r) =>
         setData((d) =>
-          d && d.contact.id === r.contact.id ? { ...d, contact: r.contact, timeline: r.timeline, optOuts: r.opt_outs ?? [] } : d,
+          d && d.contact.id === r.contact.id
+            ? {
+                ...d,
+                contact: r.contact,
+                timeline: r.timeline,
+                optOuts: r.opt_outs ?? [],
+                referrals: r.referrals ?? d.referrals,
+              }
+            : d,
         ),
       )
       .catch(() => undefined)
@@ -300,6 +312,14 @@ export function ContactWorkspace() {
               <ContactOptOuts locationId={loc} contact={contact} optOuts={data.optOuts} onChanged={() => contactChanged(contact)} />
               <ContactState locationId={loc} contactId={contact.id} initialState={contact.state} />
               <ContactOwner locationId={loc} contactId={contact.id} initialOwnerId={contact.owner_id} />
+
+              <ContactReferrer
+                key={contact.id}
+                locationId={loc}
+                contact={contact}
+                referrals={data.referrals}
+                onChanged={() => contactChanged(contact)}
+              />
               <ContactTags locationId={loc} contactId={contact.id} initialTags={contact.tags} />
               <ContactCustomFields locationId={loc} contactId={contact.id} initialValues={contact.custom_fields} />
             </div>

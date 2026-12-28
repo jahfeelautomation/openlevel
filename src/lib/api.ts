@@ -62,6 +62,12 @@ export interface Location {
   settings: Record<string, unknown>
 }
 
+/** Who sent a contact, and who that contact has sent. */
+export interface Referrals {
+  by: { id: string; name: string | null } | null
+  sent: { id: string; name: string | null }[]
+}
+
 export interface Contact {
   id: string
   name: string | null
@@ -83,6 +89,8 @@ export interface Contact {
   /** The person on this location's team who looks after the contact; null = no
    *  owner. Set via setContactOwner. */
   owner_id?: string | null
+  /** The contact who sent this one; null = nobody chosen. Set via setContactReferrer. */
+  referred_by?: string | null
 }
 
 /** Two contacts that look like the same person, and what they share. */
@@ -2142,7 +2150,7 @@ export const api = {
   mergeContacts: (loc: string, id: string, fromId: string) =>
     req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/merge`, { method: 'POST', body: JSON.stringify({ fromId }) }),
   contact: (loc: string, id: string) =>
-    req<{ contact: Contact; timeline: TimelineEvent[]; opt_outs?: OptOut[] }>(`/loc/${loc}/contacts/${id}`),
+    req<{ contact: Contact; timeline: TimelineEvent[]; opt_outs?: OptOut[]; referrals?: Referrals }>(`/loc/${loc}/contacts/${id}`),
   // Archived (soft-deleted) contacts — the "Archived" view, newest-archived first.
   archivedContacts: (loc: string) =>
     req<{ contacts: Contact[] }>(`/loc/${loc}/contacts/archived`),
@@ -2191,6 +2199,11 @@ export const api = {
     req<{ ok: true; contact: Contact; changed: boolean }>(`/loc/${loc}/contacts/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ ...edit, was }),
+    }),
+  setContactReferrer: (loc: string, id: string, contactId: string | null) =>
+    req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/referrer`, {
+      method: 'PUT',
+      body: JSON.stringify({ contactId }),
     }),
   setContactOwner: (loc: string, id: string, ownerId: string | null) =>
     req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/owner`, {

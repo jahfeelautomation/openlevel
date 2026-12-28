@@ -11,12 +11,14 @@ import { Button, errorText, Field, LIME, Problem, Row, Sheet } from './ui'
 const SHOWN = 30
 
 /** Choose a customer, or add the one that is missing without leaving. */
-export function PickContact({ open, title = 'Who is it for?', locationId, mergeInto, onClose, onPick }: {
+export function PickContact({ open, title = 'Who is it for?', locationId, mergeInto, without = mergeInto, onClose, onPick }: {
   open: boolean
   title?: string
   locationId: string
   /** Choosing who to merge into this contact: leaves them out, and shows every phone and email to tell people apart. */
   mergeInto?: string
+  /** Someone who cannot be chosen, such as the contact this is about. */
+  without?: string
   onClose: () => void
   onPick: (contact: Contact) => void
 }) {
@@ -37,7 +39,7 @@ export function PickContact({ open, title = 'Who is it for?', locationId, mergeI
     return () => { current = false }
   }, [open, locationId])
 
-  const found = searchPeople((people ?? []).filter((person) => person.id !== mergeInto), search)
+  const found = searchPeople((people ?? []).filter((person) => person.id !== without), search)
   return (
     <>
       <Sheet open={open && !adding} title={title} onClose={onClose}>
