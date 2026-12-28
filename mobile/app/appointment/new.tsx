@@ -52,6 +52,7 @@ export default function NewAppointmentScreen() {
   const own = calendar?.duration_min ?? 60
   const contact = picked ?? on.data?.contact ?? null
   useEffect(() => setLength(String(own)), [own])
+  useEffect(() => setProblem(null), [calendarId, start, length, who])
 
   const book = async () => {
     if (!calendar || !start) return

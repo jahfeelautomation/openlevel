@@ -52,7 +52,7 @@ function PopUpSheet({ open, title, onClose, children }: Props) {
   )
 }
 
-const stack = new SheetStack<ReactNode>()
+const stack = new SheetStack<ReactNode>(() => Keyboard.dismiss())
 
 /**
  * Android's pop-up windows are never told about the keyboard, so it covers whatever is being typed.
@@ -63,9 +63,7 @@ function InAppSheet({ open, title, onClose, children }: Props) {
   const id = useId()
   const wanted = open && !locked
   useLayoutEffect(() => {
-    if (!wanted) return
-    Keyboard.dismiss()
-    return () => stack.hide(id)
+    if (wanted) return () => stack.hide(id)
   }, [wanted, id])
   useLayoutEffect(() => {
     if (wanted) stack.show(id, <SlidingPanel title={title} onClose={onClose}>{children}</SlidingPanel>)

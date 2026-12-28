@@ -50,4 +50,14 @@ describe('the sheets open on Android', () => {
     stack.hide('task')
     expect(told).toBe(1)
   })
+
+  it('puts the keyboard away when a sheet opens or closes, before the sheet is gone', () => {
+    const openAtTheTime: string[][] = []
+    const stack: SheetStack<string> = new SheetStack(() => openAtTheTime.push(stack.open().map((sheet) => sheet.id)))
+    stack.show('tag', 'Add a tag')
+    stack.show('tag', 'Add a tag, typed')
+    stack.hide('tag')
+    stack.hide('tag')
+    expect(openAtTheTime).toEqual([[], ['tag']])
+  })
 })

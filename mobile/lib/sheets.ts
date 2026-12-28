@@ -10,6 +10,11 @@ type OpenSheet<T> = { id: string; content: T }
 export class SheetStack<T> {
   private sheets: OpenSheet<T>[] = []
   private watchers = new Set<() => void>()
+  private putKeyboardAway: () => void
+
+  constructor(putKeyboardAway: () => void = () => {}) {
+    this.putKeyboardAway = putKeyboardAway
+  }
 
   open = () => this.sheets
 
@@ -20,14 +25,19 @@ export class SheetStack<T> {
 
   show(id: string, content: T) {
     const now = this.sheets.find((sheet) => sheet.id === id)
-    if (!now) return this.change([...this.sheets, { id, content }])
+    if (!now) {
+      this.putKeyboardAway()
+      return this.change([...this.sheets, { id, content }])
+    }
     if (now.content === content) return
     this.change(this.sheets.map((sheet) => (sheet === now ? { id, content } : sheet)))
   }
 
   hide(id: string) {
     const left = this.sheets.filter((sheet) => sheet.id !== id)
-    if (left.length !== this.sheets.length) this.change(left)
+    if (left.length === this.sheets.length) return
+    this.putKeyboardAway()
+    this.change(left)
   }
 
   private change(sheets: OpenSheet<T>[]) {
