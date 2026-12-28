@@ -6,6 +6,7 @@ import {
   View, type TextInputProps,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { slideTo } from '@/lib/row'
 import { icons } from './icons'
 
 export { Sheet } from './sheet'
@@ -241,7 +242,7 @@ export function Field({ label, ...input }: TextInputProps & { label: string }) {
   )
 }
 
-/** One choice out of a few, as a row of pills. */
+/** One choice out of a few, as a row of pills that opens at the chosen one. */
 export function Choices<T extends string>({
   options, value, onChange,
 }: {
@@ -249,8 +250,25 @@ export function Choices<T extends string>({
   value: T | null
   onChange: (id: T) => void
 }) {
+  const row = useRef<ScrollView>(null)
+  const shown = useRef({ from: 0, width: 0 })
+  const pills = useRef<Record<string, { x: number; width: number }>>({})
+  const showChosen = useCallback(() => {
+    const x = slideTo(pills.current[value ?? ''], shown.current)
+    if (x !== null) row.current?.scrollTo({ x, animated: false })
+  }, [value])
+  useEffect(showChosen, [showChosen])
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3 flex-grow-0">
+    <ScrollView
+      ref={row}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      className="mb-3 flex-grow-0"
+      scrollEventThrottle={16}
+      onScroll={(e) => { shown.current.from = e.nativeEvent.contentOffset.x }}
+      onLayout={(e) => { shown.current.width = e.nativeEvent.layout.width; showChosen() }}
+      onContentSizeChange={showChosen}
+    >
       {options.map((option) => {
         const on = option.id === value
         return (
@@ -259,6 +277,11 @@ export function Choices<T extends string>({
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
             onPress={() => onChange(option.id)}
+            onLayout={(e) => {
+              const { x, width } = e.nativeEvent.layout
+              pills.current[option.id] = { x, width }
+              if (on) showChosen()
+            }}
             className={`min-h-[44px] rounded-full px-4 mr-2 justify-center ${on ? 'bg-lime' : 'bg-zinc-800'}`}
           >
             <Text className={on ? 'text-zinc-950 font-semibold' : 'text-zinc-200'}>{option.label}</Text>
