@@ -1,6 +1,8 @@
 // Typed client for the OpenLevel Hono API. All calls are same-origin under /api
 // (Vite proxies to the backend in dev) and send the session cookie.
 
+import type { ImportRow } from './csv'
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -106,6 +108,25 @@ export interface TeamMember {
 
 /** One operator-defined custom-field *definition* (the "Custom Fields" settings
  *  area). The contact's value for it lives in Contact.custom_fields[key]. */
+/** A row that was not saved. `row` counts from 0 within the rows sent. */
+export interface ContactImportSkip {
+  row: number
+  reason: 'no_phone_or_email' | 'bad_phone' | 'bad_email'
+}
+
+export interface ContactImportResult {
+  created: number
+  matched: number
+  skipped: ContactImportSkip[]
+}
+
+export interface ContactImportCheck extends ContactImportResult {
+  /** Rows that are the same person as an earlier row. */
+  repeated: number
+  /** Rows saved without a phone or an email that could not be read. */
+  leftOut: { row: number; what: 'phone' | 'email' }[]
+}
+
 export interface CustomField {
   id: string
   key: string
@@ -2082,6 +2103,17 @@ export const api = {
     req<{ ok: true; contact: Contact; created: boolean }>(`/loc/${loc}/contacts`, {
       method: 'POST',
       body: JSON.stringify(input),
+    }),
+  /** What an import would do. Saves nothing. */
+  checkContactImport: (loc: string, rows: ImportRow[]) =>
+    req<ContactImportCheck>(`/loc/${loc}/contacts/import/check`, {
+      method: 'POST',
+      body: JSON.stringify({ rows: rows.map(({ name, phone, email }) => ({ name, phone, email })) }),
+    }),
+  importContacts: (loc: string, rows: ImportRow[], tag: string) =>
+    req<ContactImportResult>(`/loc/${loc}/contacts/import`, {
+      method: 'POST',
+      body: JSON.stringify({ rows, tag: tag || undefined }),
     }),
   // Pairs that share a phone, an email or a full name, strongest reason first.
   duplicateContacts: (loc: string) => req<{ pairs: PossibleDuplicate[] }>(`/loc/${loc}/contacts/duplicates`),

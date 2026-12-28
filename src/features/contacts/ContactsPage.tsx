@@ -1,4 +1,4 @@
-import { ListPlus, RotateCcw, Search, Trash2, UserPlus } from 'lucide-react'
+import { ListPlus, RotateCcw, Search, Trash2, Upload, UserPlus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
@@ -9,6 +9,7 @@ import { type Contact, type ContactList, api } from '../../lib/api'
 import { cn, formatPhone } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { AddContactDialog } from './AddContactDialog'
+import { ImportContactsDialog } from './ImportContactsDialog'
 import { ContactListDialog } from './ContactListDialog'
 import { Duplicates } from './Duplicates'
 
@@ -19,6 +20,9 @@ export function ContactsPage() {
   const [status, setStatus] = useState<'loading' | 'ready'>('loading')
   const [q, setQ] = useState('')
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
+  // Goes up after an import, so the contacts and any open list are read again.
+  const [imports, setImports] = useState(0)
   // The list pane shows either the live book or the Archived (soft-deleted)
   // contacts. Archived rows are loaded lazily the first time the tab is opened.
   const [view, setView] = useState<'active' | 'duplicates' | 'archived'>('active')
@@ -62,7 +66,7 @@ export function ContactsPage() {
     return () => {
       active = false
     }
-  }, [loc, listId])
+  }, [loc, listId, imports])
 
   const knownTags = useMemo(() => {
     const seen = new Set<string>()
@@ -115,7 +119,7 @@ export function ContactsPage() {
     return () => {
       active = false
     }
-  }, [loc])
+  }, [loc, imports])
 
   // Load the Archived list lazily — only when the operator opens that tab, and
   // only if it hasn't loaded yet (status 'idle'). The active→archived view change
@@ -171,12 +175,27 @@ export function ContactsPage() {
               : `${contacts.length} total`}
           </p>
         </div>
-        <Button size="sm" onClick={() => setAdding(true)}>
-          <UserPlus className="h-4 w-4" />
-          Add contact
-        </Button>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={() => setImporting(true)}>
+            <Upload className="h-4 w-4" />
+            Import
+          </Button>
+          <Button size="sm" onClick={() => setAdding(true)}>
+            <UserPlus className="h-4 w-4" />
+            Add contact
+          </Button>
+        </div>
       </header>
 
+      {importing && loc && (
+        <ImportContactsDialog
+          loc={loc}
+          onClose={(saved) => {
+            setImporting(false)
+            if (saved) setImports((n) => n + 1)
+          }}
+        />
+      )}
       {adding && <AddContactDialog onCancel={() => setAdding(false)} onCreate={handleCreate} />}
       {building && loc && (
         <ContactListDialog
