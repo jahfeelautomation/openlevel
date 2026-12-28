@@ -389,6 +389,10 @@ ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_lng double precision;
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS left_at timestamptz;
 -- Who on the team is doing the visit. Empty means nobody has been picked.
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS assignee text REFERENCES operators(id) ON DELETE SET NULL;
+-- The visits of one repeat share an id. A single visit has none.
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS series_id text;
+CREATE INDEX IF NOT EXISTS appointments_by_series
+  ON appointments(location_id, series_id) WHERE series_id IS NOT NULL;
 
 -- Marketing (slice 4): one-off SMS/email campaigns -> per-recipient rows.
 

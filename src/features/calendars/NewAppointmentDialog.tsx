@@ -4,6 +4,7 @@ import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import type { Calendar, Contact, NewAppointment, TeamMember } from '../../lib/api'
 import { staffChoices } from './appointment-meta'
+import { MOST_VISITS, REPEAT_CHOICES, type RepeatChoice, repeatOf } from './visit-repeat'
 import { formatPhone } from '../../lib/utils'
 
 const selectClass =
@@ -45,6 +46,8 @@ export function NewAppointmentDialog({
   const [duration, setDuration] = useState(
     () => calendars.find((c) => c.id === firstCal)?.duration_min ?? 30,
   )
+  const [every, setEvery] = useState<RepeatChoice>('')
+  const [times, setTimes] = useState(4)
   const [saving, setSaving] = useState(false)
   // Why the last try wasn't booked. What was typed stays, so the person can fix it.
   const [error, setError] = useState<string | null>(null)
@@ -57,8 +60,9 @@ export function NewAppointmentDialog({
   }
 
   const valid = useMemo(
-    () => Boolean(title.trim() && calendarId && date && time && duration > 0),
-    [title, calendarId, date, time, duration],
+    () => Boolean(title.trim() && calendarId && date && time && duration > 0) &&
+      (!every || (times >= 2 && times <= MOST_VISITS)),
+    [title, calendarId, date, time, duration, every, times],
   )
 
   const submit = async (e: FormEvent) => {
@@ -77,6 +81,7 @@ export function NewAppointmentDialog({
         contactId: contactId || null,
         assigneeId: assigneeId || null,
         locationText: locationText.trim() || null,
+        repeat: repeatOf(every, times),
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : "We couldn't confirm the booking. Check the calendar before you try again.")
@@ -157,6 +162,37 @@ export function NewAppointmentDialog({
                 onChange={(e) => setDuration(Number.parseInt(e.target.value, 10) || 0)}
               />
             </div>
+          </div>
+
+          <div className="flex gap-3">
+            <div className="min-w-0 flex-1">
+              <Label htmlFor="appt-repeat">Repeats</Label>
+              <select
+                id="appt-repeat"
+                value={every}
+                onChange={(e) => setEvery(e.target.value as RepeatChoice)}
+                className={selectClass}
+              >
+                {REPEAT_CHOICES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {every && (
+              <div className="w-24">
+                <Label htmlFor="appt-times">Visits</Label>
+                <Input
+                  id="appt-times"
+                  type="number"
+                  min={2}
+                  max={MOST_VISITS}
+                  value={times}
+                  onChange={(e) => setTimes(Number.parseInt(e.target.value, 10) || 0)}
+                />
+              </div>
+            )}
           </div>
 
           <div>

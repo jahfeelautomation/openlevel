@@ -15,7 +15,8 @@ import {
 } from '../../lib/api'
 import { cn, dayKey, formatDayLabel, formatTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
-import { byStart, checkInLine, staffChoices, unconfirmed, whyNotSaved, withSaved } from './appointment-meta'
+import { byStart, checkInLine, liveCount, staffChoices, unconfirmed, whyNotSaved, withSaved } from './appointment-meta'
+import { canCancelRest } from './visit-repeat'
 import { BookingSettingsDialog } from './BookingSettingsDialog'
 import { ChangeTimeDialog } from './ChangeTimeDialog'
 import { NewAppointmentDialog } from './NewAppointmentDialog'
@@ -132,7 +133,7 @@ export function CalendarsPage() {
 
   const countByCal = useMemo(() => {
     const m: Record<string, number> = {}
-    for (const a of appts) m[a.calendar_id] = (m[a.calendar_id] ?? 0) + 1
+    for (const a of appts) if (a.status !== 'cancelled') m[a.calendar_id] = (m[a.calendar_id] ?? 0) + 1
     return m
   }, [appts])
 
@@ -140,6 +141,7 @@ export function CalendarsPage() {
     () => (selectedCalId ? appts.filter((a) => a.calendar_id === selectedCalId) : appts),
     [appts, selectedCalId],
   )
+  const upcoming = liveCount(filtered)
   const groups = useMemo(() => groupByDay(filtered), [filtered])
   // The Calendar's next step: the soonest booking still to happen in the calendar shown (design/CONTEXT.md).
   const upNext = nextBooking(filtered, new Date())
@@ -177,6 +179,21 @@ export function CalendarsPage() {
         void reload().catch(() => {})
       })
       .finally(() => settle(id))
+  }
+
+  // Cancels this visit and the later ones of its repeat, after a yes.
+  async function cancelRestOf(appt: Appointment) {
+    if (!loc || busy.has(appt.id)) return
+    if (!window.confirm(`Cancel "${appt.title}" and every later visit in this repeat?`)) return
+    setNotice(null)
+    setBusy((prev) => new Set(prev).add(appt.id))
+    try {
+      await api.cancelRestOfRepeat(loc, appt.id)
+    } catch (e) {
+      setNotice(`${appt.title}: ${whyNotSaved('status', e)}`)
+    }
+    await reload().catch(() => {})
+    settle(appt.id)
   }
 
   // Same rule as a status change: show it at once, put it back if it isn't saved.
@@ -310,7 +327,7 @@ export function CalendarsPage() {
         <nav className="ol-scroll flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
           <RailRow
             label="All calendars"
-            count={appts.length}
+            count={liveCount(appts)}
             active={selectedCalId === null}
             onClick={() => {
               setSelectedCalId(null)
@@ -358,8 +375,7 @@ export function CalendarsPage() {
             </h1>
             <p className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span>
-                {filtered.length} upcoming{' '}
-                {filtered.length === 1 ? 'appointment' : 'appointments'}
+                {upcoming} upcoming {upcoming === 1 ? 'appointment' : 'appointments'}
               </span>
               {selectedCal?.booking_enabled && selectedCal.booking_slug && (
                 <a
@@ -485,6 +501,7 @@ export function CalendarsPage() {
                           team={team}
                           onPerson={setPersonOf}
                           busy={busy.has(appt.id)}
+                          onCancelRest={() => void cancelRestOf(appt)}
                           onChangeTime={() => {
                             setNotice(null)
                             setMoving(appt)
@@ -584,6 +601,7 @@ function AppointmentRow({
   onPerson,
   busy,
   onChangeTime,
+  onCancelRest,
 }: {
   appt: Appointment
   calendar?: Calendar
@@ -593,6 +611,7 @@ function AppointmentRow({
   onPerson: (id: string, assigneeId: string | null) => void
   busy: boolean
   onChangeTime: () => void
+  onCancelRest: () => void
 }) {
   const color = calColor(calendar?.color ?? 'indigo')
   const meta = STATUS_META[appt.status]
@@ -679,14 +698,26 @@ function AppointmentRow({
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          onClick={onChangeTime}
-          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
-        >
-          <Clock className="h-3.5 w-3.5" />
-          Change time
-        </button>
+        <div className="flex shrink-0 items-center">
+          {canCancelRest(appt) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onCancelRest}
+              className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60"
+            >
+              Cancel this and later
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onChangeTime}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
+          >
+            <Clock className="h-3.5 w-3.5" />
+            Change time
+          </button>
+        </div>
       </div>
     </div>
   )

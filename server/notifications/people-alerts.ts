@@ -130,9 +130,9 @@ interface Slot { starts_at: string | Date; status: string }
 
 /** The team hears about a moved or cancelled appointment. Confirming or finishing one is not news. */
 export async function tellBookingChanged(
-  deps: Deps, a: { loc: string; id: string; before: Slot | undefined; after: Slot; by: string },
+  deps: Deps, a: { loc: string; id: string; before: Slot | undefined; after: Slot; by: string; /** Later visits of the same repeat cancelled with it. */ later?: number },
 ): Promise<void> {
-  const { loc, id, before, after, by } = a
+  const { loc, id, before, after, by, later } = a
   if (!before) return
   const cancelled = after.status === 'cancelled' && before.status !== 'cancelled'
   const moved = after.status !== 'cancelled' && +new Date(after.starts_at) !== +new Date(before.starts_at)
@@ -150,7 +150,7 @@ export async function tellBookingChanged(
     return {
       locationId: loc, kind: 'booking_changed', eventKey: `booking_changed:${id}:${nanoid()}`,
       title: oneLine(`${cancelled ? 'Cancelled' : 'Moved'}: ${name || row.title}`),
-      body: join(name && row.title, `${cancelled ? 'Was' : 'Now'} ${whenText(at, zone)}`),
+      body: join(name && row.title, `${cancelled ? 'Was' : 'Now'} ${whenText(at, zone)}${later ? ` and ${later} later ${later === 1 ? 'visit' : 'visits'}` : ''}`),
       time: { at: new Date(at).toISOString(), timezone: zone },
       target: { screen: 'appointment', id }, assigneeId: row.assignee ?? row.p_owner, actorId: by,
     }

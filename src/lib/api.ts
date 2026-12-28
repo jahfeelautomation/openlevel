@@ -673,6 +673,8 @@ export interface Appointment {
   arrived_lat: number | null
   arrived_lng: number | null
   left_at: string | null
+  /** Shared by the visits of one repeat. */
+  series_id: string | null
   /** Who is doing the visit. */
   assignee: string | null
   assignee_name?: string | null
@@ -687,6 +689,8 @@ export interface NewAppointment {
   locationText?: string | null
   notes?: string | null
   assigneeId?: string | null
+  /** Book this visit and the ones after it. `times` counts the first one. */
+  repeat?: { every: 'week' | 'two_weeks' | 'month'; times: number }
 }
 
 export type CampaignChannel = 'sms' | 'email'
@@ -2607,6 +2611,8 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ startsAt, endsAt }),
     }),
+  cancelRestOfRepeat: (loc: string, id: string) =>
+    req<{ ok: true; cancelled: number }>(`/loc/${loc}/calendars/appointments/${id}/cancel-rest`, { method: 'POST' }),
   setAppointmentStatus: (loc: string, id: string, status: AppointmentStatus) =>
     req<{ ok: true; appointment: Appointment }>(`/loc/${loc}/calendars/appointments/${id}`, {
       method: 'PATCH',
