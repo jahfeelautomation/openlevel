@@ -8,9 +8,10 @@ import { Alert, Linking, Platform, Text } from 'react-native'
 import type { Contact } from '@/components/contact-form'
 import { icons } from '@/components/icons'
 import { Button, Card, Choices, errorText, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
+import { type Member, teamChoices } from '@/components/tasks'
 import { When } from '@/components/when'
 import { api } from '@/lib/api'
-import { checkInStep, checkInText, lengthChoices, nextSteps, statusLabel, type AppointmentStatus } from '@/lib/appointments'
+import { checkInStep, checkInText, lengthChoices, nextSteps, statusLabel, visitPerson, type AppointmentStatus } from '@/lib/appointments'
 import { dayLabel, timeLabel } from '@/lib/format'
 import { addressLinks, personName, phoneLabel } from '@/lib/people'
 import { placeNow } from '@/lib/where'
@@ -30,6 +31,8 @@ interface Appointment {
   arrived_lat: number | null
   arrived_lng: number | null
   left_at: string | null
+  assignee: string | null
+  assignee_name: string | null
 }
 
 const STEP: Record<AppointmentStatus, string> = {
@@ -47,13 +50,14 @@ export default function AppointmentScreen() {
   const loc = location?.id ?? ''
   const router = useRouter()
 
-  const on = useLoad<{ appointment: Appointment; contact: Contact | null }>(async () => {
-    const { appointment } = await api.get(loc, `/calendars/appointments/${id}`)
+  const on = useLoad<{ appointment: Appointment; contact: Contact | null; team: Member[] }>(async () => {
+    const [{ appointment }, { team }] = await Promise.all([api.get(loc, `/calendars/appointments/${id}`), api.get(loc, '/team')])
     const contact = appointment.contact_id ? (await api.getContact(loc, appointment.contact_id)).contact : null
-    return { appointment, contact }
+    return { appointment, contact, team }
   }, [loc, id])
 
   const [moving, setMoving] = useState(false)
+  const [picking, setPicking] = useState(false)
   const [start, setStart] = useState<Date | null>(null)
   const [length, setLength] = useState('60')
   const [busy, setBusy] = useState(false)
@@ -70,6 +74,7 @@ export default function AppointmentScreen() {
       await change()
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       setMoving(false)
+      setPicking(false)
     } catch (e) {
       setProblem(errorText(e))
     } finally {
@@ -132,7 +137,7 @@ export default function AppointmentScreen() {
             <Text className={`text-base mt-1 ${visit.status === 'cancelled' || visit.status === 'no_show' ? 'text-red-400' : 'text-lime'}`}>{statusLabel(visit.status)}</Text>
             {!!visit.notes && <Text className="text-zinc-300 text-base mt-3">{visit.notes}</Text>}
           </Card>
-          {!moving && <Problem text={problem} />}
+          {!moving && !picking && <Problem text={problem} />}
 
           {checkInStep(visit, new Date()) === 'arrive' && (
             <>
@@ -162,6 +167,7 @@ export default function AppointmentScreen() {
           )}
 
           <Heading>This appointment</Heading>
+          <Row title={visitPerson(visit)} detail="Tap to change" icon={icons.person} onPress={() => { setProblem(null); setPicking(true) }} />
           {!!place && <Row title={/^https?:/i.test(place) ? 'Open the link' : 'Get directions'} detail={place} icon={icons.home} onPress={directions} />}
           <Row title="Add to my phone's calendar" icon={icons.calendar} onPress={toPhone} />
           {visit.status !== 'cancelled' && (
@@ -187,6 +193,15 @@ export default function AppointmentScreen() {
               className="mt-4"
               onPress={() => save({ startsAt: start!.toISOString(), endsAt: new Date(start!.getTime() + Number(length) * 60_000).toISOString() })}
             />
+          </Sheet>
+
+          <Sheet open={picking} title="Who is doing this visit?" onClose={() => setPicking(false)}>
+            <Choices
+              options={teamChoices(on.data!.team)}
+              value={visit.assignee ?? ''}
+              onChange={(who) => void run(() => api.change(loc, 'PUT', `/calendars/appointments/${id}/assignee`, { assigneeId: who || null }))}
+            />
+            <Problem text={problem} />
           </Sheet>
         </>
       )}

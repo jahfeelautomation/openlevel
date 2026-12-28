@@ -4,7 +4,7 @@ import { checkInLine } from './appointment-meta'
 const at = (h: number, m: number) => new Date(2026, 0, 5, h, m).toISOString()
 const visit = (more: Partial<Appointment> = {}): Appointment => ({
   id: 'a', calendar_id: 'c', contact_id: null, title: 'Roof check', starts_at: at(14, 0), ends_at: at(15, 0), status: 'confirmed',
-  location_text: null, notes: null, arrived_at: null, arrived_by_name: null, arrived_lat: null, arrived_lng: null, left_at: null, ...more,
+  location_text: null, notes: null, arrived_at: null, arrived_by_name: null, arrived_lat: null, arrived_lng: null, left_at: null, assignee: null, ...more,
 })
 
 describe('checkInLine', () => {

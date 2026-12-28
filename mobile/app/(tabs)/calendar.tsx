@@ -5,8 +5,8 @@ import { Pressable, SectionList, Text, View } from 'react-native'
 import { icons } from '@/components/icons'
 import { Choices, Empty, Icon, pull, Row, Screen, useLoad } from '@/components/ui'
 import { api } from '@/lib/api'
-import { agenda, statusLabel } from '@/lib/appointments'
-import { dayLabel, timeLabel } from '@/lib/format'
+import { agenda, visitLine } from '@/lib/appointments'
+import { dayLabel } from '@/lib/format'
 import { useSession } from '../ctx'
 
 const DAY = 86_400_000
@@ -18,6 +18,7 @@ interface Visit {
   ends_at: string
   status: string
   contact_name: string | null
+  assignee_name: string | null
 }
 
 export default function CalendarScreen() {
@@ -58,7 +59,7 @@ export default function CalendarScreen() {
         renderItem={({ item }) => (
           <Row
             title={item.title}
-            detail={[`${timeLabel(item.starts_at)} to ${timeLabel(item.ends_at)}`, item.contact_name, item.status === 'scheduled' ? null : statusLabel(item.status)].filter(Boolean).join(', ')}
+            detail={visitLine(item)}
             icon={icons.calendar}
             dim={item.status === 'cancelled'}
             onPress={() => router.push(`/appointment/${item.id}`)}

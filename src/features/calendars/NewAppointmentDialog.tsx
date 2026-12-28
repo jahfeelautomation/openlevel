@@ -2,7 +2,8 @@ import { type FormEvent, useMemo, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
-import type { Calendar, Contact, NewAppointment } from '../../lib/api'
+import type { Calendar, Contact, NewAppointment, TeamMember } from '../../lib/api'
+import { staffChoices } from './appointment-meta'
 import { formatPhone } from '../../lib/utils'
 
 const selectClass =
@@ -21,12 +22,14 @@ function todayLocal(): string {
 export function NewAppointmentDialog({
   calendars,
   contacts,
+  team,
   defaultCalendarId,
   onCancel,
   onCreate,
 }: {
   calendars: Calendar[]
   contacts: Contact[]
+  team: TeamMember[]
   defaultCalendarId: string
   onCancel: () => void
   onCreate: (input: NewAppointment) => Promise<void>
@@ -35,6 +38,7 @@ export function NewAppointmentDialog({
   const [calendarId, setCalendarId] = useState(firstCal)
   const [title, setTitle] = useState('')
   const [contactId, setContactId] = useState('')
+  const [assigneeId, setAssigneeId] = useState('')
   const [locationText, setLocationText] = useState('')
   const [date, setDate] = useState(todayLocal)
   const [time, setTime] = useState('09:00')
@@ -71,6 +75,7 @@ export function NewAppointmentDialog({
         startsAt: start.toISOString(),
         endsAt: new Date(start.getTime() + duration * 60_000).toISOString(),
         contactId: contactId || null,
+        assigneeId: assigneeId || null,
         locationText: locationText.trim() || null,
       })
     } catch (err) {
@@ -166,6 +171,22 @@ export function NewAppointmentDialog({
               {contacts.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name ?? formatPhone(c.phones[0]) ?? 'Unknown'}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <Label htmlFor="appt-person">Who is doing it (optional)</Label>
+            <select
+              id="appt-person"
+              value={assigneeId}
+              onChange={(e) => setAssigneeId(e.target.value)}
+              className={selectClass}
+            >
+              {staffChoices(team).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
                 </option>
               ))}
             </select>

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import type { Contact } from '@/components/contact-form'
 import { icons } from '@/components/icons'
 import { PickContact } from '@/components/pick-contact'
+import { type Member, teamChoices } from '@/components/tasks'
 import { Button, Choices, Empty, errorText, Field, Heading, Problem, Row, Screen, useLoad } from '@/components/ui'
 import { When } from '@/components/when'
 import { api } from '@/lib/api'
@@ -25,12 +26,13 @@ export default function NewAppointmentScreen() {
   const loc = location?.id ?? ''
   const router = useRouter()
 
-  const on = useLoad<{ calendars: Calendar[]; contact: Contact | null }>(async () => {
-    const [calendars, contact] = await Promise.all([
+  const on = useLoad<{ calendars: Calendar[]; contact: Contact | null; team: Member[] }>(async () => {
+    const [calendars, contact, { team }] = await Promise.all([
       api.getCalendars(loc),
       contactId ? api.getContact(loc, contactId) : null,
+      api.get(loc, '/team'),
     ])
-    return { calendars: calendars.calendars, contact: contact?.contact ?? null }
+    return { calendars: calendars.calendars, contact: contact?.contact ?? null, team }
   }, [loc, contactId])
 
   const [picked, setPicked] = useState<Contact | null>(null)
@@ -40,6 +42,7 @@ export default function NewAppointmentScreen() {
   const [start, setStart] = useState<Date | null>(() => nextSlot(new Date(), 30))
   const [length, setLength] = useState('')
   const [place, setPlace] = useState('')
+  const [who, setWho] = useState('')
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -61,6 +64,7 @@ export default function NewAppointmentScreen() {
         startsAt: start.toISOString(),
         endsAt: new Date(start.getTime() + Number(length) * 60_000).toISOString(),
         ...(contact ? { contactId: contact.id } : {}),
+        ...(who ? { assigneeId: who } : {}),
         ...(place.trim() ? { locationText: place.trim() } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       })
@@ -90,6 +94,8 @@ export default function NewAppointmentScreen() {
           <Heading>How long</Heading>
           <Choices options={lengthChoices(own)} value={length} onChange={setLength} />
           <Field label="Where" value={place} onChangeText={setPlace} placeholder="Address or meeting link" />
+          <Heading>Who is doing it</Heading>
+          <Choices options={teamChoices(on.data?.team ?? [])} value={who} onChange={setWho} />
           <Field label="Notes" value={notes} onChangeText={setNotes} multiline />
           <Problem text={problem} />
           <Button title="Book it" onPress={book} busy={busy} disabled={!start} className="mt-4" />

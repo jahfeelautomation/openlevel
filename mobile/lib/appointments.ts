@@ -81,3 +81,16 @@ export function checkInText(visit: CheckIn): string | null {
   const minutes = Math.round((+new Date(visit.left_at) - +new Date(visit.arrived_at)) / 60_000)
   return `${arrived}, left at ${timeLabel(visit.left_at)} (${minutes < 1 ? 'under a minute' : lengthLabel(minutes)})`
 }
+
+/** Who is doing the visit, for its own page. */
+export const visitPerson = (visit: { assignee_name?: string | null }) =>
+  visit.assignee_name ? `${visit.assignee_name} is doing this visit` : 'Nobody is picked for this visit'
+
+/** The line under a visit's title in the calendar list. */
+export const visitLine = (visit: Visit & { contact_name?: string | null; assignee_name?: string | null }) =>
+  [
+    `${timeLabel(visit.starts_at)} to ${timeLabel(visit.ends_at)}`,
+    visit.contact_name,
+    visit.assignee_name && `with ${visit.assignee_name}`,
+    visit.status !== 'scheduled' && statusLabel(visit.status),
+  ].filter(Boolean).join(' · ')

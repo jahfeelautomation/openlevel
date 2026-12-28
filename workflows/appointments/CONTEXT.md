@@ -35,6 +35,7 @@ booking that lands between a check and a save is still refused.
 | 5. Move | Saves the new time only if nothing live overlaps it, leaving the appointment itself out | None | Picks a new date, time and length |
 | 6. Change status | Cancelling, completing, no-show and confirming always save. Turning a cancelled appointment back on saves only if its time is free | None | Picks the status |
 | 7. Check in and leave | On the phone, saves who arrived, when, and where if they allow it; then when they left. A check-in made by mistake can be taken back | None | Taps "I'm here", then "I'm leaving" |
+| 8. Pick who does the visit | Saves one person on this team, or nobody, and alerts the person picked | None | Picks the person when booking, or later |
 
 ## Rules
 
@@ -67,11 +68,16 @@ caught. One screen break (the status not put back after a refusal) was missed at
 | 20 | Another business's appointment is not found | "does not find a visit of another business" in [visit-check-in.test.ts](../../server/routes/visit-check-in.test.ts) |
 | 21 | The phone offers "I'm here" only on the day of the visit | "offers "I'm here" all day long on the day of the visit" in [appointments.test.ts](../../mobile/lib/appointments.test.ts) |
 | 22 | The website's agenda shows who arrived, when, how it ended and a map link when a place was saved | [check-in.test.ts](../../src/features/calendars/check-in.test.ts) |
+| 23 | A visit is done by one person on the team, or by nobody. It can be picked at booking or changed later | "a visit is booked for one person on the team" and "a visit is given to someone, then to nobody" in [visit-staff.test.ts](../../server/routes/visit-staff.test.ts) |
+| 24 | Someone outside the team can't be picked. Nothing is booked or changed | "a visit cannot be booked for someone who is not on the team" and "giving a visit to someone outside the team changes nothing" in [visit-staff.test.ts](../../server/routes/visit-staff.test.ts) |
+| 25 | Another business can't give out this visit | "another business cannot give out this visit" in [visit-staff.test.ts](../../server/routes/visit-staff.test.ts) |
+| 26 | The calendar says who is doing each visit, on the phone and the website, even after that person leaves the team | "the calendar list says who is doing each visit" in [visit-staff.test.ts](../../server/routes/visit-staff.test.ts); "names the person, or says nobody is picked" in [appointments.test.ts](../../mobile/lib/appointments.test.ts); "still shows someone who has left the team" in [visit-staff.test.ts](../../src/features/calendars/visit-staff.test.ts) |
+| 27 | Booking, change, reminder and morning summary alerts follow the person doing the visit | [app-notifications](../app-notifications/CONTEXT.md), rule 20 |
 
 ## Outputs
 
-- One row per appointment in `appointments`, with its calendar, times and status. After a check-in it also holds who
-  arrived, when they arrived and left, and the place if they allowed it. The place stays inside the business: the
+- One row per appointment in `appointments`, with its calendar, times and status. It also holds who is
+  doing the visit when someone is picked. After a check-in it holds who arrived, when they arrived and left, and the place if they allowed it. The place stays inside the business: the
   public booking page and the shared Today feed don't carry it.
 
 ## When something goes wrong
@@ -85,7 +91,7 @@ caught. One screen break (the status not put back after a refusal) was missed at
 
 ## Check
 
-- Automated: `npx vitest run server/routes/appointment-edits.test.ts server/routes/calendars.test.ts server/routes/public-booking.test.ts server/routes/visit-check-in.test.ts mobile/lib/appointments.test.ts mobile/lib/where.test.ts src/features/calendars/check-in.test.ts`
+- Automated: `npx vitest run server/routes/appointment-edits.test.ts server/routes/calendars.test.ts server/routes/public-booking.test.ts server/routes/visit-check-in.test.ts server/routes/visit-staff.test.ts src/features/calendars/visit-staff.test.ts mobile/lib/appointments.test.ts mobile/lib/where.test.ts src/features/calendars/check-in.test.ts`
 - In the app: on the demo's Calendars page, book over an existing appointment. The window stays open and names it.
   Move the time to right after it and it books. Use Change time on another appointment the same way.
 - A person checks: whether a calendar should ever allow overlaps (group sessions, rooms or a "book anyway" choice).
@@ -97,8 +103,9 @@ caught. One screen break (the status not put back after a refusal) was missed at
   on locations that already have overlapping appointments, so it isn't added yet.
 - Staff bookings and moves ignore the calendar's buffer, open hours and notice. Only the public page and the
   customer-chat AI use them.
-- No group sessions or parallel bookings on one calendar.
+- No group sessions or parallel bookings on one calendar, even when two different people would do them. Use a calendar
+  for each person who works at the same time as someone else.
+- One person per visit. The month view doesn't show who it is.
 - Change time and check-ins are on the agenda view only, not the month view.
 - Checking in is on the phone only. The website shows it.
 - A check-in is one moment. There is no live tracking of where staff are.
-- Staff bookings don't start the "appointment booked" automation. That is its own backlog item.

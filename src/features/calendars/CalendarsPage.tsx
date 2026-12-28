@@ -11,10 +11,11 @@ import {
   type Contact,
   type NewAppointment,
   api,
+  type TeamMember,
 } from '../../lib/api'
 import { cn, dayKey, formatDayLabel, formatTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
-import { byStart, checkInLine, unconfirmed, whyNotSaved } from './appointment-meta'
+import { byStart, checkInLine, staffChoices, unconfirmed, whyNotSaved, withSaved } from './appointment-meta'
 import { BookingSettingsDialog } from './BookingSettingsDialog'
 import { ChangeTimeDialog } from './ChangeTimeDialog'
 import { NewAppointmentDialog } from './NewAppointmentDialog'
@@ -93,6 +94,7 @@ export function CalendarsPage() {
   // Appointments with a status change on its way. Their status can't change again until it answers.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
   const [moving, setMoving] = useState<Appointment | null>(null)
+  const [team, setTeam] = useState<TeamMember[]>([])
 
   useEffect(() => {
     if (!loc) return
@@ -107,6 +109,17 @@ export function CalendarsPage() {
         setStatus(cal.calendars.length > 0 ? 'ready' : 'empty')
       })
       .catch(() => active && setStatus('empty'))
+    return () => {
+      active = false
+    }
+  }, [loc])
+
+  // The people a visit can be given to. The calendar works without them.
+  useEffect(() => {
+    if (!loc) return
+    let active = true
+    setTeam([])
+    api.team(loc).then((r) => active && setTeam(r.team)).catch(() => {})
     return () => {
       active = false
     }
@@ -157,10 +170,29 @@ export function CalendarsPage() {
     setAppts((prev) => prev.map((a) => (a.id === id ? { ...a, status: next } : a)))
     api
       .setAppointmentStatus(loc, id, next)
-      .then(({ appointment }) => setAppts((prev) => prev.map((a) => (a.id === id ? appointment : a))))
+      .then(({ appointment }) => setAppts((prev) => withSaved(prev, appointment)))
       .catch((e: unknown) => {
         setAppts((prev) => prev.map((a) => (a.id === id && a.status === next ? { ...a, status: before } : a)))
         setNotice(`${appt.title}: ${whyNotSaved('status', e)}`)
+        void reload().catch(() => {})
+      })
+      .finally(() => settle(id))
+  }
+
+  // Same rule as a status change: show it at once, put it back if it isn't saved.
+  function setPersonOf(id: string, assigneeId: string | null) {
+    const appt = appts.find((a) => a.id === id)
+    if (!loc || !appt || busy.has(id) || appt.assignee === assigneeId) return
+    const { assignee, assignee_name } = appt
+    setNotice(null)
+    setBusy((prev) => new Set(prev).add(id))
+    setAppts((prev) => prev.map((a) => (a.id === id ? { ...a, assignee: assigneeId, assignee_name: null } : a)))
+    api
+      .assignAppointment(loc, id, assigneeId)
+      .then(({ appointment }) => setAppts((prev) => withSaved(prev, appointment)))
+      .catch((e: unknown) => {
+        setAppts((prev) => prev.map((a) => (a.id === id && a.assignee === assigneeId ? { ...a, assignee, assignee_name } : a)))
+        setNotice(`${appt.title}: ${whyNotSaved('person', e)}`)
         void reload().catch(() => {})
       })
       .finally(() => settle(id))
@@ -188,7 +220,7 @@ export function CalendarsPage() {
     if (!loc) return
     try {
       const { appointment } = await api.rescheduleAppointment(loc, appt.id, startsAt, endsAt)
-      setAppts((prev) => byStart(prev.map((a) => (a.id === appt.id ? appointment : a))))
+      setAppts((prev) => byStart(withSaved(prev, appointment)))
       setMoving(null)
     } catch (e) {
       if (unconfirmed(e)) void reload().catch(() => {})
@@ -450,6 +482,8 @@ export function CalendarsPage() {
                           calendar={calById[appt.calendar_id]}
                           contactName={contactName(appt)}
                           onStatus={setStatusOf}
+                          team={team}
+                          onPerson={setPersonOf}
                           busy={busy.has(appt.id)}
                           onChangeTime={() => {
                             setNotice(null)
@@ -470,6 +504,7 @@ export function CalendarsPage() {
         <NewAppointmentDialog
           calendars={calendars}
           contacts={Object.values(contactsById)}
+          team={team}
           defaultCalendarId={selectedCalId ?? calendars[0]?.id ?? ''}
           onCancel={() => setShowDialog(false)}
           onCreate={createAppt}
@@ -545,6 +580,8 @@ function AppointmentRow({
   calendar,
   contactName,
   onStatus,
+  team,
+  onPerson,
   busy,
   onChangeTime,
 }: {
@@ -552,6 +589,8 @@ function AppointmentRow({
   calendar?: Calendar
   contactName?: string
   onStatus: (id: string, next: AppointmentStatus) => void
+  team: TeamMember[]
+  onPerson: (id: string, assigneeId: string | null) => void
   busy: boolean
   onChangeTime: () => void
 }) {
@@ -626,7 +665,20 @@ function AppointmentRow({
           <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 opacity-50 lg:right-2" />
         </div>
       </div>
-      <div className="mt-2 flex justify-end">
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <select
+          aria-label={`Who is doing ${appt.title}`}
+          value={appt.assignee ?? ''}
+          disabled={busy}
+          onChange={(e) => onPerson(appt.id, e.target.value || null)}
+          className="min-w-0 max-w-[60%] truncate rounded-md border border-slate-200 bg-surface px-2 py-1 text-xs font-medium text-slate-600 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 disabled:opacity-60"
+        >
+          {staffChoices(team, appt).map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           onClick={onChangeTime}

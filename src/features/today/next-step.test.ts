@@ -64,7 +64,7 @@ describe('the Today list', () => {
 describe('coming up on Today', () => {
   const appt = (id: string, starts_at: string, status: Appointment['status'] = 'scheduled'): Appointment => ({
     id, calendar_id: 'cal', contact_id: null, title: id, starts_at, ends_at: starts_at, status, location_text: null, notes: null,
-    arrived_at: null, arrived_lat: null, arrived_lng: null, left_at: null,
+    arrived_at: null, arrived_lat: null, arrived_lng: null, left_at: null, assignee: null,
   })
   it('shows bookings still to happen in the next week, soonest first, never cancelled or past ones', () => {
     const list = [

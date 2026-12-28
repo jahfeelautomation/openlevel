@@ -673,6 +673,9 @@ export interface Appointment {
   arrived_lat: number | null
   arrived_lng: number | null
   left_at: string | null
+  /** Who is doing the visit. */
+  assignee: string | null
+  assignee_name?: string | null
 }
 
 export interface NewAppointment {
@@ -683,6 +686,7 @@ export interface NewAppointment {
   contactId?: string | null
   locationText?: string | null
   notes?: string | null
+  assigneeId?: string | null
 }
 
 export type CampaignChannel = 'sms' | 'email'
@@ -2582,6 +2586,11 @@ export const api = {
       `/loc/${loc}/calendars/appointments${q ? `?${q}` : ''}`,
     )
   },
+  assignAppointment: (loc: string, id: string, assigneeId: string | null) =>
+    req<{ ok: true; appointment: Appointment }>(`/loc/${loc}/calendars/appointments/${id}/assignee`, {
+      method: 'PUT',
+      body: JSON.stringify({ assigneeId }),
+    }),
   createAppointment: (loc: string, input: NewAppointment) =>
     req<{ ok: true; appointment: Appointment }>(`/loc/${loc}/calendars/appointments`, {
       method: 'POST',

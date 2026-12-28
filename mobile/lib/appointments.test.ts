@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agenda, checkInStep, checkInText, lengthChoices, nextSteps, statusLabel } from './appointments'
+import { agenda, checkInStep, checkInText, lengthChoices, nextSteps, statusLabel, visitLine, visitPerson } from './appointments'
 import { timeLabel } from './format'
 
 const now = new Date(2026, 11, 27, 14, 0)
@@ -105,5 +105,21 @@ describe('checking in at a visit', () => {
   it('still reads well for a removed teammate and a very short stop', () => {
     expect(checkInText({ ...checked(at(14)), arrived_by_name: null })).toBe(`Arrived at ${timeLabel(at(14).toISOString())}`)
     expect(checkInText(checked(at(14), at(14)))).toMatch(/\(under a minute\)$/)
+  })
+})
+
+describe('who is doing a visit', () => {
+  it('names the person, or says nobody is picked', () => {
+    expect(visitPerson({ assignee_name: 'AL' })).toBe('AL is doing this visit')
+    expect(visitPerson({ assignee_name: null })).toBe('Nobody is picked for this visit')
+    expect(visitPerson({})).toBe('Nobody is picked for this visit')
+  })
+
+  it('shows the time, the customer, the person and an unusual status in the list', () => {
+    const booked = visit('a', new Date(2026, 11, 28, 9, 0))
+    const time = `${timeLabel(booked.starts_at)} to ${timeLabel(booked.ends_at)}`
+    expect(visitLine({ ...booked, contact_name: 'Sam Smith', assignee_name: 'AL' })).toBe(`${time} · Sam Smith · with AL`)
+    expect(visitLine({ ...booked, contact_name: null, assignee_name: null })).toBe(time)
+    expect(visitLine({ ...booked, status: 'no_show', contact_name: 'Sam Smith' })).toBe(`${time} · Sam Smith · No show`)
   })
 })
