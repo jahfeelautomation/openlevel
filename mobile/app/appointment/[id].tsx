@@ -91,7 +91,9 @@ export default function AppointmentScreen() {
   const arrive = () => run('visit', async () => {
     const here = await placeNow(
       () => Location.requestForegroundPermissionsAsync(),
-      () => Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      // High, because anything less leaves GPS off and finds nothing away from known Wi-Fi.
+      () => Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+      () => Location.getLastKnownPositionAsync({ maxAge: 2 * 60_000 }),
     )
     await api.change(loc, 'POST', `/calendars/appointments/${id}/arrive`, here)
   })
