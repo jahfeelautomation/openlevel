@@ -63,6 +63,8 @@ const importSchema = z.object({
     )
     .max(500),
 })
+// Contract: workflows/message-search/CONTEXT.md
+const searchSchema = z.object({ text: z.string().trim().min(2).max(200) })
 const resolveSchema = z.object({ outcome: z.enum(['sent', 'not_sent']) })
 const approveSchema = z.object({ text: z.string().trim().min(1) })
 // One person on this location's team, or null for nobody. The key must be present.
@@ -88,6 +90,12 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
   app.get('/unanswered', async (c) => {
     const conversations = await new ConversationsRepo(deps.db, c.get('locationId')).listUnanswered()
     return c.json({ conversations })
+  })
+
+  // The words go in the body, not the address, so they stay out of server logs.
+  app.post('/search', zValidator('json', searchSchema), async (c) => {
+    const found = await new ConversationsRepo(deps.db, c.get('locationId')).searchMessages(c.req.valid('json').text)
+    return c.json({ found })
   })
 
   app.get('/reply-drafts/waiting', async (c) => {

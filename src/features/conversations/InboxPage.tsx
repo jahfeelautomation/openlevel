@@ -3,15 +3,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
 import { Badge } from '../../components/ui/badge'
+import { Input } from '../../components/ui/input'
 import { NextStepCard } from '../../components/ui/next-step-card'
 import { PageSpinner } from '../../components/ui/spinner'
-import { type Contact, type Conversation, type Message, type ReplyDraft, type SocialInboxStatus, type TeamMember, type Unanswered, api } from '../../lib/api'
+import { type Contact, type Conversation, type FoundMessage, type Message, type ReplyDraft, type SocialInboxStatus, type TeamMember, type Unanswered, api } from '../../lib/api'
 import { cn, formatPhone, relativeTime, sinceText } from '../../lib/utils'
 import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
 import { ConversationControls } from './ConversationControls'
 import { type InboxFilter, conversationsWithDrafts, countText, filterConversations, longestWaiting, shortQuote } from './inbox-view'
 import { Composer } from './Composer'
+import { foundRow, wordsToFind } from './message-search'
 import { ReviewPanel } from './ReviewPanel'
 import { inboxWarning, isSocial, replyWindow, socialChannel, socialName } from './social-view'
 import { Thread } from './Thread'
@@ -43,6 +45,9 @@ export function InboxPage() {
   const [social, setSocial] = useState<SocialInboxStatus | null>(null)
   // The time left to reply on Instagram and Messenger counts down while the page is open.
   const [now, setNow] = useState(() => new Date())
+  const [search, setSearch] = useState('')
+  const [results, setResults] = useState<{ words: string; found: FoundMessage[] | null } | null>(null)
+  const words = wordsToFind(search)
   const me = useAuth().operator?.id ?? null
 
   // A late response for another conversation, or an older reload, is ignored.
@@ -107,6 +112,28 @@ export function InboxPage() {
     setDraftIds(new Set())
     void loadConversations(loc).catch(() => setListStatus('ready'))
   }, [loc, loadConversations])
+
+  // Another location's search must never show here.
+  useEffect(() => {
+    setSearch('')
+    setResults(null)
+  }, [loc])
+
+  // Look a moment after the typing stops. An answer for older words is ignored.
+  useEffect(() => {
+    if (!loc || !words) return
+    let live = true
+    const timer = setTimeout(() => {
+      api
+        .searchMessages(loc, words)
+        .then((r) => live && setResults({ words, found: r.found }))
+        .catch(() => live && setResults({ words, found: null }))
+    }, 300)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [loc, words])
 
   useEffect(() => {
     openKey.current = key
@@ -231,7 +258,51 @@ export function InboxPage() {
           )}
         >
           {nextCard && !id ? <div className="border-b border-slate-200 p-3 lg:hidden">{nextCard}</div> : null}
-          {listStatus === 'loading' ? (
+          <div className="sticky top-0 z-10 border-b border-slate-200 bg-surface p-3">
+            <Input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search messages"
+              aria-label="Search messages"
+              maxLength={200}
+            />
+          </div>
+          {words ? (
+            results?.words !== words ? (
+              <PageSpinner />
+            ) : results.found === null ? (
+              <p role="alert" className="p-4 text-sm text-rose-700">
+                Could not search messages. Try again.
+              </p>
+            ) : results.found.length === 0 ? (
+              <p className="p-4 text-sm text-slate-400">No message has “{words}” in it.</p>
+            ) : (
+              results.found.map((found) => {
+                const row = foundRow(found, words)
+                return (
+                  <button
+                    type="button"
+                    key={row.id}
+                    onClick={() => navigate(row.path)}
+                    className={cn(
+                      'flex w-full items-start gap-3 border-b border-slate-50 px-3 py-3 text-left transition-colors',
+                      found.conversation_id === id ? 'bg-brand-50' : 'hover:bg-slate-50',
+                    )}
+                  >
+                    <Avatar name={row.who} size="md" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-semibold text-slate-900">{row.who}</p>
+                        <span className="shrink-0 text-[11px] text-slate-400">{relativeTime(found.created_at)}</span>
+                      </div>
+                      <p className="line-clamp-2 text-xs text-slate-500">{row.what}</p>
+                    </div>
+                  </button>
+                )
+              })
+            )
+          ) : listStatus === 'loading' ? (
             <PageSpinner />
           ) : conversations.length === 0 ? (
             <p className="p-4 text-sm text-slate-400">No conversations yet.</p>

@@ -1,4 +1,4 @@
-import { keepSearch, searchAll } from './search'
+import { around, keepSearch, searchAll } from './search'
 
 const all = {
   contacts: [
@@ -42,5 +42,44 @@ describe('keepSearch', () => {
     expect(keepSearch(['a', 'b', 'c', 'd', 'e'], 'f')).toEqual(['f', 'a', 'b', 'c', 'd'])
     expect(keepSearch(['a', 'b'], ' B ')).toEqual(['B', 'a'])
     expect(keepSearch(['a'], '  ')).toEqual(['a'])
+  })
+})
+
+const older = (over = {}) => ({
+  conversation_id: 'c1', contact_id: 'p1', contact_name: 'Dana Ruiz', channel: 'sms', message_id: 'm1',
+  body: 'The gate code is 4471', direction: 'inbound' as const, created_at: '2026-12-01T12:00:00Z', ...over,
+})
+
+describe('older messages found by the server', () => {
+  it('come after the rest and open their conversation', () => {
+    expect(searchAll(all, 'gate', [older()])).toEqual([
+      { title: 'Messages', data: [{ id: 'm1', kind: 'message', title: 'Dana Ruiz', detail: 'The gate code is 4471', path: '/conversation/c1' }] },
+    ])
+  })
+  it('say when the words were ours', () => {
+    expect(searchAll(all, 'gate', [older({ direction: 'outbound' })])[0].data[0].detail).toBe('You: The gate code is 4471')
+  })
+  it('are not repeated when the conversation already shows those words', () => {
+    const same = older({ conversation_id: 'c2', body: 'How much for the ROOF?' })
+    expect(searchAll(all, 'roof', [same]).map((s) => s.title)).toEqual(['Conversations', 'Deals'])
+  })
+  it('still show when the conversation was only found by name', () => {
+    expect(searchAll(all, 'dana', [older({ body: 'Ask for Dana' })]).map((s) => s.title)).toContain('Messages')
+  })
+  it('have a name to show when the contact has none', () => {
+    expect(searchAll(all, 'gate', [older({ contact_name: null })])[0].data[0].title).toBe('Unknown contact')
+  })
+})
+
+describe('around', () => {
+  it('keeps a short message whole, on one line', () => {
+    expect(around('Hi\n  there', 'hi')).toBe('Hi there')
+  })
+  it('cuts a long message to the part with the words in it', () => {
+    const cut = around(`${'before '.repeat(30)}the gate code is 4471 ${'after '.repeat(30)}`, 'GATE code')
+    expect(cut).toContain('gate code')
+    expect(cut.startsWith('…')).toBe(true)
+    expect(cut.endsWith('…')).toBe(true)
+    expect(cut.length).toBeLessThanOrEqual(92)
   })
 })

@@ -4,10 +4,10 @@ import { SectionList, Text, View } from 'react-native'
 import { icons } from '@/components/icons'
 import { Empty, Field, Row, Screen, useLoad } from '@/components/ui'
 import { api, recall, remember } from '@/lib/api'
-import { type Found, keepSearch, searchAll } from '@/lib/search'
+import { type Found, type FoundMessage, keepSearch, searchAll } from '@/lib/search'
 import { useSession } from './ctx'
 
-const LOOK = { contact: icons.person, conversation: icons.message, deal: icons.deal }
+const LOOK = { contact: icons.person, conversation: icons.message, deal: icons.deal, message: icons.message }
 
 export default function SearchScreen() {
   const router = useRouter()
@@ -26,6 +26,28 @@ export default function SearchScreen() {
     recall(key).then((saved) => setLast(saved ? JSON.parse(saved) : [])).catch(() => {})
   }, [key])
 
+  // Words inside older messages come from the server, a moment after the typing stops.
+  const words = text.trim()
+  const [older, setOlder] = useState<{ words: string; found: FoundMessage[]; failed?: boolean }>({ words: '', found: [] })
+  useEffect(() => {
+    if (!loc || words.length < 2) return
+    let stale = false
+    const wait = setTimeout(() => {
+      api.change(loc, 'POST', 'conversations/search', { text: words })
+        .then(({ found }) => { if (!stale) setOlder({ words, found }) })
+        .catch(() => { if (!stale) setOlder({ words, found: [], failed: true }) })
+    }, 300)
+    return () => {
+      stale = true
+      clearTimeout(wait)
+      setOlder({ words: '', found: [] })
+    }
+  }, [loc, words])
+  const answered = words.length < 2 || older.words === words
+  const nothing = !answered
+    ? 'Searching messages…'
+    : older.failed ? 'Could not search older messages. Check your connection and try again.' : `Nothing found for "${words}".`
+
   const open = (found: Found) => {
     const next = keepSearch(last, text)
     setLast(next)
@@ -39,7 +61,7 @@ export default function SearchScreen() {
         <Field label="Name, number, message or deal" value={text} onChangeText={setText} autoFocus autoCorrect={false} returnKeyType="search" />
       </View>
       <SectionList
-        sections={on.data ? searchAll(on.data, text) : []}
+        sections={on.data ? searchAll(on.data, text, older.words === words ? older.found : []) : []}
         keyExtractor={(found) => found.kind + found.id}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -48,7 +70,7 @@ export default function SearchScreen() {
         renderSectionHeader={({ section }) => <Text accessibilityRole="header" className="px-4 pt-5 pb-1 text-sm font-semibold text-zinc-400">{section.title}</Text>}
         renderItem={({ item }) => <Row icon={LOOK[item.kind]} title={item.title} detail={item.detail} onPress={() => open(item)} />}
         ListEmptyComponent={
-          text.trim() ? <Empty icon={icons.search} text={`Nothing found for "${text.trim()}".`} /> : (
+          words ? <Empty icon={icons.search} text={nothing} /> : (
             <View>
               {last.length > 0 && <Text accessibilityRole="header" className="px-4 pt-5 pb-1 text-sm font-semibold text-zinc-400">Recent</Text>}
               {last.map((one) => <Row key={one} icon={icons.search} title={one} onPress={() => setText(one)} />)}

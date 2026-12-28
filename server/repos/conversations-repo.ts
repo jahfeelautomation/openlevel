@@ -31,7 +31,41 @@ export interface InboxRow extends Conversation {
   waiting: boolean
 }
 
+export interface FoundMessage {
+  conversation_id: string
+  contact_id: string | null
+  contact_name: string | null
+  channel: string | null
+  message_id: string
+  body: string
+  direction: 'inbound' | 'outbound'
+  created_at: string
+}
+
 export class ConversationsRepo extends LocationScopedRepo {
+  /**
+   * Words anywhere in any message, open or closed, however old. Each conversation
+   * comes back once with its newest match. workflows/message-search/CONTEXT.md
+   */
+  searchMessages(text: string, limit = 30): Promise<FoundMessage[]> {
+    const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`
+    return this.db.query<FoundMessage>(
+      `SELECT * FROM (
+         SELECT DISTINCT ON (m.conversation_id)
+                m.conversation_id, c.contact_id, ct.name AS contact_name, c.channel,
+                m.id AS message_id, m.body, m.direction, m.created_at
+           FROM messages m
+           JOIN conversations c ON c.location_id = m.location_id AND c.id = m.conversation_id
+           LEFT JOIN contacts ct ON ct.location_id = c.location_id AND ct.id = c.contact_id
+          WHERE m.location_id = $1 AND m.body ILIKE $2
+          ORDER BY m.conversation_id, m.created_at DESC, m.id DESC
+       ) newest
+       ORDER BY created_at DESC, message_id DESC
+       LIMIT $3`,
+      [this.locationId, pattern, limit],
+    )
+  }
+
   /**
    * Open conversations where the customer wrote last: no reply has been sent
    * since their newest message. A reply that failed, was not sent or is not

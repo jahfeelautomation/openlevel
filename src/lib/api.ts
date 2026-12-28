@@ -439,6 +439,18 @@ export interface Unanswered {
   last_message_at: string
 }
 
+/** One message found by its words (workflows/message-search). */
+export interface FoundMessage {
+  conversation_id: string
+  contact_id: string | null
+  contact_name: string | null
+  channel: string | null
+  message_id: string
+  body: string
+  direction: 'inbound' | 'outbound'
+  created_at: string
+}
+
 /** A waiting AI reply with who it is for and the message it answers (Needs review). */
 export interface WaitingDraft extends ReplyDraft {
   conversation_id: string
@@ -2416,6 +2428,9 @@ export const api = {
     req<{ ok: true }>(`/loc/${loc}/templates/${id}`, { method: 'DELETE' }),
 
   conversations: (loc: string) => req<{ conversations: Conversation[] }>(`/loc/${loc}/conversations`),
+  /** Words inside any message, however old. Sent in the body so they stay out of server logs. */
+  searchMessages: (loc: string, text: string) =>
+    req<{ found: FoundMessage[] }>(`/loc/${loc}/conversations/search`, { method: 'POST', body: JSON.stringify({ text }) }),
   thread: (loc: string, id: string) =>
     // textOptedOut: the customer texted STOP, so nothing can be texted to them (workflows/opt-outs/CONTEXT.md).
     req<{ conversation: Conversation; messages: Message[]; textOptedOut?: boolean }>(`/loc/${loc}/conversations/${id}`),
