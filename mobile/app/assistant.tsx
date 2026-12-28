@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics'
 import * as Crypto from 'expo-crypto'
 import { useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { useSession } from './ctx'
 import { icons } from '@/components/icons'
@@ -66,7 +67,7 @@ function Chat({ loc }: { loc: string }) {
           <TextInput
             accessibilityLabel="Ask the assistant"
             placeholder="Ask about your business"
-            placeholderTextColor="#a1a1aa"
+            placeholderTextColor="#94a399"
             className="flex-1 bg-zinc-900 text-white rounded-2xl px-4 py-3 text-base min-h-[48px] max-h-32"
             multiline
             value={text}

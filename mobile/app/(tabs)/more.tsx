@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Platform, Text } from 'react-native'
+import { Platform } from 'react-native'
+import { Text } from '@/components/text'
 import { icons } from '@/components/icons'
 import { Button, Card, Heading, Icon, Problem, Row, Screen } from '@/components/ui'
 import { useAppLock } from '@/lib/lock-context'

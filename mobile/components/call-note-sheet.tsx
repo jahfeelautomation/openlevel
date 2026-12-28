@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics'
 import { useEffect, useState } from 'react'
-import { Text, View } from 'react-native'
+import { View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { api } from '@/lib/api'
 import { answerFor, type CallNote, dueAt } from '@/lib/call-notes'

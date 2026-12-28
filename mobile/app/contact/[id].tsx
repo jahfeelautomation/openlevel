@@ -2,7 +2,8 @@ import { Contact as PhoneContact } from 'expo-contacts'
 import * as Haptics from 'expo-haptics'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Pressable, View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { popUp } from '@/components/ask'
 import { ContactSheet, type Contact } from '@/components/contact-form'
@@ -302,7 +303,7 @@ export default function ContactScreen() {
             const row = timelineRow(event, first)
             return (
               <View key={row.id} className="flex-row py-3 border-b border-zinc-800">
-                <View className="w-10 pt-0.5"><Icon name={icons[row.icon]} size={18} color="#a1a1aa" /></View>
+                <View className="w-10 pt-0.5"><Icon name={icons[row.icon]} size={18} color="#94a399" /></View>
                 <View className="flex-1">
                   <Text className="text-white text-base">{row.title}</Text>
                   {!!row.detail && <Text className="text-zinc-300 text-sm mt-0.5" numberOfLines={4}>{row.detail}</Text>}

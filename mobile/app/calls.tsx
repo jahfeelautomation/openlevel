@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { SectionList, Text, View } from 'react-native'
+import { SectionList, View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { popUp } from '@/components/ask'
 import { Recording } from '@/components/files'

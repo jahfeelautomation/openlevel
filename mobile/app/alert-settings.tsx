@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useRef, useState } from 'react'
-import { Linking, Platform, Pressable, Switch, Text, View } from 'react-native'
+import { Linking, Platform, Pressable, Switch, View } from 'react-native'
+import { Text } from '@/components/text'
 import { icons } from '@/components/icons'
 import { Empty, errorText, Heading, Icon, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { api } from '@/lib/api'
@@ -35,8 +36,8 @@ export const Toggle = ({
     accessibilityLabel={label}
     value={value}
     onValueChange={onChange}
-    trackColor={{ false: '#3f3f46', true: '#3f6b53' }}
-    thumbColor={value ? '#d5eca2' : '#e4e4e7'}
+    trackColor={{ false: '#374840', true: '#3f6b53' }}
+    thumbColor={value ? '#d5eca2' : '#dde4da'}
   />
 )
 

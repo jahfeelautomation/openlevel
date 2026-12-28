@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics'
 import * as Clipboard from 'expo-clipboard'
 import { useState } from 'react'
-import { FlatList, Share, Text, View } from 'react-native'
+import { FlatList, Share, View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { useSession } from '../ctx'
 import { icons } from '@/components/icons'
@@ -104,7 +105,7 @@ function Stars({ rating }: { rating: number }) {
   return (
     <View accessible accessibilityLabel={`${rating} out of 5 stars`} className="flex-row">
       {[1, 2, 3, 4, 5].map((n) => (
-        <Icon key={n} name={icons.star} size={18} color={n <= rating ? '#eab308' : '#3f3f46'} />
+        <Icon key={n} name={icons.star} size={18} color={n <= rating ? '#eab308' : '#374840'} />
       ))}
     </View>
   )

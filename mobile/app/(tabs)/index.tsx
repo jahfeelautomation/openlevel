@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
+import { Text } from '@/components/text'
 import { CallNoteSheet } from '@/components/call-note-sheet'
 import { ContactSheet } from '@/components/contact-form'
 import { icons } from '@/components/icons'

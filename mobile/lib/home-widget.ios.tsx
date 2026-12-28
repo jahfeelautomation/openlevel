@@ -13,13 +13,13 @@ function Today(props: Partial<WidgetProps>, environment: WidgetEnvironment) {
   const wide = environment.widgetFamily === 'systemMedium'
   const shown = lockScreen ? rows.slice(0, 3) : rows
   const white = foregroundStyle('#ffffff')
-  const grey = foregroundStyle('#a1a1aa')
+  const grey = foregroundStyle('#94a399')
 
   return (
     <VStack
       alignment="leading"
       spacing={lockScreen ? 1 : 6}
-      modifiers={[containerBackground(lockScreen ? '#00000000' : '#18181b', 'widget'), widgetURL('openlevel://')]}
+      modifiers={[containerBackground(lockScreen ? '#00000000' : '#1a2f26', 'widget'), widgetURL('openlevel://')]}
     >
       {!lockScreen && (
         <Text modifiers={[font({ size: 13, weight: 'semibold' }), foregroundStyle('#d5eca2'), lineLimit(1)]}>

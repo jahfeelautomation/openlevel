@@ -4,7 +4,8 @@ import * as ImagePicker from 'expo-image-picker'
 import * as Notifications from 'expo-notifications'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, FlatList, Image, Pressable, Text, TextInput, View } from 'react-native'
+import { AppState, FlatList, Image, Pressable, TextInput, View } from 'react-native'
+import { Text } from '@/components/text'
 
 import { popUp } from '@/components/ask'
 import { useSession } from '@/app/ctx'
@@ -307,14 +308,14 @@ export default function ConversationScreen() {
                     disabled={!!busy}
                     onPress={writeDraft}
                   >
-                    <Icon name={icons.draft} color={busy === 'write' ? '#71717a' : undefined} />
+                    <Icon name={icons.draft} color={busy === 'write' ? '#8a9a90' : undefined} />
                   </Pressable>
                 ) : null}
                 <TextInput
                   accessibilityLabel="Message"
                   className="flex-1 bg-zinc-900 text-white rounded-2xl px-4 py-3 text-base min-h-[48px] max-h-40"
                   placeholder={busy === 'write' ? 'Writing a reply...' : 'Message'}
-                  placeholderTextColor="#a1a1aa"
+                  placeholderTextColor="#94a399"
                   multiline
                   value={text}
                   onChangeText={setText}
