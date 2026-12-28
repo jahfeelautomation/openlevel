@@ -49,12 +49,12 @@ export function contactImportRoute({ db }: { db: Database }) {
   app.post('/check', limit, zValidator('json', checkSchema), async (c) => {
     const loc = c.get('locationId')
     const skipped: { row: number; reason: SkipReason }[] = []
-    const leftOut: { row: number; what: string[] }[] = []
+    const leftOut: { row: number; what: 'phone' | 'email' }[] = []
     const people: { key: string; emailKey: string | null }[] = []
     c.req.valid('json').rows.forEach((raw, row) => {
       const clean = cleanRow(raw)
       if (!clean.ok) return void skipped.push({ row, reason: clean.reason })
-      if (clean.leftOut.length) leftOut.push({ row, what: clean.leftOut })
+      for (const what of clean.leftOut) leftOut.push({ row, what })
       people.push({ key: matchKey(loc, clean.row)!, emailKey: matchKey(loc, { email: clean.row.email }) })
     })
     const known = await new ContactsRepo(db, loc).idsByMatchKey(people.map((p) => p.key))

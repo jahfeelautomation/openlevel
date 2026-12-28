@@ -52,7 +52,7 @@ describe('checking a file before it is imported', () => {
       matched: 1,
       repeated: 2,
       skipped: [{ row: 4, reason: 'no_phone_or_email' }],
-      leftOut: [{ row: 5, what: ['phone'] }],
+      leftOut: [{ row: 5, what: 'phone' }],
     })
     expect(await repo.count()).toBe(1)
   })
