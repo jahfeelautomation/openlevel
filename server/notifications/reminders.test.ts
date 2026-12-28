@@ -82,6 +82,14 @@ test('an appointment with no contact still gets a useful reminder', async () => 
   expect((await at('2027-01-05T14:30:00Z'))[0]).toBe('Tok[al] booking_reminder: Roof check at 10:00 AM | 12 Oak St')
 })
 
+test('the person doing the visit is reminded, even when the contact is someone else’s', async () => {
+  await only('booking_reminder', { onlyMine: true })
+  await visit('a1', '2027-01-05T15:00:00Z')
+  await shop.db.query("UPDATE appointments SET assignee = 'zoe' WHERE id = 'a1'")
+  await at('2027-01-05T14:30:00Z')
+  expect(shop.sent.map((m) => m.to)).toEqual(['Tok[zoe]'])
+})
+
 test('people who only want their own work are reminded only about their own contacts', async () => {
   await only('booking_reminder', { onlyMine: true })
   await visit('a1', '2027-01-05T15:00:00Z')
@@ -143,6 +151,17 @@ test('the morning summary counts what is on that person today, once a day', asyn
   expect(shop.sent[0]?.data).toMatchObject({ screen: 'today', locationId: 'shop' })
   expect(await at('2027-01-05T13:01:00Z')).toEqual([])
   expect(await at('2027-01-06T13:00:00Z')).toHaveLength(2)
+})
+
+test('with only mine on, the summary counts a visit for the person doing it', async () => {
+  await only('daily_summary', { onlyMine: true })
+  await visit('a1', '2027-01-05T15:00:00Z')
+  await visit('a2', '2027-01-05T17:00:00Z')
+  await shop.db.query("UPDATE appointments SET assignee = 'zoe' WHERE id = 'a1'")
+  expect(await at('2027-01-05T13:00:00Z')).toEqual([
+    'Tok[al] daily_summary: Today at Shop | 1 appointment',
+    'Tok[zoe] daily_summary: Today at Shop | 1 appointment',
+  ])
 })
 
 test('the summary counts people still waiting for a reply', async () => {

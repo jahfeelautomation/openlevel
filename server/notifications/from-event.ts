@@ -87,8 +87,8 @@ export async function alertForEvent(db: Database, event: WorkflowEvent): Promise
     }
 
     case 'appointment_booked': {
-      const a = await one<{ title: string; starts_at: string; timezone: string }>(
-        `SELECT a.title, a.starts_at, k.timezone, ${PERSON}
+      const a = await one<{ title: string; starts_at: string; timezone: string; assignee: string | null }>(
+        `SELECT a.title, a.starts_at, a.assignee, k.timezone, ${PERSON}
            FROM appointments a JOIN calendars k ON k.id = a.calendar_id LEFT JOIN contacts c ON c.id = a.contact_id
           WHERE a.location_id = $1 AND a.id = $2`,
       )
@@ -97,7 +97,7 @@ export async function alertForEvent(db: Database, event: WorkflowEvent): Promise
       return make({
         kind: 'booking', title: known ? `${who(a)} booked` : 'New appointment', body: join(a.title, whenText(a.starts_at, a.timezone)),
         time: { at: new Date(a.starts_at).toISOString(), timezone: a.timezone },
-        target: { screen: 'appointment', id }, assigneeId: a.p_owner,
+        target: { screen: 'appointment', id }, assigneeId: a.assignee ?? a.p_owner,
       })
     }
 

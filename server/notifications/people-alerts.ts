@@ -30,6 +30,7 @@ const ASSIGNED = {
   contact: { table: 'contacts', column: 'owner_id', words: 'assigned you a contact' },
   deal: { table: 'opportunities', column: 'assignee', words: 'assigned you a deal' },
   task: { table: 'contact_tasks', column: 'assignee', words: 'gave you a task' },
+  appointment: { table: 'appointments', column: 'assignee', words: 'gave you an appointment' },
 } as const
 export type Assignable = keyof typeof ASSIGNED
 
@@ -100,6 +101,16 @@ async function assignedBody(db: Database, what: Assignable, loc: string, id: str
     const zone = (await loadSettings(db, [to])).get(to)?.timezone ?? DEFAULT_TIMEZONE
     return join(t.title, who(t), t.due_at && `Due ${whenText(t.due_at, zone)}`)
   }
+  if (what === 'appointment') {
+    const a = await one<{ title: string; starts_at: string; timezone: string | null }>(
+      `SELECT a.title, a.starts_at, k.timezone, ${PERSON} FROM appointments a
+         LEFT JOIN calendars k ON k.id = a.calendar_id LEFT JOIN contacts c ON c.id = a.contact_id
+        WHERE a.location_id = $1 AND a.id = $2`,
+    )
+    if (!a) return ''
+    const zone = (await loadSettings(db, [to])).get(to)?.timezone ?? a.timezone ?? DEFAULT_TIMEZONE
+    return join(a.title, who(a), whenText(a.starts_at, zone))
+  }
   if (what === 'deal') {
     const d = await one<{ name: string; value_cents: number | string | null }>(
       `SELECT o.name, o.value_cents, ${PERSON} FROM opportunities o LEFT JOIN contacts c ON c.id = o.contact_id WHERE o.location_id = $1 AND o.id = $2`,
@@ -127,8 +138,8 @@ export async function tellBookingChanged(
   const moved = after.status !== 'cancelled' && +new Date(after.starts_at) !== +new Date(before.starts_at)
   if (!cancelled && !moved) return
   await tell(deps, async () => {
-    const [row] = await deps.db.query<{ title: string; timezone: string | null } & Person>(
-      `SELECT a.title, k.timezone, ${PERSON} FROM appointments a
+    const [row] = await deps.db.query<{ title: string; timezone: string | null; assignee: string | null } & Person>(
+      `SELECT a.title, a.assignee, k.timezone, ${PERSON} FROM appointments a
          LEFT JOIN calendars k ON k.id = a.calendar_id LEFT JOIN contacts c ON c.id = a.contact_id
         WHERE a.location_id = $1 AND a.id = $2`, [loc, id],
     )
@@ -141,7 +152,7 @@ export async function tellBookingChanged(
       title: oneLine(`${cancelled ? 'Cancelled' : 'Moved'}: ${name || row.title}`),
       body: join(name && row.title, `${cancelled ? 'Was' : 'Now'} ${whenText(at, zone)}`),
       time: { at: new Date(at).toISOString(), timezone: zone },
-      target: { screen: 'appointment', id }, assigneeId: row.p_owner, actorId: by,
+      target: { screen: 'appointment', id }, assigneeId: row.assignee ?? row.p_owner, actorId: by,
     }
   })
 }

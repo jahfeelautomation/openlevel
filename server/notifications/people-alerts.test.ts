@@ -127,6 +127,39 @@ test('moving an appointment says the new time, in the calendar’s own time zone
   expect(alerts[0]!.onlyTo).toBeUndefined()
 })
 
+test('a visit tells the person it is given to, once', async () => {
+  const { alerts, call } = await shop()
+  await call('PUT', 'calendars/appointments/a1/assignee', { assigneeId: 'al' })
+  await call('PUT', 'calendars/appointments/a1/assignee', { assigneeId: 'al' })
+  await call('PUT', 'calendars/appointments/a1/assignee', { assigneeId: null })
+  expect(alerts).toHaveLength(1)
+  expect(alerts[0]).toMatchObject({
+    ...toAl, kind: 'assigned', title: 'Zoe gave you an appointment', target: { screen: 'appointment', id: 'a1' },
+  })
+  expect(alerts[0]?.body).toMatch(/^Roof check · Dana Reed · .*Jan 5.*10:00 AM$/)
+})
+
+test('booking a visit for someone tells them', async () => {
+  const { alerts, call } = await shop()
+  const visit = { calendarId: 'k1', title: 'Gutters', contactId: 'c1', startsAt: '2027-01-07T15:00:00.000Z', endsAt: '2027-01-07T16:00:00.000Z' }
+  expect((await call('POST', 'calendars/appointments', { ...visit, assigneeId: 'al' })).status).toBe(201)
+  expect(alerts.filter((a) => a.kind === 'assigned')).toMatchObject([{ ...toAl, title: 'Zoe gave you an appointment' }])
+})
+
+test('a refused change to who is doing a visit tells nobody', async () => {
+  const { alerts, call } = await shop()
+  expect((await call('PUT', 'calendars/appointments/a1/assignee', { assigneeId: 'out' })).status).toBe(400)
+  expect(alerts).toEqual([])
+})
+
+test('moving a visit is news for the person doing it, not the contact’s owner', async () => {
+  const { db, alerts, call } = await shop()
+  await db.query("UPDATE contacts SET owner_id = 'zoe' WHERE id = 'c1'")
+  await db.query("UPDATE appointments SET assignee = 'al' WHERE id = 'a1'")
+  await call('PATCH', 'calendars/appointments/a1', { startsAt: '2027-01-06T19:00:00.000Z', endsAt: '2027-01-06T20:00:00.000Z' })
+  expect(alerts).toMatchObject([{ kind: 'booking_changed', assigneeId: 'al' }])
+})
+
 test('cancelling tells the team once; confirming or finishing does not', async () => {
   const { alerts, call } = await shop()
   await call('PATCH', 'calendars/appointments/a1', { status: 'confirmed' })

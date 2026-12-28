@@ -60,7 +60,7 @@ async function appointments(db: Database, m: Member, choice: AlertSettings, now:
        LEFT JOIN contacts c ON c.location_id = a.location_id AND c.id = a.contact_id
       WHERE a.location_id = $2 AND a.status IN ('scheduled','confirmed')
         AND a.starts_at > $3::timestamptz AND a.starts_at <= $3::timestamptz + make_interval(mins => $4::int)
-        AND ($5::boolean IS NOT TRUE OR c.owner_id = $1)
+        AND ($5::boolean IS NOT TRUE OR COALESCE(a.assignee, c.owner_id) = $1)
         AND NOT ${done('booking_reminder', key)}
       ORDER BY a.starts_at, a.id`,
     [m.operator_id, m.location_id, now, choice.remindBefore ?? 30, choice.onlyMine ?? false],
@@ -111,7 +111,7 @@ async function summary(db: Database, m: Member, choice: AlertSettings, now: Date
        (SELECT count(*)::int FROM appointments a
           LEFT JOIN contacts c ON c.location_id = a.location_id AND c.id = a.contact_id
          WHERE a.location_id = $2 AND a.status IN ('scheduled','confirmed') AND (a.starts_at AT TIME ZONE $4)::date = $3::date
-           AND ($5::boolean IS NOT TRUE OR c.owner_id = $1)) AS visits,
+           AND ($5::boolean IS NOT TRUE OR COALESCE(a.assignee, c.owner_id) = $1)) AS visits,
        t.due, t.overdue,
        (SELECT count(*)::int FROM conversations v
           JOIN messages i ON i.location_id = v.location_id AND i.id = v.latest_inbound_id

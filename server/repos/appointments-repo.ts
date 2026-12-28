@@ -21,6 +21,10 @@ export interface Appointment {
   left_at: string | null
   /** The name of the person who checked in. Only `get` and the list with contacts fill it. */
   arrived_by_name?: string | null
+  /** Who on the team is doing the visit, or null when nobody was picked. */
+  assignee: string | null
+  /** Their name. Filled in the same places as `arrived_by_name`. */
+  assignee_name?: string | null
 }
 
 export interface AppointmentWithContact extends Appointment {
@@ -35,6 +39,7 @@ export interface AppointmentInput {
   contactId?: string | null
   locationText?: string | null
   notes?: string | null
+  assigneeId?: string | null
 }
 
 export class AppointmentsRepo extends LocationScopedRepo {
@@ -54,10 +59,11 @@ export class AppointmentsRepo extends LocationScopedRepo {
    */
   listByRangeWithContact(fromISO: string, toISO: string): Promise<AppointmentWithContact[]> {
     return this.db.query<AppointmentWithContact>(
-      `SELECT a.*, c.name AS contact_name, o.name AS arrived_by_name
+      `SELECT a.*, c.name AS contact_name, o.name AS arrived_by_name, s.name AS assignee_name
          FROM appointments a
          LEFT JOIN contacts c ON c.id = a.contact_id AND c.location_id = a.location_id
         LEFT JOIN operators o ON o.id = a.arrived_by
+        LEFT JOIN operators s ON s.id = a.assignee
         WHERE a.location_id = $1 AND a.starts_at >= $2 AND a.starts_at < $3
         ORDER BY a.starts_at`,
       [this.locationId, fromISO, toISO],
@@ -77,8 +83,9 @@ export class AppointmentsRepo extends LocationScopedRepo {
 
   async get(id: string): Promise<Appointment | undefined> {
     const rows = await this.scopedSelect<Appointment>(
-      `SELECT a.*, o.name AS arrived_by_name
+      `SELECT a.*, o.name AS arrived_by_name, s.name AS assignee_name
          FROM appointments a LEFT JOIN operators o ON o.id = a.arrived_by
+         LEFT JOIN operators s ON s.id = a.assignee
         WHERE a.id = $2`,
       [id],
     )
@@ -115,8 +122,8 @@ export class AppointmentsRepo extends LocationScopedRepo {
     const id = nanoid()
     const rows = await this.scopedWrite<Appointment>(
       `INSERT INTO appointments
-        (id, location_id, calendar_id, contact_id, title, starts_at, ends_at, location_text, notes)
-       SELECT $2::text, $1::text, $3::text, $4::text, $5::text, $6::timestamptz, $7::timestamptz, $8::text, $9::text
+        (id, location_id, calendar_id, contact_id, title, starts_at, ends_at, location_text, notes, assignee)
+       SELECT $2::text, $1::text, $3::text, $4::text, $5::text, $6::timestamptz, $7::timestamptz, $8::text, $9::text, $10::text
         WHERE NOT EXISTS (
           SELECT 1 FROM appointments o
            WHERE o.location_id=$1 AND o.calendar_id=$3 AND o.status <> 'cancelled'
@@ -131,6 +138,7 @@ export class AppointmentsRepo extends LocationScopedRepo {
         input.endsAt,
         input.locationText ?? null,
         input.notes ?? null,
+        input.assigneeId ?? null,
       ],
     )
     return rows[0]
@@ -179,6 +187,19 @@ export class AppointmentsRepo extends LocationScopedRepo {
   }
 
   /** Checks someone in, keeping the first arrival. A cancelled appointment stays as it is. */
+  /** Gives the visit to someone on this team, or to nobody. Undefined when the visit or the person is not here. */
+  async setAssignee(id: string, assigneeId: string | null): Promise<Appointment | undefined> {
+    const [saved] = await this.db.query<{ id: string }>(
+      `UPDATE appointments SET assignee = $2::text, updated_at = now()
+        WHERE location_id = $1 AND id = $3
+          AND ($2::text IS NULL OR EXISTS (
+            SELECT 1 FROM operator_locations ol WHERE ol.operator_id = $2::text AND ol.location_id = $1))
+        RETURNING id`,
+      [this.locationId, assigneeId, id],
+    )
+    return saved ? this.get(id) : undefined
+  }
+
   async arrive(id: string, by: string, place?: { lat: number; lng: number }): Promise<void> {
     await this.scopedWrite(
       `UPDATE appointments SET arrived_at = now(), arrived_by = $3, arrived_lat = $4, arrived_lng = $5, updated_at = now()

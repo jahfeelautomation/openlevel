@@ -105,6 +105,16 @@ test('a booking shows the time where the business is', async () => {
   })
 })
 
+test('a booking belongs to the person doing the visit, or else to the contact’s owner', async () => {
+  await db.query("INSERT INTO calendars (id, location_id, name) VALUES ('cal','shop','Estimates')")
+  await db.query("INSERT INTO appointments (id, location_id, calendar_id, contact_id, title, starts_at, ends_at) VALUES ('a1','shop','cal','dana','Kitchen','2026-12-30T18:30:00Z','2026-12-30T19:30:00Z')")
+  await db.query("UPDATE contacts SET owner_id = 'zoe' WHERE id = 'dana'")
+  const booked = event('appointment_booked', 'appointment', 'a1')
+  expect(await alertForEvent(db, booked)).toMatchObject({ assigneeId: 'zoe' })
+  await db.query("UPDATE appointments SET assignee = 'al' WHERE id = 'a1'")
+  expect(await alertForEvent(db, booked)).toMatchObject({ assigneeId: 'al' })
+})
+
 const addDeal = async () => {
   await db.query("INSERT INTO pipelines (id, location_id, name) VALUES ('p','shop','Sales')")
   await db.query("INSERT INTO pipeline_stages (id, location_id, pipeline_id, name) VALUES ('st1','shop','p','New'), ('st2','shop','p','Quoted')")

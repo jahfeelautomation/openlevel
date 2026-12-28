@@ -12,7 +12,8 @@ import type { Appointment } from '../repos/appointments-repo'
 import { CalendarsRepo } from '../repos/calendars-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import type { Database } from '../db/database'
-import { type Notify, tellBookingChanged } from '../notifications/people-alerts'
+import { OperatorsRepo } from '../repos/operators-repo'
+import { type Notify, assigneeBefore, tellAssigned, tellBookingChanged } from '../notifications/people-alerts'
 
 const APPOINTMENT_STATUS = ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'] as const
 
@@ -21,6 +22,8 @@ const APPOINTMENT_STATUS = ['scheduled', 'confirmed', 'completed', 'cancelled', 
 // reaching the DB as a 500, and the refine rejects a backwards appointment
 // (end at or before start) that the plain unique double-book index wouldn't catch.
 const END_AFTER_START = 'The end time must be after the start time.'
+
+const visitAssigneeSchema = z.object({ assigneeId: z.string().trim().min(1).nullable() })
 
 const createApptSchema = z
   .object({
@@ -31,6 +34,7 @@ const createApptSchema = z
     contactId: z.string().nullable().optional(),
     locationText: z.string().nullable().optional(),
     notes: z.string().nullable().optional(),
+  assigneeId: z.string().trim().min(1).nullable().optional(),
   })
   .refine((v) => new Date(v.endsAt) > new Date(v.startsAt), {
     message: END_AFTER_START,
@@ -203,6 +207,9 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
       if (input.contactId && !(await new ContactsRepo(deps.db, loc).get(input.contactId))) {
         return c.json({ error: "That contact isn't in this location. Nothing was booked." }, 400)
       }
+      if (input.assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(input.assigneeId, loc))) {
+        return c.json({ error: "That person isn't on this team. Nothing was booked." }, 400)
+      }
       const repo = new AppointmentsRepo(deps.db, loc)
       let appointment: Appointment | undefined
       try {
@@ -220,6 +227,9 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
         eventKey: eventKey('appointment_booked', 'appointment', appointment.id),
         actorId: c.get('operatorId'),
       })
+      await tellAssigned(deps, {
+        what: 'appointment', loc, id: appointment.id, to: input.assigneeId ?? null, before: null, by: c.get('operatorId'),
+      })
       return c.json({ ok: true, appointment }, 201)
     },
   )
@@ -228,6 +238,27 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
     const appointment = await new AppointmentsRepo(deps.db, c.get('locationId')).get(c.req.param('id'))
     return appointment ? c.json({ appointment }) : c.json({ error: 'This appointment was not found.' }, 404)
   })
+
+  // Who on the team is doing the visit. Null means nobody has been picked.
+  app.put(
+    '/appointments/:id/assignee',
+    zValidator('json', visitAssigneeSchema, sentenceOn400('Pick someone on this team.')),
+    async (c) => {
+      const loc = c.get('locationId')
+      const id = c.req.param('id')
+      const { assigneeId } = c.req.valid('json')
+      const before = await assigneeBefore(deps, 'appointment', loc, id)
+      const appointment = await new AppointmentsRepo(deps.db, loc).setAssignee(id, assigneeId)
+      if (appointment) {
+        await tellAssigned(deps, { what: 'appointment', loc, id, to: assigneeId, before, by: c.get('operatorId') })
+        return c.json({ ok: true, appointment })
+      }
+      if (assigneeId && !(await new OperatorsRepo(deps.db).hasAccess(assigneeId, loc))) {
+        return c.json({ error: 'Pick someone on this team.' }, 400)
+      }
+      return c.json({ error: 'This appointment was not found. Nothing was changed.' }, 404)
+    },
+  )
 
   // Change the times, the status, or both. A change saves all of its parts or
   // none. Rules: workflows/appointments/CONTEXT.md.
