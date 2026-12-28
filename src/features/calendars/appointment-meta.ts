@@ -1,4 +1,5 @@
 import { ApiError, type Appointment } from '../../lib/api'
+import { formatTime } from '../../lib/utils'
 
 // What the screen says when an appointment change wasn't saved. The rules are in
 // workflows/appointments/CONTEXT.md.
@@ -23,6 +24,18 @@ export function whyNotSaved(action: AppointmentAction, e: unknown): string {
 
 export const byStart = (list: Appointment[]) =>
   [...list].sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())
+
+/** Who checked in at the visit and when, with a map link if a place was saved. Null before anyone arrives. */
+export function checkInLine(appt: Appointment): { text: string; map: string | null } | null {
+  if (!appt.arrived_at) return null
+  const who = appt.arrived_by_name ? `${appt.arrived_by_name} arrived` : 'Arrived'
+  const left = appt.left_at ? `, left at ${formatTime(appt.left_at)}` : ''
+  const place = appt.arrived_lat !== null && appt.arrived_lng !== null ? `${appt.arrived_lat},${appt.arrived_lng}` : null
+  return {
+    text: `${who} at ${formatTime(appt.arrived_at)}${left}`,
+    map: place && `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`,
+  }
+}
 
 /** A stored time as the local date and clock the time inputs use. */
 export function localParts(iso: string): { date: string; time: string } {

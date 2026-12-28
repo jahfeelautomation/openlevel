@@ -96,6 +96,15 @@
         }
       ],
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "OpenLevel saves where you are only when you tap \"I'm here\" at an appointment.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false
+        }
+      ],
+      [
         "expo-local-authentication",
         {
           "faceIDPermission": "OpenLevel can use Face ID to keep your customers private if someone else has your phone."

@@ -1,5 +1,6 @@
 import { createEventInCalendarAsync } from 'expo-calendar/legacy'
 import * as Haptics from 'expo-haptics'
+import * as Location from 'expo-location'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Alert, Linking, Platform, Text } from 'react-native'
@@ -9,9 +10,10 @@ import { icons } from '@/components/icons'
 import { Button, Card, Choices, errorText, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { When } from '@/components/when'
 import { api } from '@/lib/api'
-import { lengthChoices, nextSteps, statusLabel, type AppointmentStatus } from '@/lib/appointments'
+import { checkInStep, checkInText, lengthChoices, nextSteps, statusLabel, type AppointmentStatus } from '@/lib/appointments'
 import { dayLabel, timeLabel } from '@/lib/format'
 import { addressLinks, personName, phoneLabel } from '@/lib/people'
+import { placeNow } from '@/lib/where'
 import { useSession } from '../ctx'
 
 interface Appointment {
@@ -23,10 +25,19 @@ interface Appointment {
   status: AppointmentStatus
   location_text: string | null
   notes: string | null
+  arrived_at: string | null
+  arrived_by_name: string | null
+  arrived_lat: number | null
+  arrived_lng: number | null
+  left_at: string | null
 }
 
 const STEP: Record<AppointmentStatus, string> = {
   confirmed: 'Confirm it', cancelled: 'Cancel it', completed: 'It is done', no_show: 'They did not show up', scheduled: 'Put it back',
+}
+const openMap = (where: string) => {
+  const q = encodeURIComponent(where)
+  void Linking.openURL(Platform.OS === 'ios' ? `https://maps.apple.com/?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`)
 }
 const minutes = (a: Appointment) => Math.round((+new Date(a.ends_at) - +new Date(a.starts_at)) / 60_000)
 
@@ -52,13 +63,11 @@ export default function AppointmentScreen() {
   const contact = on.data?.contact
   const place = visit?.location_text?.trim()
 
-  // `was` makes the server refuse if someone else changed the booking first.
-  const save = async (patch: object) => {
-    if (!visit) return
+  const run = async (change: () => Promise<unknown>) => {
     setBusy(true)
     setProblem(null)
     try {
-      await api.change(loc, 'PATCH', `/calendars/appointments/${id}`, { ...patch, was: visit.status })
+      await change()
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       setMoving(false)
     } catch (e) {
@@ -69,6 +78,23 @@ export default function AppointmentScreen() {
     }
   }
 
+  // `was` makes the server refuse if someone else changed the booking first.
+  const save = (patch: object) => run(() => api.change(loc, 'PATCH', `/calendars/appointments/${id}`, { ...patch, was: visit?.status }))
+
+  // The phone's place is read only here, when someone taps the button.
+  const arrive = () => run(async () => {
+    const here = await placeNow(
+      () => Location.requestForegroundPermissionsAsync(),
+      () => Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+    )
+    await api.change(loc, 'POST', `/calendars/appointments/${id}/arrive`, here)
+  })
+  const leave = () => run(() => api.change(loc, 'POST', `/calendars/appointments/${id}/leave`))
+  const undoArrive = () => Alert.alert('Take back this check-in?', 'The times and the place saved with it are removed.', [
+    { text: 'Keep it', style: 'cancel' },
+    { text: 'Take it back', style: 'destructive', onPress: () => void run(() => api.change(loc, 'DELETE', `/calendars/appointments/${id}/arrive`)) },
+  ])
+
   const step = (status: AppointmentStatus) => {
     if (status !== 'cancelled') return void save({ status })
     Alert.alert('Cancel this appointment?', 'The time opens up again for someone else.', [
@@ -78,9 +104,8 @@ export default function AppointmentScreen() {
   }
 
   const directions = () => {
-    const where = encodeURIComponent(place!)
     if (/^https?:\/\//i.test(place!)) return void Linking.openURL(place!)
-    void Linking.openURL(Platform.OS === 'ios' ? `https://maps.apple.com/?q=${where}` : `https://www.google.com/maps/search/?api=1&query=${where}`)
+    openMap(place!)
   }
 
   const toPhone = async () => {
@@ -108,6 +133,24 @@ export default function AppointmentScreen() {
             {!!visit.notes && <Text className="text-zinc-300 text-base mt-3">{visit.notes}</Text>}
           </Card>
           {!moving && <Problem text={problem} />}
+
+          {checkInStep(visit, new Date()) === 'arrive' && (
+            <>
+              <Button title="I'm here" busy={busy} className="mt-3" onPress={arrive} />
+              <Text className="text-zinc-400 text-sm mt-2">Saves the time, and where you are if you allow it.</Text>
+            </>
+          )}
+          {!!checkInText(visit) && (
+            <>
+              <Heading>Check-in</Heading>
+              <Card><Text className="text-white text-base">{checkInText(visit)}</Text></Card>
+              {checkInStep(visit, new Date()) === 'leave' && <Button title="I'm leaving" busy={busy} className="mt-3" onPress={leave} />}
+              {visit.arrived_lat !== null && visit.arrived_lng !== null && (
+                <Row title="See where on a map" icon={icons.home} onPress={() => openMap(`${visit.arrived_lat},${visit.arrived_lng}`)} />
+              )}
+              <Row title="Take back this check-in" icon={icons.close} onPress={undoArrive} />
+            </>
+          )}
 
           {contact && (
             <>

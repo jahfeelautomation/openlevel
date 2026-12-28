@@ -14,6 +14,13 @@ export interface Appointment {
   notes: string | null
   created_at: string
   updated_at: string
+  arrived_at: string | null
+  arrived_by: string | null
+  arrived_lat: number | null
+  arrived_lng: number | null
+  left_at: string | null
+  /** The name of the person who checked in. Only `get` and the list with contacts fill it. */
+  arrived_by_name?: string | null
 }
 
 export interface AppointmentWithContact extends Appointment {
@@ -47,9 +54,10 @@ export class AppointmentsRepo extends LocationScopedRepo {
    */
   listByRangeWithContact(fromISO: string, toISO: string): Promise<AppointmentWithContact[]> {
     return this.db.query<AppointmentWithContact>(
-      `SELECT a.*, c.name AS contact_name
+      `SELECT a.*, c.name AS contact_name, o.name AS arrived_by_name
          FROM appointments a
          LEFT JOIN contacts c ON c.id = a.contact_id AND c.location_id = a.location_id
+        LEFT JOIN operators o ON o.id = a.arrived_by
         WHERE a.location_id = $1 AND a.starts_at >= $2 AND a.starts_at < $3
         ORDER BY a.starts_at`,
       [this.locationId, fromISO, toISO],
@@ -68,7 +76,12 @@ export class AppointmentsRepo extends LocationScopedRepo {
   }
 
   async get(id: string): Promise<Appointment | undefined> {
-    const rows = await this.scopedSelect<Appointment>('SELECT * FROM appointments WHERE id=$2', [id])
+    const rows = await this.scopedSelect<Appointment>(
+      `SELECT a.*, o.name AS arrived_by_name
+         FROM appointments a LEFT JOIN operators o ON o.id = a.arrived_by
+        WHERE a.id = $2`,
+      [id],
+    )
     return rows[0]
   }
 
@@ -163,5 +176,33 @@ export class AppointmentsRepo extends LocationScopedRepo {
   /** Set only the status. Same checks as `edit`. */
   setStatus(id: string, status: string): Promise<Appointment | undefined> {
     return this.edit(id, { status })
+  }
+
+  /** Checks someone in, keeping the first arrival. A cancelled appointment stays as it is. */
+  async arrive(id: string, by: string, place?: { lat: number; lng: number }): Promise<void> {
+    await this.scopedWrite(
+      `UPDATE appointments SET arrived_at = now(), arrived_by = $3, arrived_lat = $4, arrived_lng = $5, updated_at = now()
+        WHERE location_id = $1 AND id = $2 AND arrived_at IS NULL AND status <> 'cancelled'`,
+      [id, by, place?.lat ?? null, place?.lng ?? null],
+    )
+  }
+
+  /** Saves when they left, once, and only after someone arrived. */
+  async leave(id: string): Promise<void> {
+    await this.scopedWrite(
+      `UPDATE appointments SET left_at = now(), updated_at = now()
+        WHERE location_id = $1 AND id = $2 AND arrived_at IS NOT NULL AND left_at IS NULL`,
+      [id],
+    )
+  }
+
+  /** Takes a check-in back, with its place and the time they left. */
+  async undoArrive(id: string): Promise<void> {
+    await this.scopedWrite(
+      `UPDATE appointments SET arrived_at = NULL, arrived_by = NULL, arrived_lat = NULL, arrived_lng = NULL,
+          left_at = NULL, updated_at = now()
+        WHERE location_id = $1 AND id = $2`,
+      [id],
+    )
   }
 }

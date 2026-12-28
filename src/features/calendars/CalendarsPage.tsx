@@ -14,7 +14,7 @@ import {
 } from '../../lib/api'
 import { cn, dayKey, formatDayLabel, formatTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
-import { byStart, unconfirmed, whyNotSaved } from './appointment-meta'
+import { byStart, checkInLine, unconfirmed, whyNotSaved } from './appointment-meta'
 import { BookingSettingsDialog } from './BookingSettingsDialog'
 import { ChangeTimeDialog } from './ChangeTimeDialog'
 import { NewAppointmentDialog } from './NewAppointmentDialog'
@@ -558,6 +558,7 @@ function AppointmentRow({
   const color = calColor(calendar?.color ?? 'indigo')
   const meta = STATUS_META[appt.status]
   const dimmed = appt.status === 'cancelled' || appt.status === 'no_show'
+  const checkIn = checkInLine(appt)
   return (
     <div
       className={cn(
@@ -591,6 +592,19 @@ function AppointmentRow({
               </span>
             )}
           </div>
+          {checkIn && (
+            <p className="mt-1 text-xs text-slate-500">
+              {checkIn.text}
+              {checkIn.map && (
+                <>
+                  {' · '}
+                  <a href={checkIn.map} target="_blank" rel="noreferrer" className="underline hover:text-slate-700">
+                    See where
+                  </a>
+                </>
+              )}
+            </p>
+          )}
         </div>
         <div className="relative flex shrink-0 items-center self-start">
           <select

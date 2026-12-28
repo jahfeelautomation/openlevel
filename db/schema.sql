@@ -380,6 +380,14 @@ CREATE INDEX IF NOT EXISTS appointments_by_time
 CREATE UNIQUE INDEX IF NOT EXISTS appointments_no_double_book
   ON appointments(calendar_id, starts_at) WHERE status <> 'cancelled';
 
+-- Checking in at a visit: who arrived, when, and when they left. The place is saved only
+-- when the person's phone shares it as they tap the button.
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_at timestamptz;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_by text REFERENCES operators(id) ON DELETE SET NULL;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_lat double precision;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS arrived_lng double precision;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS left_at timestamptz;
+
 -- Marketing (slice 4): one-off SMS/email campaigns -> per-recipient rows.
 
 CREATE TABLE IF NOT EXISTS campaigns (

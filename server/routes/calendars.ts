@@ -52,6 +52,11 @@ const patchApptSchema = z
     path: ['endsAt'],
   })
 
+/** A place is both numbers or neither. */
+const arriveSchema = z
+  .object({ lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional() })
+  .refine((place) => (place.lat === undefined) === (place.lng === undefined))
+
 /** A 400 whose error is a sentence a person can read, never a validation object. */
 function sentenceOn400(fallback: string) {
   return (result: { success: boolean; error?: { issues: { message: string }[] } }, c: Context) => {
@@ -283,6 +288,43 @@ export function calendarsRoute(deps: { db: Database; dispatch?: WorkflowDispatch
       )
     },
   )
+
+  const notFound = { error: 'This appointment was not found.' }
+
+  app.post(
+    '/appointments/:id/arrive',
+    zValidator('json', arriveSchema, sentenceOn400('The place for this check-in is not valid. Nothing was changed.')),
+    async (c) => {
+      const repo = new AppointmentsRepo(deps.db, c.get('locationId'))
+      const id = c.req.param('id')
+      const { lat, lng } = c.req.valid('json')
+      await repo.arrive(id, c.get('operatorId'), lat === undefined || lng === undefined ? undefined : { lat, lng })
+      const appointment = await repo.get(id)
+      if (!appointment) return c.json(notFound, 404)
+      if (!appointment.arrived_at)
+        return c.json({ error: 'This appointment is cancelled, so you cannot check in. Nothing was changed.' }, 409)
+      return c.json({ appointment })
+    },
+  )
+
+  app.post('/appointments/:id/leave', async (c) => {
+    const repo = new AppointmentsRepo(deps.db, c.get('locationId'))
+    const id = c.req.param('id')
+    await repo.leave(id)
+    const appointment = await repo.get(id)
+    if (!appointment) return c.json(notFound, 404)
+    if (!appointment.arrived_at)
+      return c.json({ error: 'Nobody has checked in at this appointment yet. Nothing was changed.' }, 409)
+    return c.json({ appointment })
+  })
+
+  app.delete('/appointments/:id/arrive', async (c) => {
+    const repo = new AppointmentsRepo(deps.db, c.get('locationId'))
+    const id = c.req.param('id')
+    await repo.undoArrive(id)
+    const appointment = await repo.get(id)
+    return appointment ? c.json({ appointment }) : c.json(notFound, 404)
+  })
 
   return app
 }

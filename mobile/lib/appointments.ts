@@ -1,3 +1,4 @@
+import { timeLabel } from './format'
 import { dayId, type Choice } from './when'
 
 export type AppointmentStatus = 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'no_show'
@@ -57,4 +58,26 @@ export function lengthChoices(own: number): Choice[] {
   return [...new Set([15, 30, 45, 60, 90, 120, 180, 240, own])]
     .sort((a, b) => a - b)
     .map((minutes) => ({ id: String(minutes), label: lengthLabel(minutes) }))
+}
+
+interface CheckIn extends Visit {
+  arrived_at: string | null
+  left_at: string | null
+  arrived_by_name?: string | null
+}
+
+/** The check-in button to show. Arriving is for today's visits; leaving works until it is done. */
+export function checkInStep(visit: CheckIn, now: Date): 'arrive' | 'leave' | null {
+  if (visit.arrived_at) return visit.left_at ? null : 'leave'
+  if (['cancelled', 'no_show', 'completed'].includes(visit.status)) return null
+  return dayId(new Date(visit.starts_at)) === dayId(now) ? 'arrive' : null
+}
+
+/** "AL arrived at 2:02 PM, left at 2:50 PM (48 min)", or null before anyone arrives. */
+export function checkInText(visit: CheckIn): string | null {
+  if (!visit.arrived_at) return null
+  const arrived = `${visit.arrived_by_name ? `${visit.arrived_by_name} arrived` : 'Arrived'} at ${timeLabel(visit.arrived_at)}`
+  if (!visit.left_at) return arrived
+  const minutes = Math.round((+new Date(visit.left_at) - +new Date(visit.arrived_at)) / 60_000)
+  return `${arrived}, left at ${timeLabel(visit.left_at)} (${minutes < 1 ? 'under a minute' : lengthLabel(minutes)})`
 }

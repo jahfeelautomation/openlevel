@@ -667,6 +667,12 @@ export interface Appointment {
   notes: string | null
   /** The booked contact's name, when the list route attaches it. */
   contact_name?: string | null
+  /** Check-in at the visit. The place is there only if the person allowed it. */
+  arrived_at: string | null
+  arrived_by_name?: string | null
+  arrived_lat: number | null
+  arrived_lng: number | null
+  left_at: string | null
 }
 
 export interface NewAppointment {

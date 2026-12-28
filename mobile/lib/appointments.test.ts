@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { agenda, lengthChoices, nextSteps, statusLabel } from './appointments'
+import { agenda, checkInStep, checkInText, lengthChoices, nextSteps, statusLabel } from './appointments'
+import { timeLabel } from './format'
 
 const now = new Date(2026, 11, 27, 14, 0)
 const visit = (id: string, start: Date, status = 'scheduled') => ({
@@ -62,5 +63,47 @@ describe('lengthChoices', () => {
   it('writes lengths the way people say them', () => {
     expect(lengthChoices(30).map((c) => c.label)).toEqual(['15 min', '30 min', '45 min', '1 hour', '1.5 hours', '2 hours', '3 hours', '4 hours'])
     expect(lengthChoices(75).find((c) => c.id === '75')?.label).toBe('1 hour 15 min')
+  })
+})
+
+describe('checking in at a visit', () => {
+  const at = (hour: number, minute = 0, day = 27) => new Date(2026, 11, day, hour, minute)
+  const checked = (arrived: Date | null, left: Date | null = null, status = 'confirmed', start = at(14)) => ({
+    ...visit('a', start, status),
+    arrived_at: arrived?.toISOString() ?? null,
+    left_at: left?.toISOString() ?? null,
+    arrived_by_name: 'AL',
+  })
+
+  it('offers "I\'m here" all day long on the day of the visit', () => {
+    expect(checkInStep(checked(null), at(8))).toBe('arrive')
+    expect(checkInStep(checked(null), at(19))).toBe('arrive')
+    expect(checkInStep(checked(null), at(14, 0, 26))).toBeNull()
+    expect(checkInStep(checked(null), at(14, 0, 28))).toBeNull()
+  })
+
+  it('does not offer it for a visit that is off or already finished', () => {
+    for (const status of ['cancelled', 'no_show', 'completed']) {
+      expect(checkInStep(checked(null, null, status), now)).toBeNull()
+    }
+  })
+
+  it('offers "I\'m leaving" after someone arrived, even past midnight, and nothing after they left', () => {
+    expect(checkInStep(checked(at(14)), at(15))).toBe('leave')
+    expect(checkInStep(checked(at(23)), at(1, 0, 28))).toBe('leave')
+    expect(checkInStep(checked(at(14), at(15)), at(16))).toBeNull()
+  })
+
+  it('says who arrived and when, and how long they stayed', () => {
+    expect(checkInText(checked(null))).toBeNull()
+    expect(checkInText(checked(at(14, 2)))).toBe(`AL arrived at ${timeLabel(at(14, 2).toISOString())}`)
+    expect(checkInText(checked(at(14, 2), at(14, 50)))).toBe(
+      `AL arrived at ${timeLabel(at(14, 2).toISOString())}, left at ${timeLabel(at(14, 50).toISOString())} (48 min)`,
+    )
+  })
+
+  it('still reads well for a removed teammate and a very short stop', () => {
+    expect(checkInText({ ...checked(at(14)), arrived_by_name: null })).toBe(`Arrived at ${timeLabel(at(14).toISOString())}`)
+    expect(checkInText(checked(at(14), at(14)))).toMatch(/\(under a minute\)$/)
   })
 })

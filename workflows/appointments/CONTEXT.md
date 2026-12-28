@@ -34,6 +34,7 @@ booking that lands between a check and a save is still refused.
 | 4. Book (assistant) | Refuses a proposal that overlaps, naming what is in the way. Checks again when the person confirms | Proposes a booking | Confirms or ignores the proposal |
 | 5. Move | Saves the new time only if nothing live overlaps it, leaving the appointment itself out | None | Picks a new date, time and length |
 | 6. Change status | Cancelling, completing, no-show and confirming always save. Turning a cancelled appointment back on saves only if its time is free | None | Picks the status |
+| 7. Check in and leave | On the phone, saves who arrived, when, and where if they allow it; then when they left. A check-in made by mistake can be taken back | None | Taps "I'm here", then "I'm leaving" |
 
 ## Rules
 
@@ -57,10 +58,21 @@ caught. One screen break (the status not put back after a refusal) was missed at
 | 11 | A refused or unconfirmed status change puts the saved status back and names the appointment | App only |
 | 12 | A double-click books or moves once. The screen never retries a change it couldn't confirm | App only |
 | 13 | A change can say what status it expects to find (`was`). When the appointment has moved on since, it is refused and nothing changes | "PATCH /appointments/:id does not confirm a booking that was cancelled since the alert" in [calendars.test.ts](../../server/routes/calendars.test.ts) |
+| 14 | The first arrival is kept. Tapping again changes nothing | "keeps the first arrival when someone taps again" in [visit-check-in.test.ts](../../server/routes/visit-check-in.test.ts) |
+| 15 | The place is optional. Saying no, having location off, or a phone that can't find itself never stops a check-in | "works without a place" in [visit-check-in.test.ts](../../server/routes/visit-check-in.test.ts); [where.test.ts](../../mobile/lib/where.test.ts) |
+| 16 | The phone reads its place only when the person taps "I'm here", never in the background | "never reads the place when the person says no" in [where.test.ts](../../mobile/lib/where.test.ts); `app.json` asks for location only while the app is in use |
+| 17 | Half a place, or one that isn't on the map, is refused and nothing is saved | "refuses half a place and a place that is not on the map" in [visit-check-in.test.ts](../../server/routes/visit-check-in.test.ts) |
+| 18 | A cancelled appointment can't be checked in to, and nobody can leave a visit no one arrived at | "refuses a cancelled visit" and "refuses to leave a visit nobody arrived at" in [visit-check-in.test.ts](../../server/routes/visit-check-in.test.ts) |
+| 19 | Taking back a check-in also removes the saved place | "takes back a check-in made by mistake, place included" in [visit-check-in.test.ts](../../server/routes/visit-check-in.test.ts) |
+| 20 | Another business's appointment is not found | "does not find a visit of another business" in [visit-check-in.test.ts](../../server/routes/visit-check-in.test.ts) |
+| 21 | The phone offers "I'm here" only on the day of the visit | "offers "I'm here" all day long on the day of the visit" in [appointments.test.ts](../../mobile/lib/appointments.test.ts) |
+| 22 | The website's agenda shows who arrived, when, how it ended and a map link when a place was saved | [check-in.test.ts](../../src/features/calendars/check-in.test.ts) |
 
 ## Outputs
 
-- One row per appointment in `appointments`, with its calendar, times and status.
+- One row per appointment in `appointments`, with its calendar, times and status. After a check-in it also holds who
+  arrived, when they arrived and left, and the place if they allowed it. The place stays inside the business: the
+  public booking page and the shared Today feed don't carry it.
 
 ## When something goes wrong
 
@@ -73,7 +85,7 @@ caught. One screen break (the status not put back after a refusal) was missed at
 
 ## Check
 
-- Automated: `npx vitest run server/routes/appointment-edits.test.ts server/routes/calendars.test.ts server/routes/public-booking.test.ts`
+- Automated: `npx vitest run server/routes/appointment-edits.test.ts server/routes/calendars.test.ts server/routes/public-booking.test.ts server/routes/visit-check-in.test.ts mobile/lib/appointments.test.ts mobile/lib/where.test.ts src/features/calendars/check-in.test.ts`
 - In the app: on the demo's Calendars page, book over an existing appointment. The window stays open and names it.
   Move the time to right after it and it books. Use Change time on another appointment the same way.
 - A person checks: whether a calendar should ever allow overlaps (group sessions, rooms or a "book anyway" choice).
@@ -86,5 +98,7 @@ caught. One screen break (the status not put back after a refusal) was missed at
 - Staff bookings and moves ignore the calendar's buffer, open hours and notice. Only the public page and the
   customer-chat AI use them.
 - No group sessions or parallel bookings on one calendar.
-- Change time is on the agenda view only, not the month view.
+- Change time and check-ins are on the agenda view only, not the month view.
+- Checking in is on the phone only. The website shows it.
+- A check-in is one moment. There is no live tracking of where staff are.
 - Staff bookings don't start the "appointment booked" automation. That is its own backlog item.
