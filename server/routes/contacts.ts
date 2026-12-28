@@ -112,6 +112,10 @@ const contactStateSchema = z.object({ state: z.string().trim().nullable() })
 // The key must be present. Contract: workflows/contact-owner/CONTEXT.md
 const contactOwnerSchema = z.object({ ownerId: z.string().trim().min(1).nullable() })
 
+// Who sent this contact: another contact here, or null for nobody.
+// The key must be present. Contract: workflows/contact-referral/CONTEXT.md
+const referrerSchema = z.object({ contactId: z.string().trim().min(1).nullable() })
+
 // A person opts the contact's main phone or main email out. Contract: workflows/opt-outs/CONTEXT.md
 const optOutSchema = z.object({ channel: z.enum(['sms', 'email']) })
 
@@ -225,7 +229,8 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
     if (!contact) return c.json({ error: 'not found' }, 404)
     const timeline = await new TimelineRepo(deps.db, loc).listByContact(contact.id)
     const opt_outs = await new OptOutsRepo(deps.db, loc).listFor(contact.phones ?? [], contact.emails ?? [])
-    return c.json({ contact, timeline, opt_outs })
+    const referrals = await repo.referrals(contact)
+    return c.json({ contact, timeline, opt_outs, referrals })
   })
 
   // A person opts the contact's main phone or main email out of marketing messages, or undoes an opt-out a
@@ -353,6 +358,19 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
     if (ownerId && !(await new OperatorsRepo(deps.db).hasAccess(ownerId, loc))) {
       return c.json({ error: 'Pick someone on this team.' }, 400)
     }
+    return c.json({ error: 'not found' }, 404)
+  })
+
+  // Set (or clear) who sent this contact. A person picks it; NOT an AI tool.
+  // Contract: workflows/contact-referral/CONTEXT.md
+  app.put('/:id/referrer', zValidator('json', referrerSchema), async (c) => {
+    const { contactId } = c.req.valid('json')
+    const id = c.req.param('id')
+    if (contactId === id) return c.json({ error: 'A contact cannot refer themselves.' }, 400)
+    const repo = new ContactsRepo(deps.db, c.get('locationId'))
+    const contact = await repo.setReferrer(id, contactId)
+    if (contact) return c.json({ ok: true, contact })
+    if (await repo.get(id)) return c.json({ error: 'Pick a contact from this business.' }, 400)
     return c.json({ error: 'not found' }, 404)
   })
 

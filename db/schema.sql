@@ -82,6 +82,13 @@ CREATE TABLE IF NOT EXISTS contacts_kept_separate (
 -- person as no longer on the team. See workflows/contact-owner/CONTEXT.md.
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_id text REFERENCES operators(id) ON DELETE SET NULL;
 
+-- The contact who sent this one, picked by a person. Null = nobody recorded.
+-- The repo only accepts a live contact of the same location, never the contact
+-- itself, and a merge moves it along. See workflows/contact-referral/CONTEXT.md.
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS referred_by text REFERENCES contacts(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS contacts_referred_by ON contacts (location_id, referred_by)
+  WHERE referred_by IS NOT NULL;
+
 -- Operator-defined custom field *definitions* (the GHL "Custom Fields" settings
 -- area). Each row is a field the operator added to their contact records: a
 -- stable `key` (slug, never changes once created), a display `label`, a `type`

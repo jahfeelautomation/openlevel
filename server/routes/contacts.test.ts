@@ -35,12 +35,14 @@ test('get returns the contact with its timeline, both location-scoped', async ()
   db.enqueue([{ id: 'c1', name: 'Bob' }]) // get
   db.enqueue([{ id: 't1', type: 'message' }]) // listByContact
   db.enqueue([]) // opt-outs for its numbers and emails
+  db.enqueue([]) // who sent it, and who it sent
   const res = await harness(db).request('/c1')
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({
     contact: { id: 'c1', name: 'Bob' },
     timeline: [{ id: 't1', type: 'message' }],
     opt_outs: [],
+    referrals: { by: null, sent: [] },
   })
   expect(db.calls.every((call) => call.params.includes('locA'))).toBe(true)
 })

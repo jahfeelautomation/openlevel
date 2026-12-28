@@ -18,6 +18,8 @@ export interface Contact {
   match_key: string | null
   /** The contact this one was merged into. Null for every contact still in use. */
   merged_into?: string | null
+  /** The contact who sent this one. Null when nobody is recorded. */
+  referred_by?: string | null
   created_at: string
   updated_at: string
   /** Soft-delete stamp: null = live (in the book); a timestamp = archived
@@ -101,6 +103,11 @@ const joined = (column: 'phones' | 'emails' | 'tags') => `(
     SELECT u.x, min(u.ord) AS ord
       FROM unnest(COALESCE(k.${column}, '{}') || COALESCE(p.${column}, '{}')) WITH ORDINALITY u(x, ord)
      GROUP BY u.x) d)`
+
+type Referral = { id: string; name: string | null }
+
+/** Who sent a contact, and who that contact has sent. */
+export type Referrals = { by: Referral | null; sent: Referral[] }
 
 export class ContactsRepo extends LocationScopedRepo {
   /**
@@ -226,6 +233,10 @@ export class ContactsRepo extends LocationScopedRepo {
        ), earlier AS (
          UPDATE contacts SET merged_into = $2
           WHERE location_id = $1 AND merged_into = $3 AND EXISTS (SELECT 1 FROM pair)
+       ), referred AS (
+         UPDATE contacts SET referred_by = $2
+          WHERE location_id = $1 AND referred_by = $3 AND id NOT IN ($2, $3)
+            AND merged_into IS DISTINCT FROM $3 AND EXISTS (SELECT 1 FROM pair)
        ), ${moves.join(', ')}, logged AS (
          INSERT INTO timeline_events (id, location_id, contact_id, type, payload, actor_type, actor_id)
          SELECT $4, $1, $2, 'contact_merged',
@@ -244,6 +255,7 @@ export class ContactsRepo extends LocationScopedRepo {
                  WHERE f.value NOT IN ('null'::jsonb, '""'::jsonb)),
               external_ids = COALESCE(p.external_ids, '{}') || COALESCE(k.external_ids, '{}'),
               state = COALESCE(k.state, p.state), owner_id = COALESCE(k.owner_id, p.owner_id),
+              referred_by = COALESCE(NULLIF(k.referred_by, $3), NULLIF(p.referred_by, $2)),
               match_key = COALESCE(k.match_key, p.match_key),
               created_at = LEAST(k.created_at, p.created_at), updated_at = now()
          FROM pair p JOIN hidden h ON h.id = p.id
@@ -547,6 +559,36 @@ export class ContactsRepo extends LocationScopedRepo {
       [ownerId, id],
     )
     return rows[0]
+  }
+
+  /** Set or clear who sent this contact. The referrer must be another contact in
+   *  use in this location, checked in the same statement. undefined = contact not
+   *  in this location, or no such referrer; nothing is changed either way. */
+  async setReferrer(id: string, referrerId: string | null): Promise<Contact | undefined> {
+    const rows = await this.scopedWrite<Contact>(
+      `UPDATE contacts SET referred_by = $2::text, updated_at = now()
+        WHERE location_id = $1 AND id = $3
+          AND ($2::text IS NULL OR (id <> $2::text AND EXISTS (
+                SELECT 1 FROM contacts r
+                 WHERE r.location_id = $1 AND r.id = $2::text AND r.merged_into IS NULL)))
+        RETURNING *`,
+      [referrerId, id],
+    )
+    return rows[0]
+  }
+
+  /** Who sent this contact, and the contacts in the book this one has sent. */
+  async referrals(contact: Pick<Contact, 'id' | 'referred_by'>): Promise<Referrals> {
+    const rows = await this.db.query<{ id: string; name: string | null; sent: boolean }>(
+      `SELECT id, name, referred_by IS NOT DISTINCT FROM $2::text AS sent FROM contacts
+        WHERE location_id = $1
+          AND (id = $3::text OR (referred_by = $2::text AND archived_at IS NULL AND merged_into IS NULL))
+        ORDER BY created_at DESC, id`,
+      [this.locationId, contact.id, contact.referred_by ?? null],
+    )
+    const person = ({ id, name }: { id: string; name: string | null }) => ({ id, name })
+    const by = rows.find((r) => r.id === contact.referred_by)
+    return { by: by ? person(by) : null, sent: rows.filter((r) => r.sent).map(person) }
   }
 
   /** Strip a tag from one contact, idempotently — removing an absent tag is a
