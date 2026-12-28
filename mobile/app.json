@@ -34,6 +34,7 @@
     },
     "plugins": [
       "./plugins/live-alerts",
+      "./plugins/unused-permissions",
       "./plugins/dark-pop-ups",
       "expo-router",
       [
