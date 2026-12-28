@@ -18,7 +18,7 @@ Two ways out. Most changes go over the air. A new build is only for native chang
 2. Release from a fresh clone of `master` with `git clone -c core.autocrlf=false`, then `npm ci` in `mobile/`. Never from a working folder: on Windows the build tool uploads ignored files too, such as `google-services.json` and old build output.
 3. Set `EXPO_PUBLIC_API_URL` to the live address and run `npx expo export --clear`. The built files must hold the live address and no test address.
 4. Publish with `eas update --channel production --skip-bundler`. The runtime version it prints must be the one inside the installed apps. If it is not, the update reaches nobody.
-5. iPhone build: `eas build --platform ios --profile ios-testflight --non-interactive`.
+5. iPhone build. First push the commit to a branch named `ios-rehearsal/<name>`. `.github/workflows/ios-rehearsal.yml` then compiles it on a free Mac with the same npm and Xcode. Only when that passes, and the owner has agreed to spend a build: `eas build --platform ios --profile ios-testflight --non-interactive`.
 6. Android build: made on your own computer with `expo prebuild` and Gradle, signed with the app's own key. Delete the old generated bundle first, because Gradle keeps it even when the address changed.
 
 ## Rules

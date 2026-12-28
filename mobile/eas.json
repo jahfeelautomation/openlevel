@@ -8,7 +8,7 @@
       "distribution": "store",
       "autoIncrement": true,
       "ios": {
-        "image": "macos-sequoia-15.6-xcode-26.0"
+        "image": "sdk-57"
       },
       "env": {
         "NODE_ENV": "production",

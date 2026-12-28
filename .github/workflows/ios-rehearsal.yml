@@ -1,0 +1,52 @@
+name: ios-rehearsal
+
+# Compiles the iPhone app the way the paid build does, for free: same install, same Xcode, no signing.
+# It must pass before a paid build is started (workflows/app-release/CONTEXT.md).
+on:
+  push:
+    branches:
+      - "ios-rehearsal/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      NODE_ENV: production
+      EXPO_PUBLIC_API_URL: https://openlevel.jahfeelautomation.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.1"
+      - name: Install with the npm the build server uses
+        run: |
+          npm install -g npm@10.9.8
+          npm ci
+      - name: Make the iPhone project
+        run: npx expo prebuild --platform ios --no-install
+      - name: Install the native packages
+        run: pod install
+        working-directory: mobile/ios
+      - name: Compile the app and its widget
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -workspace OpenLevel.xcworkspace -scheme OpenLevel -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -40; tail -40 build.log; exit 1; }
+      - name: Check what came out
+        working-directory: mobile/ios/build/Build/Products/Release-iphoneos
+        run: |
+          ls OpenLevel.app/PlugIns
+          test -s OpenLevel.app/main.jsbundle
+          test "$(grep -c openlevel.jahfeelautomation.com OpenLevel.app/main.jsbundle)" -ge 1
+          /usr/libexec/PlistBuddy -c Print OpenLevel.app/Info.plist | grep -E "BundleIdentifier|UsageDescription|LiveActivities"
