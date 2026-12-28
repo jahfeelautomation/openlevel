@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform, Alert } from 'react-native'
+import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Alert } from 'react-native'
 import { Redirect, useRouter } from 'expo-router'
 import { useSession } from './ctx'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -57,7 +57,7 @@ export default function LoginScreen() {
   return (
     <SafeAreaView className="flex-1 bg-zinc-950">
       <KeyboardAvoidingView 
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         className="flex-1 justify-center px-6"
       >
         <View className="items-center mb-10">

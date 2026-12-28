@@ -9,6 +9,7 @@ import { PickContact } from '@/components/pick-contact'
 import { Button, Card, Empty, errorText, Heading, Icon, Problem, pull, Screen, useLoad } from '@/components/ui'
 import { api } from '@/lib/api'
 import { dayLabel } from '@/lib/format'
+import { reviewer } from '@/lib/reviews'
 
 type Review = { id: string; rating: number; body: string | null; author: string | null; source: string; created_at: string }
 type Reviews = { reviews: Review[]; stats: { average: number; total: number } }
@@ -63,7 +64,7 @@ export default function ReviewsScreen() {
               <Text className="text-zinc-400 text-sm">{dayLabel(item.created_at)}</Text>
             </View>
             {item.body ? <Text className="text-white text-base mb-2">{item.body}</Text> : null}
-            <Text className="text-zinc-400 text-sm">{[item.author || 'No name', item.source].join(' on ')}</Text>
+            <Text className="text-zinc-400 text-sm">{reviewer(item)}</Text>
           </Card>
         )}
         ListEmptyComponent={<Empty icon={icons.star} text="No reviews yet. Ask a happy customer for the first one." />}

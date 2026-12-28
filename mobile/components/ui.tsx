@@ -2,13 +2,13 @@ import { useFocusEffect, useRouter } from 'expo-router'
 import { SymbolView, type SymbolViewProps } from 'expo-symbols'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput,
+  ActivityIndicator, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, Text, TextInput,
   View, type TextInputProps,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useAppLock } from '@/lib/lock-context'
 import { icons } from './icons'
-import { waitToOpen } from '@/lib/sheets'
+
+export { Sheet } from './sheet'
 
 export const LIME = '#d5eca2'
 export type IconName = SymbolViewProps['name']
@@ -106,7 +106,7 @@ export function Screen({
         </Text>
         {right}
       </View>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <KeyboardAvoidingView className="flex-1" behavior="padding">
         {!ready ? (
           <Waiting on={on} />
         ) : scroll ? (
@@ -266,49 +266,5 @@ export function Choices<T extends string>({
         )
       })}
     </ScrollView>
-  )
-}
-
-let sheetClosedAt = 0
-
-/** A panel that slides up from the bottom. */
-export function Sheet({
-  open, title, onClose, children,
-}: {
-  open: boolean
-  title: string
-  onClose: () => void
-  children: ReactNode
-}) {
-  const insets = useSafeAreaInsets()
-  const { locked } = useAppLock()
-  const wanted = open && !locked
-  const [ready, setReady] = useState(false)
-  useEffect(() => {
-    if (!wanted) return
-    const timer = setTimeout(() => setReady(true), waitToOpen(Platform.OS, sheetClosedAt, Date.now()))
-    return () => {
-      clearTimeout(timer)
-      setReady(false)
-      sheetClosedAt = Date.now()
-    }
-  }, [wanted])
-  return (
-    <Modal visible={wanted && ready} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <Pressable className="flex-1 bg-black/60" accessibilityLabel="Close" onPress={onClose} />
-        <View className="bg-zinc-950 border-t border-zinc-800 max-h-[80%]">
-          <Text className="text-white text-lg font-bold px-4 pt-4 pb-2" accessibilityRole="header">
-            {title}
-          </Text>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 16 }}
-          >
-            {children}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
   )
 }

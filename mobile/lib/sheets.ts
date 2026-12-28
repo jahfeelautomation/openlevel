@@ -3,3 +3,35 @@ const SLIDE_AWAY_MS = 500
 /** iPhones can freeze when a sheet opens while another is still closing, so the next one waits its turn. */
 export const waitToOpen = (os: string, closedAt: number, now: number) =>
   os === 'ios' ? Math.max(0, closedAt + SLIDE_AWAY_MS - now) : 0
+
+type OpenSheet<T> = { id: string; content: T }
+
+/** The sheets open right now, oldest first, so the newest is drawn on top. */
+export class SheetStack<T> {
+  private sheets: OpenSheet<T>[] = []
+  private watchers = new Set<() => void>()
+
+  open = () => this.sheets
+
+  watch = (tell: () => void) => {
+    this.watchers.add(tell)
+    return () => { this.watchers.delete(tell) }
+  }
+
+  show(id: string, content: T) {
+    const now = this.sheets.find((sheet) => sheet.id === id)
+    if (!now) return this.change([...this.sheets, { id, content }])
+    if (now.content === content) return
+    this.change(this.sheets.map((sheet) => (sheet === now ? { id, content } : sheet)))
+  }
+
+  hide(id: string) {
+    const left = this.sheets.filter((sheet) => sheet.id !== id)
+    if (left.length !== this.sheets.length) this.change(left)
+  }
+
+  private change(sheets: OpenSheet<T>[]) {
+    this.sheets = sheets
+    this.watchers.forEach((tell) => tell())
+  }
+}
