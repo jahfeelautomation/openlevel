@@ -60,15 +60,16 @@ export default function AppointmentScreen() {
   const [picking, setPicking] = useState(false)
   const [start, setStart] = useState<Date | null>(null)
   const [length, setLength] = useState('60')
-  const [busy, setBusy] = useState(false)
+  // Which button is working, so only that one shows it.
+  const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
 
   const visit = on.data?.appointment
   const contact = on.data?.contact
   const place = visit?.location_text?.trim()
 
-  const run = async (change: () => Promise<unknown>) => {
-    setBusy(true)
+  const run = async (button: string, change: () => Promise<unknown>) => {
+    setBusy(button)
     setProblem(null)
     try {
       await change()
@@ -78,33 +79,33 @@ export default function AppointmentScreen() {
     } catch (e) {
       setProblem(errorText(e))
     } finally {
-      setBusy(false)
+      setBusy(null)
       on.reload()
     }
   }
 
   // `was` makes the server refuse if someone else changed the booking first.
-  const save = (patch: object) => run(() => api.change(loc, 'PATCH', `/calendars/appointments/${id}`, { ...patch, was: visit?.status }))
+  const save = (button: string, patch: object) => run(button, () => api.change(loc, 'PATCH', `/calendars/appointments/${id}`, { ...patch, was: visit?.status }))
 
   // The phone's place is read only here, when someone taps the button.
-  const arrive = () => run(async () => {
+  const arrive = () => run('visit', async () => {
     const here = await placeNow(
       () => Location.requestForegroundPermissionsAsync(),
       () => Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
     )
     await api.change(loc, 'POST', `/calendars/appointments/${id}/arrive`, here)
   })
-  const leave = () => run(() => api.change(loc, 'POST', `/calendars/appointments/${id}/leave`))
+  const leave = () => run('visit', () => api.change(loc, 'POST', `/calendars/appointments/${id}/leave`))
   const undoArrive = () => Alert.alert('Take back this check-in?', 'The times and the place saved with it are removed.', [
     { text: 'Keep it', style: 'cancel' },
-    { text: 'Take it back', style: 'destructive', onPress: () => void run(() => api.change(loc, 'DELETE', `/calendars/appointments/${id}/arrive`)) },
+    { text: 'Take it back', style: 'destructive', onPress: () => void run('visit', () => api.change(loc, 'DELETE', `/calendars/appointments/${id}/arrive`)) },
   ])
 
   const step = (status: AppointmentStatus) => {
-    if (status !== 'cancelled') return void save({ status })
+    if (status !== 'cancelled') return void save(status, { status })
     Alert.alert('Cancel this appointment?', 'The time opens up again for someone else.', [
       { text: 'Keep it', style: 'cancel' },
-      { text: 'Cancel it', style: 'destructive', onPress: () => void save({ status }) },
+      { text: 'Cancel it', style: 'destructive', onPress: () => void save(status, { status }) },
     ])
   }
 
@@ -141,7 +142,7 @@ export default function AppointmentScreen() {
 
           {checkInStep(visit, new Date()) === 'arrive' && (
             <>
-              <Button title="I'm here" busy={busy} className="mt-3" onPress={arrive} />
+              <Button title="I'm here" busy={busy === 'visit'} disabled={busy !== null} className="mt-3" onPress={arrive} />
               <Text className="text-zinc-400 text-sm mt-2">Saves the time, and where you are if you allow it.</Text>
             </>
           )}
@@ -149,7 +150,7 @@ export default function AppointmentScreen() {
             <>
               <Heading>Check-in</Heading>
               <Card><Text className="text-white text-base">{checkInText(visit)}</Text></Card>
-              {checkInStep(visit, new Date()) === 'leave' && <Button title="I'm leaving" busy={busy} className="mt-3" onPress={leave} />}
+              {checkInStep(visit, new Date()) === 'leave' && <Button title="I'm leaving" busy={busy === 'visit'} disabled={busy !== null} className="mt-3" onPress={leave} />}
               {visit.arrived_lat !== null && visit.arrived_lng !== null && (
                 <Row title="See where on a map" icon={icons.home} onPress={() => openMap(`${visit.arrived_lat},${visit.arrived_lng}`)} />
               )}
@@ -178,7 +179,7 @@ export default function AppointmentScreen() {
             />
           )}
           {nextSteps(visit, new Date()).map((status) => (
-            <Button key={status} title={STEP[status]} tone={status === 'cancelled' ? 'danger' : status === 'no_show' ? 'quiet' : 'main'} busy={busy} onPress={() => step(status)} className="mt-3" />
+            <Button key={status} title={STEP[status]} tone={status === 'cancelled' ? 'danger' : status === 'no_show' ? 'quiet' : 'main'} busy={busy === status} disabled={busy !== null} onPress={() => step(status)} className="mt-3" />
           ))}
 
           <Sheet open={moving} title="Move it" onClose={() => setMoving(false)}>
@@ -188,10 +189,10 @@ export default function AppointmentScreen() {
             <Problem text={problem} />
             <Button
               title="Move it"
-              busy={busy}
-              disabled={!start}
+              busy={busy === 'move'}
+              disabled={!start || busy !== null}
               className="mt-4"
-              onPress={() => save({ startsAt: start!.toISOString(), endsAt: new Date(start!.getTime() + Number(length) * 60_000).toISOString() })}
+              onPress={() => save('move', { startsAt: start!.toISOString(), endsAt: new Date(start!.getTime() + Number(length) * 60_000).toISOString() })}
             />
           </Sheet>
 
@@ -199,7 +200,7 @@ export default function AppointmentScreen() {
             <Choices
               options={teamChoices(on.data!.team)}
               value={visit.assignee ?? ''}
-              onChange={(who) => void run(() => api.change(loc, 'PUT', `/calendars/appointments/${id}/assignee`, { assigneeId: who || null }))}
+              onChange={(who) => void run('person', () => api.change(loc, 'PUT', `/calendars/appointments/${id}/assignee`, { assigneeId: who || null }))}
             />
             <Problem text={problem} />
           </Sheet>
