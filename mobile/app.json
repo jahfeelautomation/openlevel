@@ -34,6 +34,7 @@
     },
     "plugins": [
       "./plugins/live-alerts",
+      "./plugins/dark-pop-ups",
       "expo-router",
       [
         "expo-splash-screen",
