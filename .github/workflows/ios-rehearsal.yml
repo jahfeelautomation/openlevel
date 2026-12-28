@@ -1,0 +1,102 @@
+name: ios-rehearsal
+
+# Compiles the iPhone app the way the paid build does, for free: same install, same Xcode, no signing.
+# It must pass before a paid build is started (workflows/app-release/CONTEXT.md).
+on:
+  push:
+    branches:
+      - "ios-rehearsal/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      NODE_ENV: production
+      EXPO_PUBLIC_API_URL: https://openlevel.jahfeelautomation.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.1"
+      - name: Install with the npm the build server uses
+        run: |
+          npm install -g npm@10.9.8
+          npm ci
+      - name: Make the iPhone project
+        run: npx expo prebuild --platform ios --no-install
+      - name: Install the native packages
+        run: pod install
+        working-directory: mobile/ios
+      - name: Compile the app and its widget
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -workspace OpenLevel.xcworkspace -scheme OpenLevel -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -40; tail -40 build.log; exit 1; }
+      - name: Check what came out
+        working-directory: mobile/ios/build/Build/Products/Release-iphoneos
+        run: |
+          ls OpenLevel.app/PlugIns
+          test -s OpenLevel.app/main.jsbundle
+          test "$(grep -c openlevel.jahfeelautomation.com OpenLevel.app/main.jsbundle)" -ge 1
+          /usr/libexec/PlistBuddy -c Print OpenLevel.app/Info.plist | grep -E "BundleIdentifier|UsageDescription|LiveActivities"
+          for key in $(node -p "Object.keys(require('$GITHUB_WORKSPACE/mobile/plugins/unused-permissions.json')).join(' ')"); do
+            /usr/libexec/PlistBuddy -c "Print :$key" OpenLevel.app/Info.plist
+          done
+
+  # Opens the app on a simulated iPhone: a crash at the start shows here, not after a paid build.
+  open:
+    runs-on: macos-26
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      NODE_ENV: production
+      EXPO_PUBLIC_API_URL: https://openlevel.jahfeelautomation.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.1"
+      - run: |
+          npm install -g npm@10.9.8
+          npm ci
+          npx expo prebuild --platform ios --no-install
+      - run: pod install
+        working-directory: mobile/ios
+      - name: Compile for the simulated iPhone
+        working-directory: mobile/ios
+        run: |
+          xcodebuild -workspace OpenLevel.xcworkspace -scheme OpenLevel -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -40; tail -40 build.log; exit 1; }
+      - name: Open it, close it, open it again
+        working-directory: mobile/ios
+        run: |
+          id=$(xcrun simctl list devices available -j | node -e "const d=JSON.parse(require('fs').readFileSync(0)).devices;console.log(Object.entries(d).filter(([k])=>k.includes('iOS')).flatMap(([,v])=>v).filter(x=>x.name.startsWith('iPhone')).pop().udid)")
+          xcrun simctl list devices | grep "$id"
+          xcrun simctl bootstatus "$id" -b > /dev/null
+          xcrun simctl install "$id" build/Build/Products/Release-iphonesimulator/OpenLevel.app
+          for round in 1 2; do
+            pid=$(xcrun simctl launch "$id" com.jahfeelautomation.openlevel | awk '{print $NF}')
+            sleep 40
+            xcrun simctl io "$id" screenshot "$RUNNER_TEMP/open-$round.png"
+            ps -p "$pid" > /dev/null || { echo "The app closed by itself"; cat ~/Library/Logs/DiagnosticReports/OpenLevel*.ips | head -c 6000; exit 1; }
+            xcrun simctl terminate "$id" com.jahfeelautomation.openlevel
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/open-*.png
