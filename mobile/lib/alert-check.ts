@@ -56,3 +56,6 @@ export function sentText({ sent, problem }: { phones: number; sent: number; prob
   if (problem === 'DeviceNotRegistered') return 'This phone was signed up and then dropped. Sign out and back in.'
   return `The alert was not sent. Reason: ${problem ?? 'unknown'}.`
 }
+
+/** Google delivers alerts to a pretend Android phone too; Apple's simulator gets none. */
+export const canGetAlerts = (os: string, realPhone: boolean) => os === 'android' || (os === 'ios' && realPhone)

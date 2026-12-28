@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { Linking, Platform, Text, View } from 'react-native'
 import { icons } from '@/components/icons'
 import { Button, Card, errorText, Icon, Problem, Screen, useLoad } from '@/components/ui'
-import { checkAlerts, sentText, type PhoneState } from '@/lib/alert-check'
+import { canGetAlerts, checkAlerts, sentText, type PhoneState } from '@/lib/alert-check'
 import { api } from '@/lib/api'
 import { registerForPushNotificationsAsync } from '@/lib/push'
 
@@ -22,7 +22,7 @@ async function look(): Promise<PhoneState & { token: string | null }> {
   const allowed = web ? null : await Notifications.getPermissionsAsync()
   const channels = Platform.OS === 'android' ? await Notifications.getNotificationChannelsAsync() : []
   return {
-    realPhone: !web && Device.isDevice,
+    realPhone: canGetAlerts(Platform.OS, Device.isDevice),
     online,
     allowed: !!allowed?.granted,
     sound: allowed?.ios ? allowed.ios.allowsSound !== false : true,

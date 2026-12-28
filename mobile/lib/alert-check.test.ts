@@ -1,4 +1,4 @@
-import { checkAlerts, sentText } from './alert-check'
+import { canGetAlerts, checkAlerts, sentText } from './alert-check'
 
 const good = { realPhone: true, online: true, allowed: true, sound: true, mutedKinds: [], registered: true }
 
@@ -36,5 +36,17 @@ describe('sentText', () => {
     expect(sentText({ phones: 1, sent: 0, problem: 'not_set_up' })).toContain('server')
     expect(sentText({ phones: 1, sent: 0, problem: 'DeviceNotRegistered' })).toContain('Sign out')
     expect(sentText({ phones: 1, sent: 0, problem: 'SomethingNew' })).toContain('SomethingNew')
+  })
+})
+
+describe('which devices can get alerts', () => {
+  it.each([
+    ['ios', true, true],
+    ['ios', false, false],
+    ['android', true, true],
+    ['android', false, true],
+    ['web', true, false],
+  ])('%s, real phone %s: %s', (os, realPhone, can) => {
+    expect(canGetAlerts(os, realPhone)).toBe(can)
   })
 })

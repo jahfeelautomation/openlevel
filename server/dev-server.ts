@@ -10,7 +10,7 @@ import { type ClaudeClient, handleAgentReply } from './jobs/agent-reply'
 import { handleNotify } from './jobs/notify'
 import { dispatchWorkflowEvent } from './jobs/workflow-dispatcher'
 import { inboundMessageEvent } from './lib/event-key'
-import type { PushSender } from './notifications/expo-push'
+import { type PushSender, sendExpoPush } from './notifications/expo-push'
 import type { Notify } from './notifications/people-alerts'
 import { runWorkflow } from './jobs/workflow-runner'
 import { startNotifySweeper } from './jobs/notify-sweeper'
@@ -149,8 +149,11 @@ async function prerunWelcomeWorkflow(db: PgliteDatabase): Promise<void> {
   }
 }
 
-/** Alerts fill the bell here but never leave this machine. */
-const noPhones: PushSender = async (messages) => messages.map(() => ({ status: 'ok', id: 'dev' }))
+/** Alerts fill the bell here but never leave this machine, unless DEV_REAL_ALERTS=1 sends them to phones signed in here. */
+const phones: PushSender =
+  process.env.DEV_REAL_ALERTS === '1'
+    ? (messages) => sendExpoPush(messages)
+    : async (messages) => messages.map(() => ({ status: 'ok', id: 'dev' }))
 
 async function main() {
   const pg = new PGlite() // in-memory; fresh on every boot
@@ -163,9 +166,9 @@ async function main() {
 
   await seedDatabase(db)
   await prerunWelcomeWorkflow(db)
-  const notify: Notify = (alert) => handleNotify({ db, push: noPhones }, { alert })
+  const notify: Notify = (alert) => handleNotify({ db, push: phones }, { alert })
   startWorkflowSweeper({ db, notify })
-  startNotifySweeper([() => sendReminders({ db, push: noPhones })])
+  startNotifySweeper([() => sendReminders({ db, push: phones })])
 
   const app = createApp({
     db,
@@ -176,18 +179,18 @@ async function main() {
     sendMessage: devSendMessage,
     campaignSenders: devCampaignSenders,
     siteStats: demoSiteStats,
-    push: noPhones,
+    push: phones,
     // No pg-boss against pglite — run the dispatch in-process so triggers fire
     // right here. The sweeper above continues runs after their `wait` steps.
     dispatch: async (e) => {
       await dispatchWorkflowEvent({ db }, e)
-      await handleNotify({ db, push: noPhones }, { event: e })
+      await handleNotify({ db, push: phones }, { event: e })
     },
     notify,
     // Production queues this job. Here it runs right away.
     onInbound: async (e) => {
       await handleAgentReply({ db, claude: devClaude, sendMessage: devSendMessage, notify }, e)
-      await handleNotify({ db, push: noPhones }, { event: inboundMessageEvent(e) })
+      await handleNotify({ db, push: phones }, { event: inboundMessageEvent(e) })
     },
   })
 

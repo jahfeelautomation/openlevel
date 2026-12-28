@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications'
 import * as TaskManager from 'expo-task-manager'
 import { Platform } from 'react-native'
 import { ALERT_BUTTONS, buttonRequest, opensApp, snoozeCopy } from './alert-buttons'
+import { canGetAlerts } from './alert-check'
 import { silentPush, type AlertData, type Cleared } from './alert-route'
 import { api, loadOutbox, saveOutbox } from './api'
 import { createOutbox } from './outbox'
@@ -154,7 +155,7 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
   if (!onPhone) return null
   await setUpButtons()
   if (Platform.OS === 'android') await setUpChannels()
-  if (!Device.isDevice) return null
+  if (!canGetAlerts(Platform.OS, Device.isDevice)) return null
   let { granted, canAskAgain } = await Notifications.getPermissionsAsync()
   if (!granted && canAskAgain) ({ granted } = await Notifications.requestPermissionsAsync())
   if (!granted) return null
