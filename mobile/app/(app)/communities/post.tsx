@@ -8,7 +8,7 @@ import { Text } from '@/components/text'
 import { Button, Card, Field, Heading, Problem, Screen, Sheet, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
 import { api } from '@/lib/api'
-import { ago } from '@/lib/format'
+import { ago, count } from '@/lib/format'
 import type { Detail } from './[id]'
 
 /** One community post: read it, pin it, edit it, and answer in the comments. */
@@ -45,7 +45,7 @@ export default function CommunityPostScreen() {
         <>
           <Card>
             {!!post.title && <Text className="mb-1 text-lg font-bold text-ink">{post.title}</Text>}
-            <Text className="mb-3 text-xs text-slate-500">{[post.pinned && 'Pinned', post.authorName ?? 'No author', ago(post.created_at), `${post.likes} ${post.likes === 1 ? 'like' : 'likes'}`].filter(Boolean).join(', ')}</Text>
+            <Text className="mb-3 text-xs text-slate-500">{[post.pinned && 'Pinned', post.authorName ?? 'No author', ago(post.created_at), count(post.likes, 'like')].filter(Boolean).join(', ')}</Text>
             <Text selectable className="text-sm text-ink">{post.body}</Text>
             <View className="mt-4 flex-row gap-2">
               <Button className="flex-1" title={post.pinned ? 'Unpin' : 'Pin to top'} tone="quiet" busy={busy} onPress={() => void run(() => api.change(loc, 'POST', `${path}/pin`, { pinned: !post.pinned }))} />

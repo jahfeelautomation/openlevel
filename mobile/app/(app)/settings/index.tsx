@@ -2,19 +2,29 @@ import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { Platform } from 'react-native'
 import { Text } from '@/components/text'
+import { Toggle } from '@/components/toggle'
 import { icons } from '@/components/icons'
 import { Button, Card, Heading, Icon, Problem, Row, Screen } from '@/components/ui'
 import { useAppLock } from '@/lib/lock-context'
-import { Toggle } from './alert-settings'
 import { useSession } from '@/app/ctx'
 
-const WORK = [
-  { title: 'Deals', detail: 'Your pipeline, stage by stage', icon: icons.deal, path: '/pipelines' },
-  { title: 'Tasks', detail: 'What is due and what is late', icon: icons.task, path: '/tasks' },
-  { title: 'Calls', detail: 'Missed calls, voicemails and recordings', icon: icons.call, path: '/calls' },
-  { title: 'Reviews', detail: 'Read them and ask for more', icon: icons.star, path: '/reviews' },
-  { title: 'Site stats', detail: 'Who visits your website', icon: icons.stats, path: '/site-stats' },
-  { title: 'Assistant', detail: 'Ask about your business or have it get something ready', icon: icons.draft, path: '/assistant' },
+/** The same pages, in the same order, as the website (src/features/settings/SettingsLayout.tsx). */
+const BUSINESS = [
+  { title: 'AI Agent', detail: 'How the assistant replies and acts', icon: icons.draft, path: '/settings/agent' },
+  { title: 'Payments', detail: 'Connect Stripe or Square', icon: icons.money, path: '/settings/payments' },
+  { title: 'Email & SMS', detail: 'Connect Brevo or Twilio', icon: icons.email, path: '/settings/sending' },
+  { title: 'Social', detail: 'Connect pages and profiles', icon: icons.star, path: '/settings/social' },
+  { title: 'Instagram & Messenger', detail: 'Messages in Conversations', icon: icons.message, path: '/settings/social-inbox' },
+  { title: 'Voice', detail: 'Connect Twilio or Vapi calling', icon: icons.call, path: '/settings/voice' },
+  { title: 'Pipelines', detail: 'Stages a deal moves through', icon: icons.deal, path: '/settings/pipelines' },
+  { title: 'Custom Fields', detail: 'Extra data on every contact', icon: icons.edit, path: '/settings/custom-fields' },
+  { title: 'Custom Values', detail: 'Words you reuse in messages', icon: icons.note, path: '/settings/custom-values' },
+]
+
+const PHONE = [
+  { title: 'Phone & texting', detail: 'Turn calls and texts on or off', icon: icons.message, path: '/settings/phone' },
+  { title: 'Answering calls', detail: 'Hours, voicemail and missed calls', icon: icons.voicemail, path: '/settings/answering' },
+  { title: 'Phone numbers', detail: 'Your Twilio numbers', icon: icons.call, path: '/settings/numbers' },
 ]
 
 const ALERTS = [
@@ -23,13 +33,13 @@ const ALERTS = [
   { title: 'Test my alerts', detail: 'Check this phone and send a real one', icon: icons.problem, path: '/alert-check' },
 ]
 
-export default function MoreScreen() {
+export default function SettingsScreen() {
   const router = useRouter()
   const { operator, signOut } = useSession()
   const lock = useAppLock()
   const [problem, setProblem] = useState<string | null>(null)
 
-  const links = (rows: typeof WORK) =>
+  const links = (rows: typeof ALERTS) =>
     rows.map((row) => (
       <Row
         key={row.path}
@@ -42,7 +52,10 @@ export default function MoreScreen() {
 
   return (
     <Screen title="Settings" top>
-      <Card className="mt-3">{links(WORK)}</Card>
+      <Heading>Business</Heading>
+      <Card>{links(BUSINESS)}</Card>
+      <Heading>Calls and texts</Heading>
+      <Card>{links(PHONE)}</Card>
       <Heading>Alerts</Heading>
       <Card>{links(ALERTS)}</Card>
       <Heading>This phone</Heading>

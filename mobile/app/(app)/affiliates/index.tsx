@@ -1,15 +1,15 @@
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Switch, View } from 'react-native'
+import { View } from 'react-native'
 import { icons } from '@/components/icons'
 import { Text } from '@/components/text'
+import { Toggle } from '@/components/toggle'
 import { Button, Card, Choices, Empty, Field, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
 import { useSession } from '@/app/ctx'
 import { api } from '@/lib/api'
-import { COLORS } from '@/lib/colors'
 import { amountText } from '@/lib/deals'
-import { money } from '@/lib/format'
+import { count, money } from '@/lib/format'
 import { prettyUrl } from '@/lib/sections'
 import { type Program as Rate, rate, rateLabel } from '@/lib/selling'
 
@@ -81,7 +81,7 @@ export default function AffiliatesScreen() {
             <Text className="text-xs font-bold text-slate-500">You owe</Text>
             <Text className="text-2xl font-bold text-ink">{money(data.rollup.owedCents)}</Text>
             <Text className="mt-1 text-xs text-slate-500">
-              {data.rollup.clicks} clicks, {data.rollup.referrals} sales worth {money(data.rollup.salesVolumeCents)}, {money(data.rollup.commissionCents)} earned in all.
+              {count(data.rollup.clicks, 'click')}, {count(data.rollup.referrals, 'sale')} worth {money(data.rollup.salesVolumeCents)}, {money(data.rollup.commissionCents)} earned in all.
             </Text>
           </Card>
           <Button title="Add an affiliate" className="mb-4" onPress={() => { clear(); setPerson({ name: '', email: '', code: '' }) }} />
@@ -90,7 +90,7 @@ export default function AffiliatesScreen() {
             <Row
               key={a.id}
               title={a.name}
-              detail={[a.status !== 'active' && 'Paused', `${a.clicks} clicks`, `${a.referrals} sales`].filter(Boolean).join(' · ')}
+              detail={[a.status !== 'active' && 'Paused', count(a.clicks, 'click'), count(a.referrals, 'sale')].filter(Boolean).join(' · ')}
               right={<Text className="text-sm text-slate-600">{money(a.commission_approved_cents)} owed</Text>}
               onPress={() => router.push(`/affiliates/${a.id}`)}
             />
@@ -107,7 +107,7 @@ export default function AffiliatesScreen() {
             {program.type === 'percent' && (value ?? 0) > 100 && <Text className="mb-3 text-xs text-amber-700">Over 100% pays out more than the sale itself.</Text>}
             <Field label="Page their links open" value={program.landing} onChangeText={(landing) => setProgram({ ...program, landing })} placeholder="https://" keyboardType="url" autoCapitalize="none" autoCorrect={false} />
             <View className="mb-4 flex-row items-center">
-              <Switch accessibilityLabel="Program is active" value={program.active} trackColor={{ true: COLORS.brand[600] }} onValueChange={(active) => setProgram({ ...program, active })} />
+              <Toggle label="Program is active" value={program.active} onChange={(active) => setProgram({ ...program, active })} />
               <Text className="ml-2 text-sm text-slate-600">Program is active</Text>
             </View>
             {!!program.id && <Text className="mb-3 text-xs text-slate-500">A new rate counts for sales you record from now on.</Text>}

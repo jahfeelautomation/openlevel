@@ -1,11 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Switch, View } from 'react-native'
+import { View } from 'react-native'
 import { popUp } from '@/components/ask'
 import type { Contact } from '@/components/contact-form'
 import { Pick } from '@/components/pick'
 import { PickContact } from '@/components/pick-contact'
 import { Text } from '@/components/text'
+import { Toggle } from '@/components/toggle'
 import { Button, Card, Choices, Empty, Field, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
 import { useKeepChanges } from '@/components/use-keep-changes'
@@ -14,7 +15,6 @@ import { api } from '@/lib/api'
 import {
   ACTIONS, actionLabel, draftOf, newDraft, type Plan, type Run, runLabel, type Step, stepBlock, type StepDraft, stepText, stepToSave, triggerText, UNITS, type Workflow,
 } from '@/lib/automations'
-import { COLORS } from '@/lib/colors'
 import { move } from '@/lib/capture'
 import { type Pipeline, stageOptions } from '@/lib/deals'
 import { sinceText } from '@/lib/format'
@@ -108,12 +108,11 @@ export default function AutomationScreen() {
                 <Text className="text-base font-bold text-ink">{live ? 'Live' : 'Draft'}</Text>
                 <Text className="text-xs text-slate-500">{live ? 'It starts by itself.' : 'It does not start until you turn it on.'}</Text>
               </View>
-              <Switch
-                accessibilityLabel="Live"
+              <Toggle
+                label="Live"
                 value={live}
                 disabled={busy || (!live && (!!changed || steps.length === 0))}
-                trackColor={{ true: COLORS.brand[600] }}
-                onValueChange={(next) => (next ? turnOn() : void patch({ status: 'draft' }))}
+                onChange={(next) => (next ? turnOn() : void patch({ status: 'draft' }))}
               />
             </View>
           </Card>

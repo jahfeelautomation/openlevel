@@ -1,18 +1,18 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Switch, View } from 'react-native'
+import { View } from 'react-native'
 import { popUp } from '@/components/ask'
 import type { Contact } from '@/components/contact-form'
 import { PickContact } from '@/components/pick-contact'
 import { ShareLink } from '@/components/share-link'
 import { Text } from '@/components/text'
+import { Toggle } from '@/components/toggle'
 import { Button, Card, Choices, Field, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
 import { useSession } from '@/app/ctx'
 import { api, BASE_URL } from '@/lib/api'
-import { COLORS } from '@/lib/colors'
 import { dollars } from '@/lib/deals'
-import { money, sinceText } from '@/lib/format'
+import { count, money, sinceText } from '@/lib/format'
 import { personName } from '@/lib/people'
 import { commission, type Program } from '@/lib/selling'
 
@@ -64,7 +64,7 @@ export default function AffiliateScreen() {
             <Text className="mb-1 text-xs font-bold text-slate-500">{data.affiliate.status === 'active' ? 'Their link' : 'Their link (paused)'}</Text>
             <ShareLink url={new URL(data.affiliate.ref_url, BASE_URL).href} canOpen={false} />
             <Text className="text-xs text-slate-500">
-              {data.summary.clicks} clicks, {data.summary.referrals} sales worth {money(data.summary.salesVolumeCents)}. {data.summary.conversionRate} sales for every 100 clicks.
+              {count(data.summary.clicks, 'click')}, {count(data.summary.referrals, 'sale')} worth {money(data.summary.salesVolumeCents)}. {data.summary.conversionRate} sales for every 100 clicks.
             </Text>
           </Card>
           <Card>
@@ -131,7 +131,7 @@ export default function AffiliateScreen() {
             <Field label="Referral code" value={edit.code} onChangeText={(code) => setEdit({ ...edit, code })} autoCapitalize="characters" autoCorrect={false} />
             <Text className="mb-3 text-xs text-slate-500">The code is part of their link. Changing it stops the old link.</Text>
             <View className="mb-4 flex-row items-center">
-              <Switch accessibilityLabel="Active" value={edit.active} trackColor={{ true: COLORS.brand[600] }} onValueChange={(active) => setEdit({ ...edit, active })} />
+              <Toggle label="Active" value={edit.active} onChange={(active) => setEdit({ ...edit, active })} />
               <Text className="ml-2 text-sm text-slate-600">Active</Text>
             </View>
             <Problem text={problem} />

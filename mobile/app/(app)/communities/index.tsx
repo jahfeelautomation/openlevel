@@ -7,10 +7,10 @@ import { Text } from '@/components/text'
 import { Button, Empty, Field, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
 import { api } from '@/lib/api'
+import { count } from '@/lib/format'
 
 interface Community { id: string; name: string; status: string; rollup: { members: number; posts: number; topChannel: string | null } }
 
-const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 /** Group spaces with channels, members and posts (src/features/communities/CommunitiesPage.tsx). */
 export default function CommunitiesScreen() {

@@ -11,7 +11,7 @@ import { Text } from '@/components/text'
 import { Button, Choices, Field, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
 import { api, BASE_URL } from '@/lib/api'
-import { ago } from '@/lib/format'
+import { ago, count } from '@/lib/format'
 import { inChannel, ROLES } from '@/lib/groups'
 import { personName } from '@/lib/people'
 
@@ -99,7 +99,7 @@ export default function CommunityScreen() {
                 <Row
                   key={p.id}
                   title={p.title || p.body}
-                  detail={[p.pinned && 'Pinned', p.authorName ?? 'No author', p.channelName, `${p.likes} likes`, `${p.comments} comments`].filter(Boolean).join(', ')}
+                  detail={[p.pinned && 'Pinned', p.authorName ?? 'No author', p.channelName, count(p.likes, 'like'), count(p.comments, 'comment')].filter(Boolean).join(', ')}
                   right={<Text className="text-xs text-slate-500">{ago(p.created_at)}</Text>}
                   onPress={() => router.push(`/communities/post?community=${id}&id=${p.id}`)}
                 />
@@ -109,7 +109,7 @@ export default function CommunityScreen() {
           {tab === 'channels' && (
             <>
               {data.channels.length === 0 && <Text className="mb-3 text-sm text-slate-500">No channels yet.</Text>}
-              {data.channels.map((c) => <Row key={c.id} title={c.name} detail={`${c.postCount} ${c.postCount === 1 ? 'post' : 'posts'}`} onPress={() => { clear(); setChannel({ id: c.id, name: c.name }) }} />)}
+              {data.channels.map((c) => <Row key={c.id} title={c.name} detail={count(c.postCount, 'post')} onPress={() => { clear(); setChannel({ id: c.id, name: c.name }) }} />)}
               <Button title="Add a channel" tone="quiet" onPress={() => { clear(); setChannel({ id: null, name: '' }) }} />
             </>
           )}

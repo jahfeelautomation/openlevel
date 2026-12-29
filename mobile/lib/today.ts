@@ -1,4 +1,4 @@
-import { money, timeLabel } from './format'
+import { money, timeLabel, count } from './format'
 import { phoneLabel } from './people'
 
 interface Day {
@@ -18,7 +18,6 @@ export interface TodayCard {
   late: boolean
 }
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** The four numbers at the top of the app. A teammate's tasks are theirs; tasks nobody has are everyone's. */
 export function todayCards(day: Day, now = new Date()): TodayCard[] {

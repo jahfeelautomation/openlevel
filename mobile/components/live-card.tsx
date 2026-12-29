@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { Switch, View } from 'react-native'
-import { COLORS } from '@/lib/colors'
+import { View } from 'react-native'
 import { popUp } from './ask'
 import { Text } from './text'
+import { Toggle } from './toggle'
 import { Card } from './ui'
 
 /** Whether the public can open something, with a question before that changes. */
@@ -30,7 +30,7 @@ export function LiveCard({ live, busy, on, off, ask, warn, onChange, children }:
           <Text className="text-base font-bold text-ink">{live ? 'Live' : 'Draft'}</Text>
           <Text className="text-xs text-slate-500">{live ? on : off}</Text>
         </View>
-        <Switch accessibilityLabel="Live" value={live} disabled={busy} trackColor={{ true: COLORS.brand[600] }} onValueChange={turn} />
+        <Toggle label="Live" value={live} disabled={busy} onChange={turn} />
       </View>
       {children}
     </Card>

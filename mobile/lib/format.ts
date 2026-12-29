@@ -56,3 +56,6 @@ export function leadLabel(minutes: number): string {
   const count = minutes / (size as number)
   return `${count} ${unit}${count === 1 ? '' : 's'}`
 }
+
+/** "1 like", "2 likes"; give the plural when it is not just an s. */
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`

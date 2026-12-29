@@ -1,12 +1,13 @@
 import { useRouter } from 'expo-router'
 import { useRef, useState } from 'react'
-import { Linking, Platform, Pressable, Switch, View } from 'react-native'
+import { Linking, Platform, Pressable, View } from 'react-native'
 import { Text } from '@/components/text'
+import { Toggle } from '@/components/toggle'
 import { icons } from '@/components/icons'
 import { Empty, errorText, Heading, Icon, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { api } from '@/lib/api'
+import { GREEN } from '@/lib/colors'
 import { clockLabel, leadLabel } from '@/lib/format'
-import { COLORS, GREEN } from '@/lib/colors'
 
 interface Settings {
   timezone?: string
@@ -25,22 +26,6 @@ interface Kind {
 const halfHours = Array.from({ length: 48 }, (_, i) => `${String(i >> 1).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
 const leads = [5, 10, 15, 30, 60, 120, 1440]
 const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
-
-export const Toggle = ({
-  label, value, onChange,
-}: {
-  label: string
-  value: boolean
-  onChange: (on: boolean) => void
-}) => (
-  <Switch
-    accessibilityLabel={label}
-    value={value}
-    onValueChange={onChange}
-    trackColor={{ false: COLORS.slate[300], true: COLORS.brand[500] }}
-    thumbColor={value ? GREEN : COLORS.slate[200]}
-  />
-)
 
 type Picking = 'from' | 'to' | 'summary' | 'lead' | null
 

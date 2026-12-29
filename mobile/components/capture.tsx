@@ -1,14 +1,14 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Switch, View } from 'react-native'
+import { View } from 'react-native'
 import { useSession } from '@/app/ctx'
 import { api, BASE_URL } from '@/lib/api'
 import { addQuestion, answers, type Capture, type Content, FIELD_TYPES, move, type Question, questions, relabel, retype, slugify, type Step, typedSlug } from '@/lib/capture'
-import { COLORS } from '@/lib/colors'
 import { sinceText } from '@/lib/format'
 import { icons } from './icons'
 import { ShareLink } from './share-link'
 import { Text } from './text'
+import { Toggle } from './toggle'
 import { Button, Card, Choices, Empty, Field, Heading, Problem, Row, Screen, Sheet, useLoad } from './ui'
 import { useAct } from './use-act'
 
@@ -95,12 +95,11 @@ export function CaptureScreen({ kind }: { kind: Kind }) {
                 <Text className="text-base font-bold text-ink">{live ? 'Live' : 'Draft'}</Text>
                 <Text className="text-xs text-slate-500">{live ? 'Anyone with the link can fill it in.' : 'Nobody can open it until you turn it on.'}</Text>
               </View>
-              <Switch
-                accessibilityLabel="Live"
+              <Toggle
+                label="Live"
                 value={live}
                 disabled={busy}
-                trackColor={{ true: COLORS.brand[600] }}
-                onValueChange={(next) => void save({ status: next ? 'published' : 'draft' }, true)}
+                onChange={(next) => void save({ status: next ? 'published' : 'draft' }, true)}
               />
             </View>
             {live && <View className="mt-3"><ShareLink url={url} /></View>}
@@ -150,7 +149,7 @@ export function Questions({ list, onChange, types }: { list: Question[]; onChang
           {types && <Choices options={FIELD_TYPES} value={q.type ?? 'text'} onChange={(type) => put(at, retype(q, type))} />}
           {types && q.type === 'select' && <Choice options={q.options ?? []} onChange={(options) => put(at, { ...q, options })} />}
           <View className="flex-row items-center">
-            <Switch accessibilityLabel="Must be answered" value={!!q.required} trackColor={{ true: COLORS.brand[600] }} onValueChange={(required) => put(at, { ...q, required })} />
+            <Toggle label="Must be answered" value={!!q.required} onChange={(required) => put(at, { ...q, required })} />
             <Text className="ml-2 flex-1 text-sm text-slate-600">Must be answered</Text>
             <Button title="Remove" tone="quiet" onPress={() => onChange(list.filter((_, i) => i !== at))} />
           </View>
