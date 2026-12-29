@@ -13,6 +13,8 @@ export function voiceAccessToken(input: {
   apiKeySecret: string
   twimlAppSid: string
   identity: string
+  /** Set only for a phone app that may be rung: Twilio's id for the way it wakes that kind of phone. */
+  pushCredentialSid?: string | null
   ttlSeconds?: number
   now?: Date
 }): { token: string; expiresAt: Date } {
@@ -27,7 +29,10 @@ export function voiceAccessToken(input: {
     exp: iat + ttl,
     grants: {
       identity: input.identity,
-      voice: { outgoing: { application_sid: input.twimlAppSid } },
+      voice: {
+        outgoing: { application_sid: input.twimlAppSid },
+        ...(input.pushCredentialSid && { incoming: { allow: true }, push_credential_sid: input.pushCredentialSid }),
+      },
     },
   }
   const unsigned = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`

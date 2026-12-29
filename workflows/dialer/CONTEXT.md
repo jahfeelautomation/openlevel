@@ -44,7 +44,11 @@ Code enforces these. Each proof is a test name in [dialer.test.ts](../../server/
 - The same reference twice rings the customer once
 - Nobody but the placer holds or transfers, not even an owner
 - No secret appears in a token response or an error
+- A phone app may be rung only while Answer calls is on and that kind of phone has a Twilio push credential in the vault
+  (`<slug>:twilio:push_credential_ios`, `push_credential_android`)
+- Each person decides whether calls ring their own app (`GET, PUT /dialer/ringing`). Never the agents login. Turning it
+  off always works
 
 ## Needs Bryan
 
-Setting the Voice keys, pointing a real TwiML app at the URL, turning the switch on, and a real test call.
+Setting the Voice keys, the two push credentials in Twilio, pointing a real TwiML app at the URL, turning the switch on, and a real test call.

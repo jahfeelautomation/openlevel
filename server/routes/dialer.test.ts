@@ -105,6 +105,46 @@ test('the caller id is the location number when the person has none, and missing
   expect((await json(r)).error).toContain('dialer keys')
 })
 
+// ---- Calls that ring in the app ----
+
+const claimsOf = (token: string) => JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString())
+const send = (ctx: Ctx, who: string, method: string, path: string, body: unknown) =>
+  ctx.as(who).request(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const PUSH_SID = 'CR00000000000000000000000000000000'
+
+test('a phone gets a token that can ring only with Answer calls on and that kind of phone set up', async () => {
+  const ctx = await setup()
+  const voice = async (body: unknown) => claimsOf((await json(await send(ctx, 'tm-1', 'POST', '/token', body))).token).grants.voice
+  vi.stubEnv('DIALCO_TWILIO_PUSH_CREDENTIAL_ANDROID', PUSH_SID)
+  expect(await voice({ platform: 'android' })).toEqual({ outgoing: { application_sid: APP_SID } })
+  await setPhoneFeature(ctx.db, LOC, 'inbound_calls', true, 'own')
+  expect(await voice({ platform: 'android' })).toEqual({ outgoing: { application_sid: APP_SID }, incoming: { allow: true }, push_credential_sid: PUSH_SID })
+  expect(await voice({ platform: 'ios' })).toEqual({ outgoing: { application_sid: APP_SID } })
+  expect(await voice({})).toEqual({ outgoing: { application_sid: APP_SID } })
+})
+
+test('each person chooses whether calls ring their app, for themselves only', async () => {
+  const ctx = await setup()
+  const ringing = async (who: string) => json(await ctx.as(who).request('/ringing'))
+  expect(await ringing('tm-1')).toEqual({ on: false })
+  expect((await send(ctx, 'tm-1', 'PUT', '/ringing', { on: true })).status).toBe(200)
+  expect(await ringing('tm-1')).toEqual({ on: true })
+  expect(await ringing('own')).toEqual({ on: false })
+  await send(ctx, 'tm-1', 'PUT', '/ringing', { on: false })
+  expect(await ringing('tm-1')).toEqual({ on: false })
+})
+
+test('an outsider and the agents login can never have calls ring them, but anyone may turn it off with the dialer off', async () => {
+  const ctx = await setup()
+  await setPhoneFeature(ctx.db, LOC, 'agent_may_call', true, 'own')
+  expect((await send(ctx, 'out', 'PUT', '/ringing', { on: true })).status).toBe(403)
+  expect((await send(ctx, 'agt', 'PUT', '/ringing', { on: true })).status).toBe(403)
+  await send(ctx, 'tm-1', 'PUT', '/ringing', { on: true })
+  await setPhoneFeature(ctx.db, LOC, 'dialer', false, 'own')
+  expect((await send(ctx, 'own', 'PUT', '/ringing', { on: true })).status).toBe(403)
+  expect((await send(ctx, 'tm-1', 'PUT', '/ringing', { on: false })).status).toBe(200)
+})
+
 // ---- The voice URL Twilio calls when someone dials ----
 
 const sign = (url: string, p: Record<string, string>) => createHmac('sha1', TOKEN).update(url + Object.keys(p).sort().map((k) => k + p[k]).join('')).digest('base64')

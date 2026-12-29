@@ -3,12 +3,14 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
-import { resolveDialerAccount, whoMayDial, identityFor } from '../lib/dialer'
+import { identityFor, pushCredentialFor, resolveDialerAccount, whoMayDial } from '../lib/dialer'
 import { type DialerClient, createDialerClient } from '../lib/twilio-conference'
 import { voiceAccessToken } from '../lib/twilio-voice-token'
 
 const REF = /^[A-Za-z0-9_-]{10,40}$/
 const holdSchema = z.object({ on: z.boolean() })
+const ringingSchema = z.object({ on: z.boolean() })
+const tokenSchema = z.object({ platform: z.enum(['ios', 'android']).optional() })
 const transferSchema = z.object({ to: z.string().trim().regex(/^\+\d{8,15}$/) })
 
 export interface DialerDeps {
@@ -24,6 +26,8 @@ export interface DialerDeps {
  * location lets the assistant call.
  *
  *   POST /token                    a one-hour Twilio access token for this person and a caller id
+ *                                  (a phone app sends its platform, and may then be rung as well)
+ *   GET, PUT /ringing              whether calls to this location ring this person's app; each person's own choice
  *   POST /calls/:ref/hold          hold or resume the customer on a call this person placed
  *   POST /calls/:ref/transfer      bring a third number in and let this person leave
  */
@@ -39,11 +43,33 @@ export function dialerRoute(deps: DialerDeps): Hono<AppEnv> {
     const account = await resolveDialerAccount(deps.db, loc)
     if (!account.ok) return c.json({ error: `The dialer is not set up: ${account.reason}.` }, 409)
     if (!who.callerId) return c.json({ error: 'The dialer is not set up: no number to call from.' }, 409)
+    const asked = tokenSchema.safeParse(await c.req.json().catch(() => ({})))
+    const pushCredentialSid = await pushCredentialFor(deps.db, loc, account.slug, asked.success ? asked.data.platform : undefined)
     const { token, expiresAt } = voiceAccessToken({
       accountSid: account.accountSid, apiKeySid: account.apiKeySid, apiKeySecret: account.apiKeySecret,
-      twimlAppSid: account.twimlAppSid, identity: identityFor(who.operatorId), now: now(),
+      twimlAppSid: account.twimlAppSid, identity: identityFor(who.operatorId), pushCredentialSid, now: now(),
     })
-    return c.json({ token, identity: identityFor(who.operatorId), callerId: who.callerId, expiresAt: expiresAt.toISOString() })
+    return c.json({ token, identity: identityFor(who.operatorId), callerId: who.callerId, expiresAt: expiresAt.toISOString(), canRing: !!pushCredentialSid })
+  })
+
+  app.get('/ringing', async (c) => {
+    const [row] = await deps.db.query<{ rings_app: boolean }>('SELECT rings_app FROM operator_locations WHERE operator_id=$1 AND location_id=$2', [c.get('operatorId'), c.get('locationId')])
+    return c.json({ on: !!row?.rings_app })
+  })
+
+  app.put('/ringing', zValidator('json', ringingSchema), async (c) => {
+    const { on } = c.req.valid('json')
+    // Turning it on needs the same permission as calling. Turning it off is always allowed.
+    if (on) {
+      const who = await whoMayDial(deps.db, c.get('locationId'), c.get('operatorId'))
+      if (!who.ok) return c.json({ error: who.error }, who.status)
+    }
+    const changed = await deps.db.query(
+      `UPDATE operator_locations ol SET rings_app = $3 FROM operators o
+        WHERE o.id = ol.operator_id AND ol.operator_id = $1 AND ol.location_id = $2 AND (NOT $3 OR o.role <> 'agent') RETURNING ol.operator_id`,
+      [c.get('operatorId'), c.get('locationId'), on],
+    )
+    return changed.length ? c.json({ on }) : c.json({ error: 'Calls can only ring a person on this team.' }, 403)
   })
 
   /** The call this person placed, with the customer's leg, or the response to send instead. */

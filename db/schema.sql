@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS operator_locations (
   location_id text REFERENCES locations(id) ON DELETE CASCADE,
   PRIMARY KEY (operator_id, location_id)
 );
+-- Calls to this location ring this person's phone app. Each person turns it on for themselves (workflows/inbound-calls).
+ALTER TABLE operator_locations ADD COLUMN IF NOT EXISTS rings_app boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS contacts (
   id            text PRIMARY KEY,

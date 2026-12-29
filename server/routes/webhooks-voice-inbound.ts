@@ -3,8 +3,9 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { type OnCallWords, recordFinishedCall } from '../lib/call-triggers'
-import { hangupTwiml, inboundSettings, openNow, ringTwiml, twilioMediaUrl, voicemailTwiml } from '../lib/inbound-calls'
+import { hangupTwiml, inboundSettings, MOST_RINGING, openNow, ringTwiml, twilioMediaUrl, voicemailTwiml } from '../lib/inbound-calls'
 import { callerPhone } from '../lib/contact-match'
+import { appsToRing } from '../lib/dialer'
 import { missedCallTextback } from '../lib/missed-call-textback'
 import { publicOrigin } from '../lib/public-origin'
 import { admitTwilio } from '../lib/twilio-webhook'
@@ -60,7 +61,17 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
     })
     const settings = await inboundSettings(deps.db, a.locationId)
     const base = baseOf(c, a.locationId)
-    if (settings.forwardTo && openNow(settings, (deps.now ?? (() => new Date()))())) return xmlResponse(c, ringTwiml(settings, base))
+    if (openNow(settings, (deps.now ?? (() => new Date()))())) {
+      const apps = await appsToRing(deps.db, a.locationId, settings.forwardTo ? MOST_RINGING - 1 : MOST_RINGING)
+      if (apps.length || settings.forwardTo) {
+        const phone = callerPhone(from)
+        const [contact] = apps.length && phone
+          ? await deps.db.query<{ id: string; name: string | null }>('SELECT id, name FROM contacts WHERE location_id=$1 AND archived_at IS NULL AND $2::text = ANY(phones) ORDER BY created_at, id LIMIT 1', [a.locationId, phone])
+          : []
+        const about = { locationId: a.locationId, ...(contact && { contactId: contact.id, name: contact.name ?? '' }) }
+        return xmlResponse(c, ringTwiml(settings, base, apps, about))
+      }
+    }
     return xmlResponse(c, voicemailTwiml(settings, base))
   })
 
