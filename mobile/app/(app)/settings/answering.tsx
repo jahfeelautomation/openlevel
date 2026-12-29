@@ -35,9 +35,9 @@ export default function AnsweringSettings() {
           <OwnerOnly owner={owner} />
           <Text className="mb-3 text-sm text-slate-600">Calls start being answered this way once Answer calls is on in Phone & texting.</Text>
           <Field label="Ring this phone" value={phoneLabel(value.forwardTo ?? '')} onChangeText={(forwardTo) => page.edit({ forwardTo })} keyboardType="phone-pad" placeholder="Empty sends every call to voicemail" />
-          <Heading>{hoursLine(value.hours)}</Heading>
+          <Heading>Opening hours</Heading>
           <Card>
-            <SwitchRow title="Always open" value={!value.hours} onChange={(always) => page.edit({ hours: always ? null : setDay(null, 'sun', null) })} />
+            <SwitchRow title="Always open" detail={value.hours ? hoursLine(value.hours) : undefined} value={!value.hours} onChange={(always) => page.edit({ hours: always ? null : setDay(null, 'sun', null) })} />
           </Card>
           {!!value.hours && DAYS.map((d) => {
             const open = dayHours(value.hours, d.id)

@@ -31,7 +31,7 @@ export function useSettings<T extends object>(path: string, { method = 'PATCH', 
       on.setData(read(await api.change(loc, method, `settings/${path}`, tidy(changes as Partial<T>))))
       setEdits({})
     })
-  return { loc, slug: session.location?.slug ?? 'business', owner: session.operator?.role === 'owner', on, value, changed, busy, problem, save, edit: (next: Partial<T>) => setEdits((was) => ({ ...was, ...next })) }
+  return { loc, slug: session.location?.client_slug ?? session.location?.slug ?? 'business', owner: session.operator?.role === 'owner', on, value, changed, busy, problem, save, edit: (next: Partial<T>) => setEdits((was) => ({ ...was, ...next })) }
 }
 
 export function SaveBar({ page, onSave }: { page: { busy: boolean; changed: boolean; problem: string | null }; onSave: () => void }) {
@@ -53,7 +53,7 @@ export function Connection({ title, status, changed }: { title: string; status: 
       ) : (
         <Text className={`text-sm font-bold ${status.connected ? 'text-emerald-700' : 'text-amber-700'}`}>{status.connected ? 'Connected' : 'Not connected'}</Text>
       )}
-      {!changed && !status.connected && !!status.reason && <Text className="mt-1 text-sm text-slate-600">{status.reason}</Text>}
+      {!changed && !status.connected && !!status.reason && <Text className="mt-1 text-sm text-slate-600">{status.reason[0]!.toUpperCase() + status.reason.slice(1)}</Text>}
     </Card>
   )
 }
