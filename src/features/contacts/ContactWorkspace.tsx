@@ -29,6 +29,7 @@ import {
 import { formatPhone, relativeTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { ConfirmDeleteContactDialog } from './ConfirmDeleteContactDialog'
+import { ContactAutomations } from './ContactAutomations'
 import { ContactCustomFields } from './ContactCustomFields'
 import { ContactOptOuts } from './ContactOptOuts'
 import { ContactOwner } from './ContactOwner'
@@ -327,6 +328,7 @@ export function ContactWorkspace() {
               <ContactState locationId={loc} contactId={contact.id} initialState={contact.state} />
               <ContactOwner locationId={loc} contactId={contact.id} initialOwnerId={contact.owner_id} />
 
+              <ContactAutomations key={`automations-${contact.id}`} locationId={loc} contact={contact} onChanged={() => contactChanged(contact)} />
               <ContactReferrer
                 key={contact.id}
                 locationId={loc}

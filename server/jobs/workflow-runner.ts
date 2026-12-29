@@ -25,6 +25,7 @@ import {
   type WorkflowRunStep,
   WorkflowRunsRepo,
   claimDueRun,
+  stopRepliedRuns,
 } from '../repos/workflow-runs-repo'
 import { WorkflowsRepo } from '../repos/workflows-repo'
 
@@ -513,6 +514,11 @@ async function executeRun(
     while (position < actions.length) {
       const action = actions[position]!
 
+      // Asked fresh before every step, because they can reply while a pass is running. A reply ends the run and
+      // never holds it: a held run is due again at once, so the sweeper would take it back forever.
+      const replied = await runsRepo.stopIfReplied(claim())
+      if (replied) return replied
+
       if (action.type === 'wait') {
         const step: WorkflowRunStep = {
           position,
@@ -533,7 +539,9 @@ async function executeRun(
         ((await automationSending(db, run.location_id)).on || (await runsRepo.getSend(run.id, position)))
       ) {
         const out = await sendStep(deps, runsRepo, claim(), run, action, position, customValues, now())
-        if (out.kind === 'hold') return orCurrent(await runsRepo.hold(claim(), out.until))
+        if (out.kind === 'hold') {
+          return (await runsRepo.stopIfReplied(claim())) ?? orCurrent(await runsRepo.hold(claim(), out.until))
+        }
         const saved = await runsRepo.advance(claim(), out.step, out.effect, new Date(now().getTime() + CLAIM_MS))
         if (!saved) return orCurrent(await runsRepo.hold(claim(), now()))
         run = saved
@@ -604,7 +612,7 @@ async function executeRun(
 export async function runWorkflow(
   deps: WorkflowRunnerDeps,
   payload: WorkflowRunPayload,
-  opts: { requiresLive?: boolean; eventKey?: string } = {},
+  opts: { requiresLive?: boolean; eventKey?: string; addedBy?: string } = {},
 ): Promise<WorkflowRun> {
   const { db } = deps
   const { locationId, workflowId } = payload
@@ -625,6 +633,7 @@ export async function runWorkflow(
     actions,
     requiresLive: opts.requiresLive ?? false,
     eventKey: opts.eventKey ?? null,
+    addedBy: opts.addedBy ?? null,
     token,
     claimExpiresAt: new Date(now().getTime() + CLAIM_MS),
   })
@@ -770,6 +779,7 @@ export async function previewWorkflow(
  * one worker at a time.
  */
 export async function resumeDueRuns(deps: WorkflowRunnerDeps): Promise<void> {
+  await stopRepliedRuns(deps.db)
   const clock = deps.now ?? (() => new Date())
   for (;;) {
     const now = clock()

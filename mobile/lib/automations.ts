@@ -2,6 +2,11 @@
 export interface Workflow { id: string; name: string; trigger_type: string; trigger_config: Record<string, unknown>; status: string }
 export interface Step { type: string; config: Record<string, unknown> }
 export interface Run { id: string; contact_id: string | null; status: string; started_at: string; steps: { position: number; type: string; status: string; detail: string }[] }
+/** Someone in an automation now, or an automation someone is in now. */
+export interface ActiveRun {
+  id: string; workflow_id: string; workflow_name: string; contact_id: string | null; contact_name: string | null
+  status: string; resume_at: string | null; paused: boolean; added_by_name: string | null
+}
 export interface Plan {
   steps: { position: number; type: string; outcome: 'run' | 'wait' | 'skip'; detail: string; message?: { channel: string; subject: string | null; body: string } }[]
   listNotice: string | null
@@ -117,7 +122,33 @@ export function stepText({ type, config }: Step, stages: Names, people: Names | 
 }
 
 export const runLabel = (status: string) =>
-  ({ completed: 'Completed', waiting: 'Waiting', running: 'Running', failed: 'Failed' })[status] ?? status
+  ({ completed: 'Completed', waiting: 'Waiting', running: 'Running', failed: 'Failed', stopped: 'Stopped' })[status] ?? status
+
+/** The switch on what starts it. An email reply can't be noticed until email comes in to OpenLevel. */
+export const REPLY_STOP = {
+  label: 'Stop when they reply',
+  hint: "Ends for a person as soon as they text, message or call you. Email replies can't be seen yet.",
+}
+export function replyStop(config: Record<string, unknown>, on: boolean): Record<string, unknown> {
+  const { stopOnReply: _old, ...rest } = config
+  return on ? { ...rest, stopOnReply: true } : rest
+}
+
+/** What happens next for someone who is in it now, and who put them there. */
+export function inItLine(
+  run: { status: string; resume_at: string | null; paused: boolean; added_by_name: string | null },
+  when: (iso: string) => string,
+  now = new Date(),
+): string {
+  const next = run.paused
+    ? 'On hold while the automation is off'
+    : run.status === 'running'
+      ? 'Doing a step now'
+      : run.resume_at && new Date(run.resume_at) > now
+        ? `Next step ${when(run.resume_at)}`
+        : 'Next step is due now'
+  return run.added_by_name ? `${next}. Added by ${run.added_by_name}` : next
+}
 
 /** A step while it is being written. Each kind uses only some of these. */
 export interface StepDraft {
@@ -173,3 +204,11 @@ export function stepToSave(d: StepDraft): Step {
   }
   return { type: d.type, config: configs[d.type] ?? {} }
 }
+
+/** The automations a contact is in now, in one line. */
+export const automationsLine = (inIt: { workflow_name: string }[]) =>
+  inIt.length === 0 ? 'Not in any automation' : inIt.length === 1 ? `In "${inIt[0]!.workflow_name}"` : `In ${inIt.length} automations`
+
+/** The automations a contact could be added to: on, and not in it already. */
+export const canJoin = <T extends { id: string; status: string }>(all: T[], inIt: { workflow_id: string }[]) =>
+  all.filter((w) => w.status === 'live' && !inIt.some((run) => run.workflow_id === w.id))

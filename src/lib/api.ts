@@ -912,7 +912,7 @@ export interface WorkflowActionInput {
   config?: Record<string, unknown>
 }
 
-export type WorkflowRunStatus = 'running' | 'waiting' | 'completed' | 'failed'
+export type WorkflowRunStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'stopped'
 
 export interface WorkflowRunStep {
   position: number
@@ -940,6 +940,23 @@ export interface WorkflowRun {
   steps: WorkflowRunStep[]
   started_at: string
   finished_at: string | null
+}
+
+/** Someone in an automation now, or an automation someone is in now. */
+export interface ActiveRun {
+  id: string
+  workflow_id: string
+  workflow_name: string
+  contact_id: string | null
+  contact_name: string | null
+  status: WorkflowRunStatus
+  started_at: string
+  /** When its next step is due, while it waits. */
+  resume_at: string | null
+  /** The automation was turned off, so nothing happens until it is on again. */
+  paused: boolean
+  /** The teammate who added them; null when something that happened did. */
+  added_by_name: string | null
 }
 
 export interface SiteStatsRow {
@@ -2776,6 +2793,21 @@ export const api = {
     }),
   workflowRuns: (loc: string, id: string) =>
     req<{ runs: WorkflowRun[] }>(`/loc/${loc}/workflows/${id}/runs`),
+
+  /** Who is in it now. */
+  workflowPeople: (loc: string, id: string) => req<{ people: ActiveRun[] }>(`/loc/${loc}/workflows/${id}/people`),
+  /** Put one person in for real, from the first step. The automation must be on; nobody can be in it twice. */
+  addToWorkflow: (loc: string, id: string, contactId: string) =>
+    req<{ ok: true; run: WorkflowRun }>(`/loc/${loc}/workflows/${id}/people`, {
+      method: 'POST',
+      body: JSON.stringify({ contactId }),
+    }),
+  /** Take one person out for good. */
+  stopWorkflowRun: (loc: string, id: string, runId: string) =>
+    req<{ ok: true; run: WorkflowRun }>(`/loc/${loc}/workflows/${id}/runs/${runId}/stop`, { method: 'POST' }),
+  /** The automations a contact is in now. */
+  contactAutomations: (loc: string, contactId: string) =>
+    req<{ automations: ActiveRun[] }>(`/loc/${loc}/contacts/${contactId}/automations`),
 
   reporting: (loc: string) => req<{ summary: ReportingSummary }>(`/loc/${loc}/reporting`),
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as web from '../../src/features/automations/automation-meta'
-import { ACTIONS, DEAL_STATUSES, draftOf, newDraft, runLabel, stepBlock, stepText, stepToSave, TRIGGERS, triggerBlock, triggerConfig, triggerText } from './automations'
+import { ACTIONS, automationsLine, canJoin, DEAL_STATUSES, draftOf, inItLine, newDraft, REPLY_STOP, replyStop, runLabel, stepBlock, stepText, stepToSave, TRIGGERS, triggerBlock, triggerConfig, triggerText, UNITS } from './automations'
 
 const stages = { s1: 'Offer (Sales)' }
 const people = { p1: 'Zoe' }
@@ -33,7 +33,59 @@ describe('Automations read like the website', () => {
     for (const [type, config] of steps) expect(stepText({ type, config }, stages, people)).toBe(web.actionSummary(type, config, stages, people))
   })
   it('names how a run ended', () => {
-    expect(['completed', 'waiting', 'running', 'failed'].map(runLabel)).toEqual(['Completed', 'Waiting', 'Running', 'Failed'])
+    const statuses = ['completed', 'waiting', 'running', 'failed', 'stopped']
+    expect(statuses.map(runLabel)).toEqual(['Completed', 'Waiting', 'Running', 'Failed', 'Stopped'])
+    expect(statuses.map(runLabel)).toEqual(statuses.map(web.runLabel))
+  })
+  it('switches "stop when they reply" on and off without losing what else starts it', () => {
+    expect(REPLY_STOP).toEqual(web.REPLY_STOP)
+    for (const set of [replyStop, web.replyStop]) {
+      expect(set({ listId: 'l1' }, true)).toEqual({ listId: 'l1', stopOnReply: true })
+      expect(set({ listId: 'l1', stopOnReply: true }, false)).toEqual({ listId: 'l1' })
+    }
+  })
+  it('says what happens next for someone who is in it, and who added them', () => {
+    const now = new Date('2026-12-28T15:00:00')
+    const at = (h: number) => new Date(now.getTime() + h * 3_600_000).toISOString()
+    const when = () => 'Wed 9:00 AM'
+    const run = { status: 'waiting', resume_at: at(42), paused: false, added_by_name: null }
+    const cases = [
+      [run, 'Next step Wed 9:00 AM'],
+      [{ ...run, added_by_name: 'Al' }, 'Next step Wed 9:00 AM. Added by Al'],
+      [{ ...run, resume_at: at(-1) }, 'Next step is due now'],
+      [{ ...run, status: 'running', resume_at: null }, 'Doing a step now'],
+      [{ ...run, paused: true, resume_at: at(-1) }, 'On hold while the automation is off'],
+    ] as const
+    for (const [r, words] of cases) {
+      expect(inItLine(r, when, now)).toBe(words)
+      expect(web.inItLine(r, when, now)).toBe(words)
+    }
+  })
+})
+
+describe('a wait on the website', () => {
+  it('offers minutes, hours and days, like the phone', () => {
+    expect(web.WAIT_UNITS).toEqual(UNITS)
+  })
+  it('is saved in the unit that was picked', () => {
+    expect(web.waitConfig('2', 'days')).toEqual({ days: 2 })
+    expect(web.waitConfig('5', 'minutes')).toEqual({ minutes: 5 })
+  })
+  it('is refused when it is not a time', () => {
+    for (const bad of ['', '0', '-1', 'soon']) expect(web.waitConfig(bad, 'hours')).toBeNull()
+  })
+})
+
+describe("a contact's automations", () => {
+  const run = (workflow_id: string, workflow_name: string) => ({ workflow_id, workflow_name })
+  it('says which ones they are in', () => {
+    expect(automationsLine([])).toBe('Not in any automation')
+    expect(automationsLine([run('a', 'Welcome')])).toBe('In "Welcome"')
+    expect(automationsLine([run('a', 'Welcome'), run('b', 'Win back')])).toBe('In 2 automations')
+  })
+  it('offers only the ones that are on and that they are not in yet', () => {
+    const all = [{ id: 'a', status: 'live' }, { id: 'b', status: 'live' }, { id: 'c', status: 'draft' }]
+    expect(canJoin(all, [run('a', 'Welcome')]).map((w) => w.id)).toEqual(['b'])
   })
 })
 

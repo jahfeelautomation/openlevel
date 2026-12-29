@@ -280,7 +280,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/pipelines', pipelinesRoute({ db: deps.db }))
   app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
   app.route('/api/loc/:loc/campaigns', campaignsRoute({ ...deps.campaignSenders, db: deps.db, sendTimeoutMs: deps.sendTimeoutMs }))
-  app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db, notify: deps.notify }))
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
   app.route('/api/loc/:loc/site-stats', siteStatsRoute({ db: deps.db, siteStats: deps.siteStats }))
   app.route('/api/loc/:loc/funnels', funnelsRoute({ db: deps.db }))

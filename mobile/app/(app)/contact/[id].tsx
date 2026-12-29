@@ -8,6 +8,7 @@ import { Text } from '@/components/text'
 import { INK } from '@/lib/colors'
 
 import { popUp } from '@/components/ask'
+import { ContactAutomations } from '@/components/automation-people'
 import { NextStepCard } from '@/components/cards'
 import { ContactFields } from '@/components/contact-fields'
 import { ContactSheet, type Contact } from '@/components/contact-form'
@@ -353,6 +354,7 @@ export default function ContactScreen() {
           </View>
 
           <Row title={owner ? `${owner.name} looks after ${first}` : `Nobody looks after ${first} yet`} icon={icons.person} onPress={() => show('owner')} />
+          <ContactAutomations locationId={loc} contactId={id} first={first} archived={!!contact.archived_at} onChanged={on.reload} />
           <Row title={stateLine(contact.state)} detail="Sets the hours a text may reach them" icon={icons.place} onPress={() => show('state')} />
           <Row
             title={sentBy ? `${referralName(sentBy)} sent ${first}` : `Who sent ${first}?`}

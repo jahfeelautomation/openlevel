@@ -47,6 +47,7 @@ export const icons = {
   speaker: icon('speaker.wave.3.fill', 'volume_up'),
   headset: icon('headphones', 'headphones'),
   keypad: icon('circle.grid.3x3.fill', 'dialpad'),
+  automation: icon('point.3.connected.trianglepath.dotted', 'account_tree'),
   erase: icon('delete.left', 'backspace'),
   smaller: icon('chevron.down', 'keyboard_arrow_down'),
 }

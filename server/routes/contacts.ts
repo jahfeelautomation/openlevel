@@ -15,6 +15,7 @@ import { CustomFieldsRepo } from '../repos/custom-fields-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
+import { WorkflowRunsRepo } from '../repos/workflow-runs-repo'
 import { contactBulkRoute } from './contact-bulk'
 import { contactImportRoute } from './contact-import'
 import { markDealtWith } from '../notifications/dealt-with'
@@ -423,6 +424,12 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
     )
     if (!ok) return c.json({ error: 'not found' }, 404)
     return c.json({ ok: true })
+  })
+
+  // The automations this person is in right now.
+  app.get('/:id/automations', async (c) => {
+    const automations = await new WorkflowRunsRepo(deps.db, c.get('locationId')).activeForContact(c.req.param('id'))
+    return c.json({ automations })
   })
 
   app.get('/:id/tasks', async (c) => {

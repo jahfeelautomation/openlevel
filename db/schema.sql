@@ -496,7 +496,8 @@ CREATE INDEX IF NOT EXISTS actions_by_workflow
 
 -- One row per workflow enrollment (workflow x contact x trigger occurrence).
 -- The runner writes this: it is the honest execution record the UI shows. status
--- moves running -> waiting (paused on a wait step) -> completed | failed. steps is
+-- moves running -> waiting (paused on a wait step) -> completed | failed | stopped (they
+-- replied, someone took them out, or a merge). steps is
 -- an append-only log of per-action results: [{position,type,status,detail}].
 CREATE TABLE IF NOT EXISTS workflow_runs (
   id           text PRIMARY KEY,
@@ -531,6 +532,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_event
 CREATE INDEX IF NOT EXISTS runs_due
   ON workflow_runs((COALESCE(resume_at, claim_expires_at)))
   WHERE next_position IS NOT NULL AND status IN ('waiting', 'running');
+-- Who put this contact in by hand. Empty when something that happened started the run.
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS added_by text REFERENCES operators(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS runs_active_by_contact
+  ON workflow_runs(location_id, contact_id) WHERE status IN ('waiting', 'running');
 
 -- Sites & Funnels (slice 8): a funnel is an ordered set of hosted pages (steps).
 -- The opt_in step's public form captures a lead -> contact -> contact_created.

@@ -2,7 +2,8 @@ import { nanoid } from 'nanoid'
 import type { Database } from '../db/database'
 import { LocationScopedRepo } from './base-repo'
 
-export type RunStatus = 'running' | 'waiting' | 'completed' | 'failed'
+/** 'stopped' ended early: they replied, someone took them out, or two contacts were merged. */
+export type RunStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'stopped'
 
 /** One per-action result in a run's append-only log. */
 export interface WorkflowRunStep {
@@ -24,6 +25,23 @@ export interface WorkflowRun {
   finished_at: string | null
 }
 
+/** Someone in an automation right now, or an automation someone is in. */
+export interface ActiveRun {
+  id: string
+  workflow_id: string
+  workflow_name: string
+  contact_id: string | null
+  contact_name: string | null
+  status: string
+  started_at: string
+  /** When its next step is due, while it waits. */
+  resume_at: string | null
+  /** The automation was turned off, so nothing happens until it is on again. */
+  paused: boolean
+  /** The teammate who added them; null when something that happened did. */
+  added_by_name: string | null
+}
+
 /** A step as it was when the run started. Its position is its index. */
 export interface RunAction {
   type: string
@@ -39,6 +57,8 @@ export interface WorkflowRunInput {
   requiresLive: boolean
   /** Identifies the event that started the run; null when there isn't one. */
   eventKey: string | null
+  /** The teammate who put this person in by hand; null when an event did. */
+  addedBy?: string | null
   token: string
   claimExpiresAt: Date
 }
@@ -123,6 +143,42 @@ const MAY_RUN = `(NOT workflow_runs.requires_live OR EXISTS (
 const RELEASE = 'claim_token = NULL, claim_expires_at = NULL'
 
 /**
+ * True for a run whose automation stops when they reply, read from the automation as it is now, and whose contact
+ * has texted, messaged or called since the run started. Both times are the database's own. An email reply can't be
+ * seen: no email comes in to OpenLevel yet. A step whose send was already saved is left to be written down first,
+ * because that text or email may have gone out.
+ */
+const REPLIED = `(EXISTS (
+    SELECT 1 FROM workflows w WHERE w.id = workflow_runs.workflow_id AND w.location_id = workflow_runs.location_id
+      AND w.trigger_config->'stopOnReply' = 'true'::jsonb)
+  AND (EXISTS (
+    SELECT 1 FROM messages m WHERE m.location_id = workflow_runs.location_id AND m.contact_id = workflow_runs.contact_id
+      AND m.direction = 'inbound' AND m.created_at > workflow_runs.started_at)
+    OR EXISTS (
+    SELECT 1 FROM calls k WHERE k.location_id = workflow_runs.location_id AND k.contact_id = workflow_runs.contact_id
+      AND k.direction = 'inbound' AND k.created_at > workflow_runs.started_at))
+  AND NOT EXISTS (
+    SELECT 1 FROM automation_sends s WHERE s.location_id = workflow_runs.location_id AND s.run_id = workflow_runs.id
+      AND s.position = workflow_runs.next_position))`
+
+/** Ends a run early and says why, on the step it had reached. `reason` is the SQL parameter holding the words. */
+const stopSet = (reason: string) => `status = 'stopped', finished_at = now(), ${RELEASE}, resume_at = NULL,
+  steps = steps || jsonb_build_array(jsonb_build_object(
+    'position', COALESCE(next_position, 0), 'type', COALESCE(action_snapshot->next_position->>'type', 'finish'),
+    'status', 'skipped', 'detail', ${reason}::text))`
+
+const THEY_REPLIED = 'Stopped: they replied'
+
+/** End every waiting run whose contact has replied, in any location, so nobody sits in "Waiting" for days after
+ *  answering. A run that is running is left to its worker, which checks before each step. */
+export async function stopRepliedRuns(db: Database): Promise<void> {
+  await db.query(
+    `UPDATE workflow_runs SET ${stopSet('$1')} WHERE next_position IS NOT NULL AND status = 'waiting' AND ${REPLIED}`,
+    [THEY_REPLIED],
+  )
+}
+
+/**
  * Take over the run that has been due longest, in any location: a wait or retry
  * whose time has come, or a run whose worker stopped renewing its claim. Runs of
  * a paused workflow are left alone. This is the one query that isn't tied to a
@@ -165,8 +221,8 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
     const rows = await this.scopedWrite<WorkflowRun>(
       `INSERT INTO workflow_runs
          (id, location_id, workflow_id, contact_id, trigger_type, action_snapshot,
-          requires_live, event_key, claim_token, claim_expires_at, next_position, attempts)
-       VALUES ($2,$1,$3,$4,$5,$6::jsonb,$7,$8,$9,$10::timestamptz,0,1)
+          requires_live, event_key, claim_token, claim_expires_at, added_by, next_position, attempts)
+       VALUES ($2,$1,$3,$4,$5,$6::jsonb,$7,$8,$9,$10::timestamptz,$11,0,1)
        ON CONFLICT (location_id, workflow_id, event_key) WHERE event_key IS NOT NULL DO NOTHING
        RETURNING ${RUN_COLUMNS}`,
       [
@@ -179,6 +235,7 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
         input.eventKey,
         input.token,
         input.claimExpiresAt.toISOString(),
+        input.addedBy ?? null,
       ],
     )
     return rows[0]
@@ -283,13 +340,13 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
    * Saved only while this worker holds the run at this step and the workflow may still run, and never to an
    * address that is opted out: a text if any of the contact's numbers is, an email if that address is.
    * Returns undefined when nothing was saved: the claim was lost, the workflow was paused, the address opted
-   * out, or this step already has a send (read it with getSend).
+   * out, they replied to an automation that stops then, or this step already has a send (read it with getSend).
    */
   async claimSend(claim: RunClaim, send: NewAutomationSend): Promise<AutomationSend | undefined> {
     const rows = await this.scopedWrite<AutomationSend>(
       `INSERT INTO automation_sends (id, location_id, run_id, position, contact_id, channel, address, subject, body)
        SELECT $5::text, $1::text, $2::text, $4::int, $6::text, $7::text, $8::text, $9::text, $10::text
-        WHERE EXISTS (SELECT 1 FROM workflow_runs WHERE ${HOLDS_CLAIM} AND ${MAY_RUN})
+        WHERE EXISTS (SELECT 1 FROM workflow_runs WHERE ${HOLDS_CLAIM} AND ${MAY_RUN} AND NOT ${REPLIED})
           AND NOT EXISTS (
             SELECT 1 FROM opt_outs o
              WHERE o.location_id = $1 AND o.channel = $7::text
@@ -396,6 +453,62 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
        WHERE ${HOLDS_CLAIM}
        RETURNING ${RUN_COLUMNS}`,
       [...this.claimParams(claim), JSON.stringify([step])],
+    )
+    return rows[0]
+  }
+
+  /** End the run if they have replied to an automation that stops then. Returns undefined when it goes on. */
+  async stopIfReplied(claim: RunClaim): Promise<WorkflowRun | undefined> {
+    const rows = await this.scopedWrite<WorkflowRun>(
+      `UPDATE workflow_runs SET ${stopSet('$5')} WHERE ${HOLDS_CLAIM} AND ${REPLIED} RETURNING ${RUN_COLUMNS}`,
+      [...this.claimParams(claim), THEY_REPLIED],
+    )
+    return rows[0]
+  }
+
+  /** Take someone out by hand. The run ends for good: a worker in the middle of a step can save nothing more, though
+   *  a text or email already handed to the provider still goes. Returns undefined when it had already ended. */
+  async stopByHand(workflowId: string, runId: string, by: string): Promise<WorkflowRun | undefined> {
+    const rows = await this.scopedWrite<WorkflowRun>(
+      `UPDATE workflow_runs SET ${stopSet('$4')}
+        WHERE location_id = $1 AND workflow_id = $2 AND id = $3 AND status IN ('running', 'waiting')
+       RETURNING ${RUN_COLUMNS}`,
+      [workflowId, runId, `Stopped by ${by}`],
+    )
+    return rows[0]
+  }
+
+  /** Everyone in this automation now, newest first. */
+  activeInWorkflow(workflowId: string): Promise<ActiveRun[]> {
+    return this.active('r.workflow_id = $2', workflowId)
+  }
+
+  /** Every automation this contact is in now, newest first. */
+  activeForContact(contactId: string): Promise<ActiveRun[]> {
+    return this.active('r.contact_id = $2', contactId)
+  }
+
+  private active(where: string, id: string): Promise<ActiveRun[]> {
+    // scopedSelect's own filter would be ambiguous across these tables, so the location is written out below.
+    return this.db.query<ActiveRun>(
+      `SELECT r.id, r.workflow_id, w.name AS workflow_name, r.contact_id, c.name AS contact_name, r.status,
+              r.started_at, r.resume_at, (r.requires_live AND w.status <> 'live') AS paused, o.name AS added_by_name
+         FROM workflow_runs r
+         JOIN workflows w ON w.id = r.workflow_id AND w.location_id = r.location_id
+         LEFT JOIN contacts c ON c.id = r.contact_id AND c.location_id = r.location_id
+         LEFT JOIN operators o ON o.id = r.added_by
+        WHERE r.location_id = $1 AND ${where} AND r.status IN ('running', 'waiting') AND r.next_position IS NOT NULL
+        ORDER BY r.started_at DESC LIMIT 200`,
+      [this.locationId, id],
+    )
+  }
+
+  /** The run this contact is on in this automation, or else the last one they had. */
+  async lastForContact(workflowId: string, contactId: string): Promise<WorkflowRun | undefined> {
+    const rows = await this.scopedSelect<WorkflowRun>(
+      `SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE workflow_id = $2 AND contact_id = $3
+        ORDER BY (status IN ('running', 'waiting')) DESC, started_at DESC, id DESC LIMIT 1`,
+      [workflowId, contactId],
     )
     return rows[0]
   }

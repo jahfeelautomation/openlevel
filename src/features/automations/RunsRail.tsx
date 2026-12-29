@@ -1,19 +1,22 @@
-import { Check, Clock, History, Minus, X } from 'lucide-react'
-import type { WorkflowRun, WorkflowRunStep } from '../../lib/api'
+import { Check, Clock, History, Minus, UserPlus, Users, X } from 'lucide-react'
+import { Button } from '../../components/ui/button'
+import type { ActiveRun, WorkflowRun, WorkflowRunStep } from '../../lib/api'
 import { cn } from '../../lib/utils'
+import { InItRow } from './InItRow'
+import { runLabel } from './automation-meta'
 
 /** Map a contact id to a display name; falls back to "No contact". */
 export type ContactNameLookup = (contactId: string | null) => string
 
-const RUN_STATUS: Record<string, { label: string; dot: string; text: string; chip: string }> = {
-  completed: { label: 'Completed', dot: 'bg-emerald-500', text: 'text-emerald-700', chip: 'bg-emerald-50' },
-  waiting: { label: 'Waiting', dot: 'bg-amber-500', text: 'text-amber-700', chip: 'bg-amber-50' },
-  running: { label: 'Running', dot: 'bg-blue-500', text: 'text-blue-700', chip: 'bg-blue-50' },
-  failed: { label: 'Failed', dot: 'bg-rose-500', text: 'text-rose-700', chip: 'bg-rose-50' },
+const RUN_STATUS: Record<string, { dot: string; text: string; chip: string }> = {
+  completed: { dot: 'bg-emerald-500', text: 'text-emerald-700', chip: 'bg-emerald-50' },
+  waiting: { dot: 'bg-amber-500', text: 'text-amber-700', chip: 'bg-amber-50' },
+  running: { dot: 'bg-blue-500', text: 'text-blue-700', chip: 'bg-blue-50' },
+  failed: { dot: 'bg-rose-500', text: 'text-rose-700', chip: 'bg-rose-50' },
 }
 
 function runStatusMeta(status: string) {
-  return RUN_STATUS[status] ?? { label: status, dot: 'bg-slate-400', text: 'text-slate-600', chip: 'bg-slate-100' }
+  return RUN_STATUS[status] ?? { dot: 'bg-slate-400', text: 'text-slate-600', chip: 'bg-slate-100' }
 }
 
 const fmtTime = (iso: string): string => {
@@ -55,7 +58,7 @@ function RunCard({ run, contactName }: { run: WorkflowRun; contactName: ContactN
             meta.text,
           )}
         >
-          {meta.label}
+          {runLabel(run.status)}
         </span>
       </div>
       <p className="mt-1 text-[11px] text-slate-400">{fmtTime(run.started_at)}</p>
@@ -77,7 +80,7 @@ function RunCard({ run, contactName }: { run: WorkflowRun; contactName: ContactN
 }
 
 /**
- * Right rail: the real execution history for the selected workflow. Each card is
+ * Right rail: who is in the selected workflow now, then its real execution history. Each card is
  * one run — who it ran for, when, its status, and exactly what each step did
  * (applied a tag, logged an SMS, waited). Honest by construction: it only renders
  * what the engine actually recorded in workflow_runs.
@@ -86,13 +89,54 @@ export function RunsRail({
   runs,
   loading,
   contactName,
+  people,
+  live,
+  canAdd,
+  onAdd,
+  onStop,
 }: {
+  /** Null when the list could not be loaded, so it never reads as nobody. */
+  people: ActiveRun[] | null
+  live: boolean
+  canAdd: boolean
+  onAdd: () => void
+  onStop: (run: ActiveRun) => Promise<void>
   runs: WorkflowRun[]
   loading: boolean
   contactName: ContactNameLookup
 }) {
   return (
     <aside className="flex w-full shrink-0 flex-col border-t border-slate-200 bg-slate-50 lg:w-80 lg:shrink-0 lg:border-l lg:border-t-0">
+      <section className="border-b border-slate-200 bg-white px-4 py-3.5" data-testid="in-it-now">
+        <div className="flex items-center gap-2">
+          <Users className="h-4 w-4 text-slate-400" />
+          <p className="text-sm font-semibold text-slate-700">In it now{people && people.length > 0 ? ` (${people.length})` : ''}</p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            onClick={onAdd}
+            disabled={!canAdd}
+            title={live ? 'Put a contact in this automation' : 'Turn this automation on first'}
+          >
+            <UserPlus className="h-4 w-4" />
+            Add someone
+          </Button>
+        </div>
+        {people === null ? (
+          <p className="mt-2 text-xs text-slate-500">Could not load who is in it.</p>
+        ) : people.length === 0 ? (
+          <p className="mt-2 text-xs text-slate-500">
+            {live ? 'Nobody right now.' : 'Nobody right now. Turn it on before you add someone.'}
+          </p>
+        ) : (
+          <ul className="ol-scroll mt-2 max-h-64 divide-y divide-slate-100 overflow-y-auto">
+            {people.map((run) => (
+              <InItRow key={run.id} run={run} title={run.contact_name?.trim() || 'Contact with no name'} to={run.contact_id ? `/contacts/${run.contact_id}` : undefined} onStop={() => onStop(run)} />
+            ))}
+          </ul>
+        )}
+      </section>
       <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-3.5">
         <History className="h-4 w-4 text-slate-400" />
         <p className="text-sm font-semibold text-slate-700">Recent runs</p>

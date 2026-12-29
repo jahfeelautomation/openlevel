@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { popUp } from '@/components/ask'
+import { AddToAutomation, InItCard, PlanSteps } from '@/components/automation-people'
 import type { Contact } from '@/components/contact-form'
 import { Pick } from '@/components/pick'
 import { PickContact } from '@/components/pick-contact'
@@ -13,14 +14,12 @@ import { useKeepChanges } from '@/components/use-keep-changes'
 import { useSession } from '@/app/ctx'
 import { api } from '@/lib/api'
 import {
-  ACTIONS, actionLabel, draftOf, newDraft, type Plan, type Run, runLabel, type Step, stepBlock, type StepDraft, stepText, stepToSave, triggerText, UNITS, type Workflow,
+  ACTIONS, type ActiveRun, actionLabel, draftOf, newDraft, type Plan, REPLY_STOP, replyStop, type Run, runLabel, type Step, stepBlock, type StepDraft, stepText, stepToSave, triggerText, UNITS, type Workflow,
 } from '@/lib/automations'
 import { move } from '@/lib/capture'
 import { type Pipeline, stageOptions } from '@/lib/deals'
 import { sinceText } from '@/lib/format'
 import { personName } from '@/lib/people'
-
-const OUTCOME = { run: 'Would run', wait: 'Wait', skip: 'Would skip' }
 
 /** Build an automation, turn it on, try it on someone and see what it did (AutomationsPage.tsx). */
 export default function AutomationScreen() {
@@ -29,14 +28,16 @@ export default function AutomationScreen() {
   const loc = useSession().location?.id ?? ''
   const path = `workflows/${id}`
   const on = useLoad(async () => {
-    const [{ workflow, actions }, { runs }, { pipelines }, { team }, { lists }, { contacts }] = await Promise.all([
+    const [{ workflow, actions }, { runs }, { pipelines }, { team }, { lists }, { contacts }, inIt] = await Promise.all([
       api.get(loc, path), api.get(loc, `${path}/runs`), api.get(loc, 'opportunities/pipelines'),
       api.get(loc, 'team'), api.get(loc, 'contact-lists'), api.getContacts(loc),
+      api.get(loc, `${path}/people`),
     ])
     return {
       workflow: workflow as Workflow,
       steps: (actions as Step[]).map(({ type, config }) => ({ type, config })),
       runs: runs as Run[],
+      inIt: inIt.people as ActiveRun[],
       stages: stageOptions(pipelines as Pipeline[]),
       team: (team as { id: string; name: string | null }[]).map((m) => ({ id: m.id, label: m.name || 'Team member with no name' })),
       lists: (lists as { id: string; name: string }[]).map((l) => ({ id: l.id, label: l.name })),
@@ -45,7 +46,8 @@ export default function AutomationScreen() {
   }, [loc, path])
   const [changed, setChanged] = useState<Step[] | null>(null)
   const [writing, setWriting] = useState<{ at: number; draft: StepDraft } | null>(null)
-  const [picking, setPicking] = useState(false)
+  const [picking, setPicking] = useState<null | 'try' | 'add'>(null)
+  const [adding, setAdding] = useState<Contact | null>(null)
   const [trial, setTrial] = useState<{ who: Contact; plan: Plan } | null>(null)
   const [unsure, setUnsure] = useState(false)
   const { busy, problem, act, clear } = useAct()
@@ -83,7 +85,7 @@ export default function AutomationScreen() {
     setWriting(null)
   }
   const dryRun = (who: Contact) => {
-    setPicking(false)
+    setPicking(null)
     setUnsure(false)
     void act(async () => setTrial({ who, plan: await api.change(loc, 'POST', `${path}/preview`, { contactId: who.id }) }))
   }
@@ -130,6 +132,20 @@ export default function AutomationScreen() {
               void patch({ triggerConfig: next ? { ...rest, listId: next } : rest })
             }}
           />
+          <Card>
+            <View className="flex-row items-center justify-between">
+              <View className="flex-1 pr-3">
+                <Text className="text-base font-bold text-ink">{REPLY_STOP.label}</Text>
+                <Text className="text-xs text-slate-500">{REPLY_STOP.hint}</Text>
+              </View>
+              <Toggle
+                label={REPLY_STOP.label}
+                value={w.trigger_config.stopOnReply === true}
+                disabled={busy}
+                onChange={(next) => void patch({ triggerConfig: replyStop(w.trigger_config, next) })}
+              />
+            </View>
+          </Card>
 
           <Heading>Steps</Heading>
           {steps.length === 0 && <Empty text="No steps yet. Add what should happen first." />}
@@ -145,8 +161,22 @@ export default function AutomationScreen() {
           {changed ? (
             <Button title="Save steps" className="mt-2" busy={busy} onPress={() => void saveSteps()} />
           ) : (
-            steps.length > 0 && <Button title="Try it on someone" tone="quiet" className="mt-2" busy={busy} onPress={() => { clear(); setPicking(true) }} />
+            steps.length > 0 && <Button title="Try it on someone" tone="quiet" className="mt-2" busy={busy} onPress={() => { clear(); setPicking('try') }} />
           )}
+
+          <Heading>In it now</Heading>
+          {on.data?.inIt.length === 0 && <Empty text={live ? 'Nobody right now.' : 'Nobody right now. Turn it on before you add someone.'} />}
+          {on.data?.inIt.map((run) => (
+            <InItCard
+              key={run.id}
+              run={run}
+              title={run.contact_name?.trim() || 'Contact with no name'}
+              locationId={loc}
+              onOpen={run.contact_id ? () => router.push(`/contact/${run.contact_id}`) : undefined}
+              onChanged={() => void on.reload()}
+            />
+          ))}
+          {live && !changed && steps.length > 0 && <Button title="Add someone" tone="quiet" className="mt-2" onPress={() => { clear(); setPicking('add') }} />}
 
           <Heading>Recent runs</Heading>
           {on.data?.runs.length === 0 && <Empty text="It has not run yet." />}
@@ -217,20 +247,31 @@ export default function AutomationScreen() {
         )}
       </Sheet>
 
-      <PickContact open={picking} title="Try it on who?" locationId={loc} onClose={() => setPicking(false)} onPick={dryRun} />
+      <PickContact
+        open={!!picking}
+        title={picking === 'add' ? 'Add who?' : 'Try it on who?'}
+        locationId={loc}
+        onClose={() => setPicking(null)}
+        onPick={(who) => {
+          if (picking === 'try') return dryRun(who)
+          setPicking(null)
+          setAdding(who)
+        }}
+      />
+      <AddToAutomation
+        who={adding?.id ?? null}
+        name={adding ? personName(adding) : ''}
+        workflow={w ?? null}
+        locationId={loc}
+        onClose={() => setAdding(null)}
+        onAdded={() => { setAdding(null); void on.reload() }}
+      />
       <Sheet open={!!trial} title={trial ? `What it would do for ${personName(trial.who)}` : ''} onClose={() => { if (!busy) setTrial(null) }}>
         {trial && (
           <>
             <Text className="mb-3 text-sm text-slate-600">Nothing has happened yet. This only shows what would.</Text>
             {!!trial.plan.listNotice && <Text className="mb-3 text-sm text-slate-600">{trial.plan.listNotice}</Text>}
-            {trial.plan.steps.map((s) => (
-              <Card key={s.position}>
-                <Text className="text-xs font-bold text-slate-500">{OUTCOME[s.outcome]}</Text>
-                <Text className="text-base font-bold text-ink">{`${s.position + 1}. ${actionLabel(s.type)}`}</Text>
-                <Text className="text-sm text-slate-600">{s.detail}</Text>
-                {!!s.message && <Text className="mt-2 text-sm text-ink">{[s.message.subject, s.message.body].filter(Boolean).join('\n\n')}</Text>}
-              </Card>
-            ))}
+            <PlanSteps plan={trial.plan} />
             {unsure ? (
               <Problem text="We couldn't confirm the run. It may have started. Check Recent runs before you try again." />
             ) : (

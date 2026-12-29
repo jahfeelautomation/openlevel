@@ -66,7 +66,7 @@ describe('merging two contacts', () => {
     const rows = await db.query<{ id: string; status: string; contact_id: string; steps: { detail: string }[] }>(
       'SELECT id, status, contact_id, steps FROM workflow_runs ORDER BY id')
     expect(rows.map((r) => [r.id, r.status])).toEqual([
-      ['double', 'completed'], ['kept', 'waiting'], ['old', 'failed'], ['only', 'waiting'],
+      ['double', 'stopped'], ['kept', 'waiting'], ['old', 'failed'], ['only', 'waiting'],
     ])
     expect(new Set(rows.map((r) => r.contact_id))).toEqual(new Set([byPhone.id]))
     expect(rows[0]!.steps.at(-1)).toMatchObject({ type: 'send_sms', status: 'skipped', detail: expect.stringContaining('merged') })
