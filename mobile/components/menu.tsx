@@ -173,6 +173,9 @@ export function MenuFrame({ children }: PropsWithChildren) {
     return () => back.remove()
   }, [open])
 
+  // An alert or a link can open a screen while the menu is showing. It must not land behind it.
+  useEffect(() => setOpen(false), [at])
+
   // Today stays underneath, so Back from any section lands there and then leaves the app.
   const go = (path: string) => {
     setOpen(false)
