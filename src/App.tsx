@@ -32,6 +32,9 @@ import { PaymentsSettingsPage } from './features/settings/PaymentsSettingsPage'
 import { SendingSettingsPage } from './features/settings/SendingSettingsPage'
 import { SocialInboxSettingsPage } from './features/settings/SocialInboxSettingsPage'
 import { SocialSettingsPage } from './features/settings/SocialSettingsPage'
+import { AnsweringPage } from './features/settings/AnsweringPage'
+import { PhoneNumbersPage } from './features/settings/PhoneNumbersPage'
+import { PhoneSettingsPage } from './features/settings/PhoneSettingsPage'
 import { VoiceSettingsPage } from './features/settings/VoiceSettingsPage'
 import { PipelinesSettingsPage } from './features/settings/PipelinesSettingsPage'
 import { SettingsLayout } from './features/settings/SettingsLayout'
@@ -101,6 +104,9 @@ export default function App() {
             <Route path="sending" element={<SendingSettingsPage />} />
             <Route path="social" element={<SocialSettingsPage />} />
             <Route path="social-inbox" element={<SocialInboxSettingsPage />} />
+            <Route path="phone" element={<PhoneSettingsPage />} />
+            <Route path="answering" element={<AnsweringPage />} />
+            <Route path="numbers" element={<PhoneNumbersPage />} />
             <Route path="voice" element={<VoiceSettingsPage />} />
           </Route>
           {/* Custom Fields + Custom Values moved under Settings; keep the old

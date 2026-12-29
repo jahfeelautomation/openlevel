@@ -112,3 +112,7 @@ export function personWith<T extends { phones?: string[] | null }>(people: T[], 
   const number = callNumber(typed)
   return number ? people.find((person) => person.phones?.some((phone) => callNumber(phone) === number)) : undefined
 }
+
+/** The customer on the typed number picked up, so the keypad is done with it. */
+export const reached = (call: LiveCall | null, typed: string) =>
+  call?.direction === 'out' && call.since !== null && call.number === callNumber(typed)

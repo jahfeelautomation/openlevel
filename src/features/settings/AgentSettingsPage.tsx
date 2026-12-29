@@ -16,6 +16,7 @@ import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { PageSpinner } from '../../components/ui/spinner'
+import { Toggle } from '../../components/ui/toggle'
 import { Textarea } from '../../components/ui/textarea'
 import { type AgentSettings, type ReplyMode, api } from '../../lib/api'
 import { cn } from '../../lib/utils'
@@ -304,39 +305,6 @@ export function AgentSettingsPage() {
         </div>
       </div>
     </div>
-  )
-}
-
-/** A two-state pill toggle. No Switch primitive exists in the kit, so this is a
- *  small accessible button styled as a track + knob. */
-function Toggle({
-  on,
-  onChange,
-  label,
-}: {
-  on: boolean
-  onChange: (on: boolean) => void
-  label: string
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      onClick={() => onChange(!on)}
-      className={cn(
-        'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1',
-        on ? 'bg-brand-600' : 'bg-slate-200',
-      )}
-    >
-      <span
-        className={cn(
-          'inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform',
-          on ? 'translate-x-5' : 'translate-x-0.5',
-        )}
-      />
-    </button>
   )
 }
 

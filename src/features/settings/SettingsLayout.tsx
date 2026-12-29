@@ -1,4 +1,4 @@
-import { Bot, Braces, CreditCard, GitBranch, type LucideIcon, MessageCircle, Phone, Send, Share2, SlidersHorizontal } from 'lucide-react'
+import { Bot, Braces, CreditCard, GitBranch, Hash, type LucideIcon, MessageCircle, Mic, Phone, PhoneIncoming, Send, Share2, SlidersHorizontal } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { cn } from '../../lib/utils'
 
@@ -45,9 +45,27 @@ const SETTINGS_NAV: SettingsNavItem[] = [
     description: 'Messages in Conversations',
   },
   {
+    to: '/settings/phone',
+    label: 'Phone & texting',
+    icon: Phone,
+    description: 'What your business phone may do',
+  },
+  {
+    to: '/settings/answering',
+    label: 'Answering calls',
+    icon: PhoneIncoming,
+    description: 'Hours, voicemail and calls to text',
+  },
+  {
+    to: '/settings/numbers',
+    label: 'Phone numbers',
+    icon: Hash,
+    description: 'Connect, buy or move a number',
+  },
+  {
     to: '/settings/voice',
     label: 'Voice',
-    icon: Phone,
+    icon: Mic,
     description: 'Connect Twilio or Vapi calling',
   },
   {

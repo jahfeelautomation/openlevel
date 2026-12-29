@@ -47,7 +47,7 @@ export function money(cents: number | string | null | undefined): string {
 
 /** 21:00 as 9:00 PM. */
 export function clockLabel(clock: string): string {
-  const [hour, minute] = clock.split(':').map(Number)
+  const [hour = 0, minute = 0] = clock.split(':').map(Number)
   return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`
 }
 

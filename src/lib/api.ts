@@ -2,6 +2,7 @@
 // (Vite proxies to the backend in dev) and send the session cookie.
 
 import type { BulkChange, BulkCounts } from '../features/contacts/bulk-contacts'
+import type { Answering, SwitchId } from '../features/settings/phone-setup'
 import type { ImportRow } from './csv'
 
 export class ApiError extends Error {
@@ -110,6 +111,27 @@ export interface OptOut {
 }
 
 /** Someone with access to a location, as the owner picker sees them. */
+export type PhoneSwitches = { switches: Record<SwitchId, { on: boolean }> }
+export interface TextingRules { settings: { hours: { from: number; until: number }; helpMessage: string | null } }
+export interface PhoneNumber { id: string; e164: string; twilio_sid: string | null; label: string | null; operator_id: string | null; source: string }
+export interface FoundNumber { e164: string; locality: string | null; region: string | null }
+/** A request to move a number from another phone company to Twilio. */
+export interface NumberMove {
+  id: string
+  numbers: string[]
+  status: 'draft' | 'submitted' | 'in_review' | 'completed' | 'rejected' | 'canceled'
+  note: string | null
+}
+export interface NumberMoveDraft {
+  numbers: string[]
+  customerName: string
+  customerType: 'Business' | 'Individual'
+  notificationEmails: string[]
+  carrierName?: string
+  targetPortInDate?: string
+  note?: string
+}
+
 export interface TeamMember {
   id: string
   name: string | null
@@ -2504,6 +2526,35 @@ export const api = {
       body: JSON.stringify(patch),
     }),
   sendingSettings: (loc: string) => req<SendingSettings>(`/loc/${loc}/settings/sending`),
+  // The business phone: switches, texting rules, answering, numbers. Only an owner may change them.
+  phoneSwitches: (loc: string) => req<PhoneSwitches>(`/loc/${loc}/settings/phone`),
+  setPhoneSwitch: (loc: string, feature: SwitchId, on: boolean) =>
+    req<PhoneSwitches>(`/loc/${loc}/settings/phone`, { method: 'PUT', body: JSON.stringify({ feature, on }) }),
+  textingRules: (loc: string) => req<TextingRules>(`/loc/${loc}/settings/phone-compliance`),
+  updateTextingRules: (loc: string, changes: { quietFrom?: number; quietUntil?: number; helpMessage?: string }) =>
+    req<TextingRules>(`/loc/${loc}/settings/phone-compliance`, { method: 'PUT', body: JSON.stringify(changes) }),
+  textingRegistration: (loc: string) => req<{ summary: string; reason?: string }>(`/loc/${loc}/settings/phone-compliance/a2p`),
+  answering: (loc: string) => req<{ settings: Answering }>(`/loc/${loc}/settings/phone-inbound`),
+  updateAnswering: (loc: string, changes: Partial<Answering>) =>
+    req<{ settings: Answering }>(`/loc/${loc}/settings/phone-inbound`, { method: 'PUT', body: JSON.stringify(changes) }),
+  phoneNumbers: (loc: string) => req<{ numbers: PhoneNumber[] }>(`/loc/${loc}/phone-numbers`),
+  syncPhoneNumbers: (loc: string) => req<{ numbers: PhoneNumber[] }>(`/loc/${loc}/phone-numbers/sync`, { method: 'POST' }),
+  findPhoneNumbers: (loc: string, areaCode: string) =>
+    req<{ numbers: FoundNumber[] }>(`/loc/${loc}/phone-numbers/available?country=US&areaCode=${encodeURIComponent(areaCode)}`),
+  /** Spends money at Twilio. The server refuses it without the exact words. */
+  buyPhoneNumber: (loc: string, number: string, confirm: string) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/buy`, { method: 'POST', body: JSON.stringify({ number, confirm }) }),
+  updatePhoneNumber: (loc: string, id: string, patch: { label: string | null; operatorId: string | null }) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  connectPhoneNumber: (loc: string, id: string, confirm: string) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/${id}/connect`, { method: 'POST', body: JSON.stringify({ confirm }) }),
+  numberMoves: (loc: string) => req<{ ports: NumberMove[] }>(`/loc/${loc}/phone-numbers/ports`),
+  createNumberMove: (loc: string, draft: NumberMoveDraft) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/ports`, { method: 'POST', body: JSON.stringify(draft) }),
+  sendNumberMove: (loc: string, id: string, body: { confirm: string; losingCarrierAccountNumber: string; losingCarrierPin?: string }) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/ports/${id}/submit`, { method: 'POST', body: JSON.stringify(body) }),
+  updateNumberMove: (loc: string, id: string, status: string) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/ports/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   automationSending: (loc: string) => req<AutomationSendingView>(`/loc/${loc}/settings/automation-sending`),
   setAutomationSending: (loc: string, on: boolean) =>
     req<{ ok: true; on: boolean; changedAt: string | null; changedBy: string | null }>(

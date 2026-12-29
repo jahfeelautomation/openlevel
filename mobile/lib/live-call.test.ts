@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { callEnded, callLine, callNumber, callProblem, callStep, dialled, incomingCall, newRef, nextSound, outgoingCall, personWith, pressKey, type LiveCall } from './live-call'
+import { callEnded, callLine, callNumber, callProblem, callStep, dialled, incomingCall, newRef, nextSound, outgoingCall, personWith, reached, pressKey, type LiveCall } from './live-call'
 
 const out = () => outgoingCall({ ref: 'abcdefghij12', locationId: 'loc', to: '+14045550173', name: 'Taylor Reed', contactId: 'c1' })
 const step = (call: LiveCall, ...events: Parameters<typeof callStep>[1][]) => events.reduce(callStep, call)
@@ -110,4 +110,19 @@ it('knows whose number was typed, however either one is written', () => {
   expect(personWith(people, '+14045550173')?.id).toBe('b')
   expect(personWith(people, '404555')).toBeUndefined()
   expect(personWith(people, '')).toBeUndefined()
+})
+
+describe('reached', () => {
+  const out = outgoingCall({ ref: 'r', locationId: 'shop', to: '+14045550173' })
+
+  it('keeps the typed number until the customer picks up, so a failed or unanswered call can be tried again', () => {
+    expect(reached(null, '4045550173')).toBe(false)
+    expect(reached(out, '4045550173')).toBe(false)
+    expect(reached(callStep(out, { type: 'failed', why: 'No' }), '4045550173')).toBe(false)
+    expect(reached(callStep(out, { type: 'ended', at: 5 }), '4045550173')).toBe(false)
+    expect(reached(callStep(out, { type: 'connected', at: 5 }), '4045550173')).toBe(true)
+  })
+  it('leaves another number alone', () => {
+    expect(reached(callStep(out, { type: 'connected', at: 5 }), '6785550142')).toBe(false)
+  })
 })

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { useSession } from '@/app/ctx'
 import { icons } from '@/components/icons'
@@ -10,9 +10,9 @@ import { Button, Icon, Problem, Screen, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
 import { api } from '@/lib/api'
 import { COLORS } from '@/lib/colors'
-import { callNumber, dialled, personWith, pressKey } from '@/lib/live-call'
+import { callNumber, dialled, personWith, pressKey, reached } from '@/lib/live-call'
 import { personName } from '@/lib/people'
-import { callInApp } from '@/lib/this-phone'
+import { callInApp, useCalls } from '@/lib/this-phone'
 
 interface Known { id: string; name?: string | null; phones?: string[] | null }
 
@@ -26,6 +26,12 @@ export default function Dial() {
   const [typed, setTyped] = useState('')
   const [picking, setPicking] = useState(false)
   const who = personWith(people.data ?? [], typed)
+  const { call } = useCalls()
+  // Only a pick-up clears it: typing the same number again later must not.
+  useEffect(() => {
+    if (reached(call, typed)) setTyped('')
+  }, [call?.ref, call?.since])
+
   const press = (key: string) => {
     clear()
     setTyped((was) => pressKey(was, key))
@@ -51,9 +57,7 @@ export default function Dial() {
         <View className="flex-1 pr-2">
           <Button
             title="Call" busy={busy} disabled={!callNumber(typed)}
-            onPress={() => void act(async () => {
-              if (await callInApp({ locationId: loc, phone: typed, name: who && personName(who), contactId: who?.id })) setTyped('')
-            })}
+            onPress={() => void act(() => callInApp({ locationId: loc, phone: typed, name: who && personName(who), contactId: who?.id }))}
           />
         </View>
         <Pressable
