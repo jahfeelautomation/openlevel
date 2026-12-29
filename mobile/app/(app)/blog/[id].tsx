@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Linking, Share, View } from 'react-native'
 import { popUp } from '@/components/ask'
+import { ShareLink } from '@/components/share-link'
 import { Text } from '@/components/text'
 import { Button, Card, Field, Problem, Screen, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
@@ -56,13 +56,7 @@ export default function PostScreen() {
           <Card>
             <Text className="text-base font-bold text-ink">{live ? 'Published' : 'Private draft'}</Text>
             <Text className="mb-3 text-xs text-slate-500">{post.readingMinutes ? `${post.readingMinutes} min read` : 'Nothing written yet'}</Text>
-            {live && (
-              <View className="mb-2 gap-2">
-                <Text selectable className="text-xs text-slate-600">{url}</Text>
-                <Button title="Share the link" onPress={() => void Share.share({ message: url })} />
-                <Button title="View it" tone="quiet" onPress={() => void Linking.openURL(url)} />
-              </View>
-            )}
+            {live && <ShareLink url={url} />}
             <Button title={live ? 'Take it down' : 'Publish'} tone={live ? 'quiet' : 'main'} busy={busy} disabled={!!draft} onPress={askToPublish} />
             {!!draft && <Text className="mt-2 text-xs text-slate-500">Save your changes first.</Text>}
           </Card>

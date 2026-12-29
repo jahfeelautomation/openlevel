@@ -1,8 +1,7 @@
-import * as Clipboard from 'expo-clipboard'
 import { useState } from 'react'
-import { Share, View } from 'react-native'
 import { popUp } from '@/components/ask'
 import { icons } from '@/components/icons'
+import { ShareLink } from '@/components/share-link'
 import { Text } from '@/components/text'
 import { Button, Empty, Field, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
@@ -21,7 +20,6 @@ export default function TriggerLinksScreen() {
   const on = useLoad<TriggerLink[]>(async () => (await api.get(loc, 'trigger-links')).links, [loc])
   const [draft, setDraft] = useState<Draft | null>(null)
   const [clicks, setClicks] = useState<Click[] | null>(null)
-  const [copied, setCopied] = useState(false)
   const { busy, problem, act, clear } = useAct()
   const set = (change: Partial<Draft>) => setDraft((d) => d && { ...d, ...change })
   const totals = linkTotals(on.data ?? [])
@@ -31,7 +29,6 @@ export default function TriggerLinksScreen() {
 
   const open = async (link: TriggerLink) => {
     clear()
-    setCopied(false)
     setClicks(null)
     setDraft({ id: link.id, name: link.name, slug: link.slug, destination: link.destination_url })
     await act(async () => setClicks((await api.get(loc, `trigger-links/${link.id}`)).clicks))
@@ -66,13 +63,7 @@ export default function TriggerLinksScreen() {
       <Sheet open={!!draft} title={draft?.id ? 'Edit link' : 'New link'} onClose={() => setDraft(null)}>
         {draft && (
           <>
-            {saved && (
-              <View className="mb-4">
-                <Text selectable className="mb-3 text-sm text-slate-600">{url}</Text>
-                <Button title="Share it" onPress={() => void Share.share({ message: url })} />
-                <Button title={copied ? 'Copied' : 'Copy link'} tone="quiet" className="mt-2" onPress={() => void Clipboard.setStringAsync(url).then(setCopied)} />
-              </View>
-            )}
+            {saved && <ShareLink url={url} canOpen={false} />}
             <Field label="Name" value={draft.name} onChangeText={(name) => set({ name })} placeholder="Cash offer page" />
             <Field label="Where it goes" value={draft.destination} onChangeText={(destination) => set({ destination })} placeholder="https://" keyboardType="url" autoCapitalize="none" autoCorrect={false} />
             <Field label={draft.id ? 'Short name in the link' : 'Short name in the link (optional)'} value={draft.slug} onChangeText={(slug) => set({ slug })} autoCapitalize="none" autoCorrect={false} />

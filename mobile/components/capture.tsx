@@ -1,13 +1,13 @@
-import * as Clipboard from 'expo-clipboard'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Linking, Share, Switch, View } from 'react-native'
+import { Switch, View } from 'react-native'
 import { useSession } from '@/app/ctx'
 import { api, BASE_URL } from '@/lib/api'
 import { addQuestion, answers, type Capture, type Content, FIELD_TYPES, move, type Question, questions, relabel, retype, slugify, type Step } from '@/lib/capture'
 import { COLORS } from '@/lib/colors'
 import { sinceText } from '@/lib/format'
 import { icons } from './icons'
+import { ShareLink } from './share-link'
 import { Text } from './text'
 import { Button, Card, Choices, Empty, Field, Heading, Problem, Row, Screen, Sheet, useLoad } from './ui'
 import { useAct } from './use-act'
@@ -71,7 +71,6 @@ export function CaptureScreen({ kind }: { kind: Kind }) {
     return { item: found[kind] as Capture, replies: found.submissions as Reply[] }
   }, [loc, path])
   const [draft, setDraft] = useState<{ name: string; content: Content } | null>(null)
-  const [copied, setCopied] = useState(false)
   const { busy, problem, act } = useAct()
   const item = on.data?.item
   const now = draft ?? (item ? { name: item.name, content: item.content } : null)
@@ -104,16 +103,7 @@ export function CaptureScreen({ kind }: { kind: Kind }) {
                 onValueChange={(next) => void save({ status: next ? 'published' : 'draft' }, true)}
               />
             </View>
-            {live && (
-              <View className="mt-3 gap-2">
-                <Text selectable className="text-xs text-slate-600">{url}</Text>
-                <Button title="Share the link" onPress={() => void Share.share({ message: url })} />
-                <View className="flex-row gap-2">
-                  <Button className="flex-1" title={copied ? 'Copied' : 'Copy'} tone="quiet" onPress={() => void Clipboard.setStringAsync(url).then(setCopied)} />
-                  <Button className="flex-1" title="Open it" tone="quiet" onPress={() => void Linking.openURL(url)} />
-                </View>
-              </View>
-            )}
+            {live && <View className="mt-3"><ShareLink url={url} /></View>}
           </Card>
           <Problem text={problem} />
           <Replies asked={questions(item.content)} list={on.data?.replies ?? []} />
