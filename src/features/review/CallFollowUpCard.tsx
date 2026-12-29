@@ -7,13 +7,17 @@ import { Textarea } from '../../components/ui/textarea'
 import { ApiError, type CallFollowUp, api } from '../../lib/api'
 import { dateInputToISO } from '../tasks/tasks-meta'
 import { Who } from '../today/WhoseChoice'
+import { SuggestedFieldInput } from './SuggestedFieldInput'
 import { sourceLine } from './call-follow-up'
+import { keptFields, startingValues } from './suggested-fields'
 
-/** A note and next step suggested from one call or conversation. Nothing is saved until a person approves (workflows/call-follow-up/CONTEXT.md). */
+/** A note, next step and field values suggested from one call or conversation. Nothing is saved until a person approves (workflows/call-follow-up/CONTEXT.md). */
 export function CallFollowUpCard({ locationId, item, who, onDone }: { locationId: string; item: CallFollowUp; who?: string | null; onDone: () => void }) {
   const [note, setNote] = useState(item.note ?? '')
   const [step, setStep] = useState(item.next_step ?? '')
   const [due, setDue] = useState(item.due_on ?? '')
+  const [values, setValues] = useState(() => startingValues(item.fields))
+  const fields = keptFields(values)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const wrote = item.source === 'messages'
@@ -78,6 +82,15 @@ export function CallFollowUpCard({ locationId, item, who, onDone }: { locationId
             <Input type="date" value={due} disabled={busy || !step.trim()} onChange={(e) => setDue(e.target.value)} />
           </label>
         </div>
+        {item.fields.map((field) => (
+          <SuggestedFieldInput
+            key={field.key}
+            field={field}
+            value={values[field.key] ?? ''}
+            disabled={busy}
+            onChange={(value) => setValues((all) => ({ ...all, [field.key]: value }))}
+          />
+        ))}
         {error ? (
           <p role="alert" className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
             {error}
@@ -95,10 +108,10 @@ export function CallFollowUpCard({ locationId, item, who, onDone }: { locationId
           </Button>
           <Button
             size="sm"
-            disabled={busy || (!note.trim() && !step.trim())}
+            disabled={busy || (!note.trim() && !step.trim() && !Object.keys(fields).length)}
             onClick={() =>
               void decide(() =>
-                api.approveFollowUp(locationId, item.id, { note, nextStep: step, dueAt: step.trim() ? dateInputToISO(due) : null }),
+                api.approveFollowUp(locationId, item.id, { note, nextStep: step, dueAt: step.trim() ? dateInputToISO(due) : null, fields }),
               )
             }
           >

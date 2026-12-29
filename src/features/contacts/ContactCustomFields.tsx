@@ -1,8 +1,10 @@
-import { Check, Loader2, SlidersHorizontal } from 'lucide-react'
+import { Check, Loader2, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Textarea } from '../../components/ui/textarea'
-import { type CustomField, api } from '../../lib/api'
+import { ApiError, type CustomField, type FoundField, api } from '../../lib/api'
+import { foundLine, valueText } from '../review/suggested-fields'
 
 /**
  * The contact-record Custom Fields editor. Lists the location's field definitions
@@ -12,6 +14,9 @@ import { type CustomField, api } from '../../lib/api'
  * choice) removes it. If the location has defined no custom fields, the whole
  * section stays hidden rather than showing an empty shell. Nothing here sends a
  * message or moves money — it only records data on the contact.
+ *
+ * "Fill from past messages" looks for the empty ones in what was said before. Each
+ * value found waits under its field until a person takes it (workflows/find-fields/CONTEXT.md).
  */
 export function ContactCustomFields({
   locationId,
@@ -27,6 +32,9 @@ export function ContactCustomFields({
   const [savingKey, setSavingKey] = useState<string | null>(null)
   const [savedKey, setSavedKey] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [found, setFound] = useState<FoundField[]>([])
+  const [looking, setLooking] = useState(false)
+  const [lookNote, setLookNote] = useState<string | null>(null)
 
   // Pull the field definitions; seed the editable values from the contact record.
   useEffect(() => {
@@ -57,25 +65,55 @@ export function ContactCustomFields({
     try {
       await api.setContactCustomField(locationId, contactId, field.key, payload)
       setSavedKey(field.key)
-    } catch {
-      setError(`Could not save ${field.label}.`)
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 400 ? e.message : `Could not save ${field.label}.`)
     } finally {
       setSavingKey(null)
     }
   }
 
+  async function look() {
+    setLooking(true)
+    setLookNote(null)
+    try {
+      const { fields: values } = await api.findContactFields(locationId, contactId)
+      setFound(values)
+      if (!values.length) setLookNote('Nothing they said fits an empty field.')
+    } catch (e) {
+      setLookNote(e instanceof ApiError ? e.message : 'OpenLevel did not answer. Try again.')
+    } finally {
+      setLooking(false)
+    }
+  }
+
+  const drop = (key: string) => setFound((all) => all.filter((f) => f.key !== key))
+
   if (fields.length === 0) return null
+  const someEmpty = fields.some((f) => f.type !== 'checkbox' && !values[f.key])
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-3">
-      <div className="mb-2.5 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-slate-400">
-        <SlidersHorizontal className="h-4 w-4" />
-        Custom Fields
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-slate-400">
+          <SlidersHorizontal className="h-4 w-4" />
+          Custom Fields
+        </span>
+        {someEmpty ? (
+          <Button variant="outline" size="sm" disabled={looking} onClick={() => void look()}>
+            {looking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Fill from past messages
+          </Button>
+        ) : null}
       </div>
+      {lookNote ? (
+        <p role="status" className="mb-2 text-xs text-slate-500">
+          {lookNote}
+        </p>
+      ) : null}
 
       <div className="space-y-3">
         {fields.map((f) => {
           const value = values[f.key]
+          const suggestion = found.find((s) => s.key === f.key)
           return (
             <div key={f.id}>
               <div className="mb-1 flex items-center gap-1.5">
@@ -92,8 +130,34 @@ export function ContactCustomFields({
                 id={`cf-${f.id}`}
                 field={f}
                 value={value ?? (f.type === 'checkbox' ? false : '')}
-                onCommit={(next) => void persist(f, next)}
+                onCommit={(next) => {
+                  drop(f.key)
+                  void persist(f, next)
+                }}
               />
+              {suggestion ? (
+                <div className="mt-1.5 rounded-xl border border-suggest-line bg-suggest p-3 text-sm text-ink">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-suggest-ink">Agent suggestion / Not saved</p>
+                  <p className="mt-1 font-semibold">{valueText(suggestion.value)}</p>
+                  <p className="text-xs text-slate-600">
+                    “{suggestion.quote}” {foundLine(suggestion)}
+                  </p>
+                  <div className="mt-2 flex justify-end gap-2">
+                    <Button variant="outline" size="sm" className="border-transparent bg-suggest-button text-ink hover:bg-suggest-line" onClick={() => drop(f.key)}>
+                      Dismiss
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        drop(f.key)
+                        void persist(f, typeof suggestion.value === 'boolean' ? suggestion.value : String(suggestion.value))
+                      }}
+                    >
+                      <Check className="h-4 w-4" /> Approve
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </div>
           )
         })}

@@ -300,7 +300,7 @@ describe('deciding', () => {
   test('approving with nothing to save is refused, and the suggestion stays', async () => {
     const t = await setup()
     const id = await one(t)
-    expect(await t.api('POST', `/${id}/approve`, { note: '', nextStep: '' })).toEqual({ status: 400, json: { error: 'Write a note or a next step, or dismiss this.' } })
+    expect(await t.api('POST', `/${id}/approve`, { note: '', nextStep: '' })).toEqual({ status: 400, json: { error: 'Keep a note, a next step or a field, or dismiss this.' } })
     expect(await t.waiting()).toHaveLength(1)
   })
 

@@ -66,17 +66,32 @@ const demoAssistant = (messages: { role: string; content: unknown }[]): Anthropi
   return say(lines.length ? `here is what I found.\n${lines.map((l) => l.replace(/ ?\[id=[^\]]*\]/g, '')).join('\n')}` : 'I found nothing for that.')
 }
 
+/** One made-up value per field, each quoting the same real words, so the demo shows every kind of field. */
+function demoFields(tools: Parameters<ClaudeClient['createMessage']>[0]['tools'], quote: string) {
+  const asked = tools?.[0]?.input_schema.properties.fields as { description?: string } | undefined
+  return [...(asked?.description ?? '').matchAll(/^(\S+) = .* \((one of: ([^/)]*)[^)]*|[^)]*)\)$/gm)].map(([, key, kind, first]) => ({
+    key,
+    value: first?.trim() || { 'yes or no': 'yes', 'a number': '2', 'YYYY-MM-DD': new Date().toISOString().slice(0, 10) }[kind!] || `Demo: ${quote.slice(0, 40)}`,
+    quote,
+  }))
+}
+
 const devClaude: ClaudeClient = {
   // Stands in for the call suggestion, the recap and the Assistant, which really look things up here. Anything else gets
   // a canned reply that echoes the customer's latest message. Real Anthropic + tools run in prod.
   createMessage: async ({ messages, toolChoice, tools }) => {
     if (tools?.some((t) => t.name === 'get_contact_history')) return demoAssistant(messages)
     if (toolChoice === 'suggest_follow_up') {
-      const words = /<call>\s*([\s\S]*?)\s*<\/call>/.exec(String(messages[0]?.content))?.[1] ?? [...String(messages[0]?.content).matchAll(/^Customer: (.*)$/gm)].at(-1)?.[1] ?? ''
+      const shown = String(messages[0]?.content)
+      const words = [...shown.matchAll(/^(?:Customer|User): (.*)$/gm)].at(-1)?.[1] ?? /<call>\s*([\s\S]*?)\s*<\/call>/.exec(shown)?.[1] ?? ''
       const first = words.split(/(?<=[.?!])\s/)[0] ?? ''
       const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-      const input = { note: `Demo note: ${first}`, next_step: 'Call them back', due_on: tomorrow, quote: first }
+      const input = { note: `Demo note: ${first}`, next_step: 'Call them back', due_on: tomorrow, quote: first, fields: demoFields(tools, first) }
       return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input }] }
+    }
+    if (toolChoice === 'fill_fields') {
+      const said = [...String(messages[0]?.content).matchAll(/^(?:Note|\w+ from the customer), [^:]*: (.*)$/gm)].at(-1)?.[1] ?? ''
+      return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input: { fields: demoFields(tools, said) } }] }
     }
     if (toolChoice === 'read_card') {
       const input = { name: 'Dana Cole', phone: '(404) 555-0190', email: 'dana@coleroofing.example', company: 'Cole Roofing', other: ['Cole Roofing (demo, not read from your photo)', 'Owner'] }

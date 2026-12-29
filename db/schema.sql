@@ -1596,3 +1596,6 @@ ALTER TABLE call_follow_ups ADD CONSTRAINT call_follow_ups_one_source
 ALTER TABLE call_follow_ups DROP CONSTRAINT IF EXISTS call_follow_ups_status_check;
 ALTER TABLE call_follow_ups ADD CONSTRAINT call_follow_ups_status_check
   CHECK (status IN ('waiting','approved','dismissed','nothing','replaced'));
+-- Values for the location's own fields: suggested as [{key, value, quote}], approved as {key: value}.
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS fields jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS approved_fields jsonb;

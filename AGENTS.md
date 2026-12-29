@@ -43,7 +43,8 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change the AI recap on a contact, or how its lines name their sources | [workflows/contact-recap/CONTEXT.md](workflows/contact-recap/CONTEXT.md) |
 | Change how what was said on a call is written down, or the notice before it (no AI) | [workflows/call-words/CONTEXT.md](workflows/call-words/CONTEXT.md) |
 | Change talking instead of typing in the phone app (no AI) | [workflows/spoken-notes/CONTEXT.md](workflows/spoken-notes/CONTEXT.md) |
-| Change the note and next step suggested after a call or messages | [workflows/call-follow-up/CONTEXT.md](workflows/call-follow-up/CONTEXT.md) |
+| Change the note, next step and field values suggested after a call or messages | [workflows/call-follow-up/CONTEXT.md](workflows/call-follow-up/CONTEXT.md) |
+| Change how a contact's empty fields are filled from what they said before | [workflows/find-fields/CONTEXT.md](workflows/find-fields/CONTEXT.md) |
 | Change how a finished call is linked to a contact and shown on the contact page (no AI) | [workflows/call-history/CONTEXT.md](workflows/call-history/CONTEXT.md) |
 | Change how a call to a location's own number is answered: hours, voicemail, recording notice, missed-call text-back (no AI) | [workflows/inbound-calls/CONTEXT.md](workflows/inbound-calls/CONTEXT.md) |
 | Let a team member place a call from the browser or app: token, dial, hold, transfer (no AI) | [workflows/dialer/CONTEXT.md](workflows/dialer/CONTEXT.md) |

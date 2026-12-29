@@ -1,20 +1,21 @@
-# Call follow-up: a person approves the note and next step suggested from a call or a conversation
+# Call follow-up: a person approves the note, next step and field values suggested from a call or a conversation
 
-One job: read the words of one ended call, or one conversation that went quiet, suggest a note and a next step, and save only what a person approves.
+One job: read the words of one ended call, or one conversation that went quiet, suggest a note, a next step and values for the business's own fields, and save only what a person approves.
 
 ## Inputs
 
 - This run: one ended call that has a contact and a transcript or summary, or one conversation ten minutes after the
   customer's latest message.
-- Every run: the location's own AI key. Without a key nothing is suggested.
+- Every run: the location's own AI key, without which nothing is suggested, and the names, kinds and choices of its custom fields.
 
-Do not load: other calls, other conversations, or another location's data. The AI gets these words and their days.
+Do not load: other calls, other conversations, or another location's data. The AI gets these words, their days and the field names,
+and never what the contact's fields hold now.
 
 To change this workflow, start with these files:
 
 - Ask: `recordFinishedCall` in [call-triggers.ts](../../server/lib/call-triggers.ts) for a call, `onInbound` in
   [index.ts](../../server/index.ts) for a message, both queued in [boss.ts](../../server/jobs/boss.ts)
-- Suggest: [call-follow-up.ts](../../server/jobs/call-follow-up.ts)
+- Suggest: [call-follow-up.ts](../../server/jobs/call-follow-up.ts), and what counts as a good field value in [said-fields.ts](../../server/lib/said-fields.ts)
 - Decide: [call-follow-ups.ts](../../server/routes/call-follow-ups.ts)
 - Saved state: [call-follow-ups-repo.ts](../../server/repos/call-follow-ups-repo.ts) and `call_follow_ups` in [schema.sql](../../db/schema.sql)
 - Screens: [CallFollowUpCard.tsx](../../src/features/review/CallFollowUpCard.tsx) and, in the app,
@@ -25,12 +26,13 @@ To change this workflow, start with these files:
 | Step | Code | AI | Person |
 |---|---|---|---|
 | 1. Ask | Queues one job when a call has ended and has words and a contact, or ten minutes after a customer's message | None | None |
-| 2. Suggest | Stops if the customer has written again since. Sends the AI only this call or conversation. Drops a quote the customer did not say and a day that makes no sense | Writes a note, a next step, a day and a quote | None |
-| 3. Decide | Saves the note and task once, with who approved them | None | Edits, then approves or dismisses |
+| 2. Suggest | Stops if the customer has written again since. Sends the AI only this call or conversation. Drops a quote the customer did not say, a day that makes no sense, and a field value that does not fit its field or has no words of the customer behind it | Writes a note, a next step, a day, a quote, and field values with a quote each | None |
+| 3. Decide | Saves the note, task and field values once, with who approved them | None | Edits, then approves or dismisses |
 
 ## Rules
 
-Each proof is a test name in [call-follow-up.test.ts](../../server/routes/call-follow-up.test.ts).
+Each proof is a test name in [call-follow-up.test.ts](../../server/routes/call-follow-up.test.ts), or for rules 16 to 19 in
+[call-follow-up-fields.test.ts](../../server/routes/call-follow-up-fields.test.ts).
 
 | # | Rule | Proof |
 |---|---|---|
@@ -49,11 +51,16 @@ Each proof is a test name in [call-follow-up.test.ts](../../server/routes/call-f
 | 13 | Only the customer's own words are quoted, and a customer cannot pass for the business | `words only the business wrote are never shown as the customer said`, `a customer cannot write a line that looks like the business wrote it` |
 | 14 | A message that never went out, or is over a week older than the latest, is not read | `a text that never went out is left out, and so is anything over a week older` |
 | 15 | The person sees the messages that were read, the last 2,000 characters of them | `a reply sent while it was quiet is read too, and the person sees exactly the messages that were read` |
+| 16 | A field value is suggested only with the customer's own words behind it, and only if it fits the field | `a value with %s is dropped`, `each kind of field gets the right kind of value` |
+| 17 | The person sees what a value would replace, and one the field already holds is not offered | `a person sees what a changed value would replace` |
+| 18 | Exactly the values the person kept are saved, and no other field changes | `approving saves exactly the values the person kept, and leaves every other field alone` |
+| 19 | Only a suggested field can be filled this way, with a value that fits | `%s is refused, and the suggestion stays` |
 
 ## Outputs
 
 - `call_follow_ups`: what was suggested, what was approved, who decided and when.
 - `contact_notes`: the approved note, with the approver's name.
+- `contacts.custom_fields`: the approved field values. Who approved them is on the `call_follow_ups` row.
 - `contact_tasks`: the approved next step, owned by the contact's owner while they are on the team.
 
 ## When something goes wrong
@@ -66,7 +73,7 @@ Each proof is a test name in [call-follow-up.test.ts](../../server/routes/call-f
 
 ## Check
 
-- Automated: `npx vitest run server/routes/call-follow-up.test.ts`
+- Automated: `npx vitest run server/routes/call-follow-up`
 - In the app: run `npm run dev:local` and `npm run dev`, open Needs review, change a note, approve it, then open the contact.
 - A person checks: whether real suggestions are true to the words and worth keeping.
 
@@ -77,4 +84,6 @@ Each proof is a test name in [call-follow-up.test.ts](../../server/routes/call-f
 - If the first delivery has only a summary and a transcript comes later, the suggestion may be made from the summary.
 - Only texts and the shared inbox are read. Emails, and messages from Instagram, Messenger and Beeper, are not yet.
 - Pictures are not read. A STOP or HELP text is never read on its own.
-- An approval updates no contact field, deal or appointment.
+- An approval updates no name, phone, email, tag, deal or appointment.
+- Values are read from new calls and messages only. Older ones are read by [find-fields](../find-fields/CONTEXT.md), when a person asks.
+- Fields are not filled from the web.

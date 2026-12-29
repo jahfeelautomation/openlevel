@@ -9,6 +9,7 @@ import { INK } from '@/lib/colors'
 
 import { popUp } from '@/components/ask'
 import { NextStepCard } from '@/components/cards'
+import { ContactFields } from '@/components/contact-fields'
 import { ContactSheet, type Contact } from '@/components/contact-form'
 import { Recording } from '@/components/files'
 import { icons } from '@/components/icons'
@@ -327,6 +328,7 @@ export default function ContactScreen() {
               <Text className="text-brand-500 text-base">Edit</Text>
             </Pressable>
           </Card>
+          <ContactFields locationId={loc} contactId={id} held={contact.custom_fields ?? {}} onSaved={on.reload} />
 
           <View className="flex-row flex-wrap gap-2 mb-4">
             {contact.tags?.map((tag) => (

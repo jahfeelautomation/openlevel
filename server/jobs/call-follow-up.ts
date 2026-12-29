@@ -1,7 +1,9 @@
 import type { Database } from '../db/database'
 import type { AnthropicTool, ClaudeClient } from '../lib/anthropic'
+import { type FieldKind, fieldsAsked, plain, saidFields, theirWords } from '../lib/said-fields'
 import { resolveSecret as defaultResolveSecret } from '../lib/vault'
 import { CallFollowUpsRepo, type Suggestion } from '../repos/call-follow-ups-repo'
+import { CustomFieldsRepo } from '../repos/custom-fields-repo'
 import { LocationsRepo } from '../repos/locations-repo'
 import { safeTimezone } from '../notifications/settings'
 import { DRAFT_MODEL } from './agent-reply'
@@ -32,8 +34,9 @@ export interface CallFollowUpDeps {
 const MOST_WORDS = 20_000
 const DAY = 86_400_000
 
-const TOOL: AnthropicTool = {
-  name: 'suggest_follow_up',
+const TOOL = 'suggest_follow_up'
+const toolFor = (fields: FieldKind[]): AnthropicTool => ({
+  name: TOOL,
   description: 'Suggest one note and one next step from this call or conversation for a person to check.',
   input_schema: {
     type: 'object',
@@ -42,10 +45,11 @@ const TOOL: AnthropicTool = {
       next_step: { type: 'string', description: 'The one thing the business should do next, starting with a verb, under 80 characters. Empty if nothing is needed.' },
       due_on: { type: 'string', description: 'The day the next step is due as YYYY-MM-DD, only if the words make a day clear. Otherwise empty.' },
       quote: { type: 'string', description: 'The words of the customer that best show why, copied exactly from one place. Empty if none.' },
+      ...fieldsAsked(fields),
     },
     required: ['note', 'next_step', 'due_on', 'quote'],
   },
-}
+})
 
 const SYSTEM = `You help a small service business remember what a customer said, on a phone call or in messages.
 Read the words between the <call> or <messages> tags and use the suggest_follow_up tool once.
@@ -62,12 +66,6 @@ interface Reading {
 }
 
 const longDay = (at: Date) => new Intl.DateTimeFormat('en-US', { timeZone: safeTimezone(), dateStyle: 'full' }).format(at)
-
-/** A call written down side by side has our words in it too (workflows/call-words), and only the customer's may be quoted. */
-function theirWords(words: string): string {
-  const theirs = words.split('\n').filter((line) => line.startsWith('Customer: '))
-  return theirs.length ? theirs.map((line) => line.slice('Customer: '.length)).join('\n') : words
-}
 
 async function readCall(repo: CallFollowUpsRepo, callId: string): Promise<Reading | null> {
   const call = await repo.wordsToRead(callId)
@@ -116,36 +114,37 @@ export async function suggestFollowUp(deps: CallFollowUpDeps, what: WordsToRead)
   const apiKey = (deps.resolveSecret ?? defaultResolveSecret)(`${location.client_slug ?? location.slug}:anthropic:api_key`)
   if (!apiKey) return
 
+  const fields = await new CustomFieldsRepo(deps.db, locationId).list()
   const { content } = await deps.claude.createMessage({
     apiKey,
     model: DRAFT_MODEL,
     system: SYSTEM,
     messages: [{ role: 'user', content: reading.shown }],
-    tools: [TOOL],
-    toolChoice: TOOL.name,
+    tools: [toolFor(fields)],
+    toolChoice: TOOL,
   })
-  const answer = content.find((b) => b.type === 'tool_use' && b.name === TOOL.name)
+  const answer = content.find((b) => b.type === 'tool_use' && b.name === TOOL)
   if (answer?.type !== 'tool_use') throw new Error('no follow-up suggestion in the answer')
-  await reading.save(checked(answer.input, reading.said, reading.at))
+  await reading.save(checked(answer.input, fields, reading.said, reading.at))
 }
 
 /** Code decides what may be shown: a quote must be the customer's words, and a day must be a real one soon after it. */
-function checked(input: Record<string, unknown>, said: string, at: Date): Suggestion {
+function checked(input: Record<string, unknown>, fields: FieldKind[], said: string, at: Date): Suggestion {
   const text = (key: string, most: number) => {
     const value = input[key]
     return typeof value === 'string' ? value.trim().slice(0, most) || null : null
   }
   const nextStep = text('next_step', 200)
   const quote = text('quote', 500)
+  const wasSaid = (words: string) => plain(said).includes(plain(words))
   return {
     note: text('note', 2000),
     nextStep,
     dueOn: nextStep && soonAfter(text('due_on', 10), at),
-    quote: quote && plain(said).includes(plain(quote)) ? quote : null,
+    quote: quote && wasSaid(quote) ? quote : null,
+    fields: saidFields(fields, input.fields, wasSaid),
   }
 }
-
-const plain = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim()
 
 function soonAfter(ymd: string | null, at: Date): string | null {
   if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null

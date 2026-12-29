@@ -6,8 +6,10 @@ import { TalkField } from '@/components/talk-field'
 import { Text } from '@/components/text'
 import { api } from '@/lib/api'
 import { answerFor, type CallNote, dueAt } from '@/lib/call-notes'
+import { startingValues, valueText } from '@/lib/custom-fields'
 import { sourceLine } from '@/lib/next-step'
 import { Suggestion } from './cards'
+import { FieldBox } from './field-box'
 import { Button, errorText, Field, Problem } from './ui'
 import { When } from './when'
 import { Who } from './whose-choice'
@@ -102,7 +104,8 @@ export function CallNoteCard({ item, who, locationId, onDone }: { item: CallNote
   const [due, setDue] = useState<Date | null>(dueAt(item.due_on))
   const [whole, setWhole] = useState(false)
   const { busy, problem, decide } = useDecide(onDone)
-  const answer = answerFor(note, step, due)
+  const [values, setValues] = useState(() => startingValues(item.fields))
+  const answer = answerFor(note, step, due, values)
   const wrote = item.source === 'messages'
   const what = wrote ? 'messages' : 'call'
   return (
@@ -120,6 +123,12 @@ export function CallNoteCard({ item, who, locationId, onDone }: { item: CallNote
         <TalkField label="Note" value={note} onChangeText={setNote} maxLength={5000} />
         <Field label="Next step" value={step} onChangeText={setStep} maxLength={200} />
         {step.trim() ? <When label="Due" value={due} onChange={setDue} none="No date" /> : null}
+        {item.fields.map((field) => (
+          <View key={field.key} className="mb-2">
+            <FieldBox field={field} value={values[field.key] ?? ''} none="Leave it out" onChange={(value) => setValues((all) => ({ ...all, [field.key]: value }))} />
+            <Text className="-mt-1 mb-1 text-xs text-slate-600">{`“${field.quote}”${valueText(field.now) ? ` Replaces: ${valueText(field.now)}` : ''}`}</Text>
+          </View>
+        ))}
         <Problem text={problem} />
         <Button title="Approve and save" busy={busy === 'yes'} disabled={!answer || !!busy} onPress={() => decide('yes', () => api.change(locationId, 'POST', `/follow-ups/${item.id}/approve`, answer!))} />
         <Button title="Dismiss" tone="quiet" className="mt-2" busy={busy === 'no'} disabled={!!busy} onPress={() => decide('no', () => api.change(locationId, 'POST', `/follow-ups/${item.id}/dismiss`, {}))} />

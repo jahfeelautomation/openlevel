@@ -471,7 +471,24 @@ export interface WaitingDraft extends ReplyDraft {
   in_charge?: string | null
 }
 
-/** A note and next step suggested from a call or a conversation, waiting on a person (Needs review). */
+/** A value for one of the business's own fields, with the customer's words behind it. */
+interface FieldSuggestion extends Pick<CustomField, 'key' | 'label' | 'type' | 'options'> {
+  value: string | number | boolean
+  quote: string
+}
+
+/** One on a suggestion in Needs review. `now` is what the field holds today. */
+export interface SuggestedField extends FieldSuggestion {
+  now: unknown
+}
+
+/** One found in what was said before, for a field that is empty. */
+export interface FoundField extends FieldSuggestion {
+  source: string
+  at: string
+}
+
+/** A note, next step and field values suggested from a call or a conversation, waiting on a person (Needs review). */
 export interface CallFollowUp {
   id: string
   contact_id: string
@@ -487,6 +504,7 @@ export interface CallFollowUp {
   /** YYYY-MM-DD */
   due_on: string | null
   quote: string | null
+  fields: SuggestedField[]
   words: string
   /** The teammate who has it, or null for nobody. */
   in_charge?: string | null
@@ -2404,6 +2422,9 @@ export const api = {
     req<{ ok: true }>(`/loc/${loc}/custom-fields/${id}`, { method: 'DELETE' }),
   /** Set (or, with null, clear) one custom-field value on a contact. The value is
    *  coerced server-side by the field's declared type. */
+  /** Looks for values of a contact's empty fields in past messages, calls and notes. Saves nothing. */
+  findContactFields: (loc: string, contactId: string) =>
+    req<{ fields: FoundField[] }>(`/loc/${loc}/contacts/${contactId}/find-fields`, { method: 'POST' }),
   setContactCustomField: (
     loc: string,
     contactId: string,
@@ -2553,7 +2574,7 @@ export const api = {
   /** Every AI reply still waiting for a person, newest first. Contract: workflows/design/CONTEXT.md */
   waitingDrafts: (loc: string) => req<{ drafts: WaitingDraft[] }>(`/loc/${loc}/conversations/reply-drafts/waiting`),
   waitingFollowUps: (loc: string) => req<{ followUps: CallFollowUp[] }>(`/loc/${loc}/follow-ups/waiting`),
-  approveFollowUp: (loc: string, id: string, answer: { note: string; nextStep: string; dueAt: string | null }) =>
+  approveFollowUp: (loc: string, id: string, answer: { note: string; nextStep: string; dueAt: string | null; fields: Record<string, string> }) =>
     req<{ ok: true }>(`/loc/${loc}/follow-ups/${id}/approve`, { method: 'POST', body: JSON.stringify(answer) }),
   dismissFollowUp: (loc: string, id: string) => req<{ ok: true }>(`/loc/${loc}/follow-ups/${id}/dismiss`, { method: 'POST' }),
   replyDrafts: (loc: string, id: string) =>

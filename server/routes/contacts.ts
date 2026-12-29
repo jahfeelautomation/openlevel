@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { coerceCustomFieldValue } from '../lib/custom-field-key'
+import { valueFor } from '../lib/said-fields'
 import { eventKey, tagAddedEvent, taskCompletedEvent } from '../lib/event-key'
 import { ContactNotesRepo } from '../repos/contact-notes-repo'
 import { ContactTasksRepo } from '../repos/contact-tasks-repo'
@@ -526,14 +527,18 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
 
   // Set one custom-field value on the contact (the contact record's "Custom
   // Fields" editor). The field key travels URL-encoded in the path; the value is
-  // coerced by the field's declared type, and a null value clears it. 404 if the
+  // coerced by the field's declared type, and a null or empty value clears it. One
+  // that does not fit is refused, so it never wipes what was there. 404 if the
   // key has no definition in this location, or the contact is not in it.
   app.put('/:id/custom-fields/:key', zValidator('json', customFieldValueSchema), async (c) => {
     const loc = c.get('locationId')
     const key = c.req.param('key')
     const field = await new CustomFieldsRepo(deps.db, loc).getByKey(key)
     if (!field) return c.json({ error: 'unknown field' }, 404)
-    const coerced = coerceCustomFieldValue(field.type, c.req.valid('json').value)
+    const raw = c.req.valid('json').value
+    const clears = raw === null || raw === undefined || String(raw).trim() === ''
+    const coerced = clears || field.type === 'checkbox' ? coerceCustomFieldValue(field.type, raw) : valueFor(field, raw)
+    if (coerced === null && !clears) return c.json({ error: `Check the value for ${field.label}.` }, 400)
     const contact = await new ContactsRepo(deps.db, loc).setCustomField(
       c.req.param('id'),
       key,
