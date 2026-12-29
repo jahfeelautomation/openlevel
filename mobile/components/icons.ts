@@ -33,6 +33,7 @@ export const icons = {
   pause: icon('pause.fill', 'pause'),
   next: icon('chevron.right', 'chevron_right'),
   home: icon('house.fill', 'home'),
+  place: icon('mappin.and.ellipse', 'location_on'),
   inbox: icon('tray.fill', 'inbox'),
   more: icon('ellipsis', 'more_horiz'),
   note: icon('note.text', 'sticky_note_2'),

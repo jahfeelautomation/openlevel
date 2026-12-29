@@ -73,16 +73,21 @@ test('the prompt is operator-trusted and approve-first, offering the read + writ
   expect(sent.system).toMatch(/operator/i)
   // approve-first mode is on: the prompt tells the model to confirm before acting
   expect(sent.system).toMatch(/confirm/i)
-  // all thirteen tools are offered — the six reads plus the seven approve-first
-  // writes (the seventh being the approve-gated send_text, slice 3)
+  // every tool is offered: the reads plus the seven approve-first writes
+  // (the seventh being the approve-gated send_text, slice 3)
   expect((sent.tools ?? []).map((t) => t.name).sort()).toEqual([
     'book_appointment',
     'create_task',
     'get_contact',
+    'get_contact_history',
     'list_appointments',
+    'list_calls',
     'list_contacts',
+    'list_invoices',
     'list_opportunities',
+    'list_quiet_deals',
     'list_tasks',
+    'list_waiting_replies',
     'move_opportunity',
     'search_contacts',
     'send_text',
@@ -90,6 +95,36 @@ test('the prompt is operator-trusted and approve-first, offering the read + writ
     'tag_contact',
     'untag_contact',
   ])
+})
+
+test('it is told today and the business clock, so "tomorrow at 2" means something', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([LOC])
+  const { client, calls } = fakeClaude()
+  const now = () => new Date('2027-01-08T19:30:00Z')
+  await runOperatorAssistant({ db, claude: client, resolveSecret: () => 'k', now }, 'locA', [], 'hi')
+  expect(calls[0]!.system).toContain('Friday, January 8, 2027 at 2:30 PM')
+  expect(calls[0]!.system).toContain('America/New_York')
+  expect(calls[0]!.system).toContain('2027-01-08T19:30:00.000Z')
+})
+
+test('the answer names the records it came from, and only those, and its tags never show', async () => {
+  const db = new FakeDatabase()
+  db.enqueue([LOC])
+  const row = (id: string, title: string) => ({ id, title, contact_id: 'sam', contact_name: 'Sam', due_at: null, completed_at: null })
+  db.enqueue([row('t1', 'Send the photos'), row('t2', 'Order gutters')])
+  let round = 0
+  const client: ClaudeClient = {
+    createMessage: async ({ messages }) => {
+      round += 1
+      if (round === 1) return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'u1', name: 'list_tasks', input: {} }] }
+      const tag = /\[r\d+\](?= Order gutters)/.exec(JSON.stringify(messages.at(-1)!.content))?.[0]
+      return { stopReason: 'end_turn', content: [{ type: 'text', text: `You still have to order gutters ${tag}. He also paid [r77].` }] }
+    },
+  }
+  const res = await runOperatorAssistant({ db, claude: client, resolveSecret: () => 'k' }, 'locA', [], 'What is left for Sam?')
+  expect(res.reply).toBe('You still have to order gutters. He also paid.')
+  expect(res.sources).toEqual([{ kind: 'task', id: 't2', contact_id: 'sam', label: 'Sam: Task', at: null }])
 })
 
 test('history maps operator->user and agent->assistant, with the new message appended as a user turn', async () => {

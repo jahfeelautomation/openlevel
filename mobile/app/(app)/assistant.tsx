@@ -7,11 +7,12 @@ import { COLORS } from '@/lib/colors'
 
 import { useSession } from '@/app/ctx'
 import { icons } from '@/components/icons'
+import { SourceLinks } from '@/components/source-links'
 import { Button, Card, Empty, errorText, GREEN, Problem, Screen } from '@/components/ui'
 import { api } from '@/lib/api'
 import { chatHistory, type Proposal, type Turn } from '@/lib/assistant'
 
-const STARTERS = ['Who is waiting on a reply?', 'What is on my calendar this week?', 'Which deals are open?']
+const STARTERS = ['Who is waiting on a reply?', 'What is on my calendar this week?', 'Which deals have gone quiet?', 'Who owes us money?']
 
 export default function AssistantScreen() {
   const { location } = useSession()
@@ -42,7 +43,7 @@ function Chat({ loc }: { loc: string }) {
     const id = add({ role: 'operator', content: message })
     try {
       const answer = await api.change(loc, 'POST', 'assistant/messages', { history, message })
-      add({ role: 'assistant', content: answer.reply, proposals: answer.proposals })
+      add({ role: 'assistant', content: answer.reply, sources: answer.sources, proposals: answer.proposals })
     } catch (e) {
       setTurns((now) => now.map((turn) => (turn.id === id ? { ...turn, failed: true } : turn)))
       setText(message)
@@ -87,7 +88,7 @@ function Chat({ loc }: { loc: string }) {
       >
         {turns.length === 0 ? (
           <>
-            <Empty icon={icons.draft} text="Ask about your contacts, deals or calendar. It can suggest changes, and nothing happens until you confirm." />
+            <Empty icon={icons.draft} text="Ask about your contacts, messages, calls, deals, calendar or invoices. Each answer shows where it came from. It can prepare a text or a change, and nothing happens until you confirm." />
             {STARTERS.map((starter) => (
               <Pressable
                 key={starter}
@@ -104,6 +105,12 @@ function Chat({ loc }: { loc: string }) {
           <View key={turn.id} className="mb-3">
             <View className={`max-w-[86%] rounded-2xl px-4 py-3 ${turn.role === 'operator' ? 'self-end bg-brand-600' : 'self-start bg-surface'}`}>
               <Text selectable className={`text-base ${turn.role === 'operator' ? 'text-white' : 'text-slate-900'}`}>{turn.content}</Text>
+              {turn.sources?.length ? (
+                <View className="mt-2 border-t border-slate-200 pt-2">
+                  <Text className="text-slate-500 text-sm">Where this came from</Text>
+                  <SourceLinks sources={turn.sources} />
+                </View>
+              ) : null}
             </View>
             {turn.failed ? <Text className="self-end text-rose-600 text-xs mt-1">Not sent</Text> : null}
             {turn.proposals?.map((proposal) => (
@@ -141,7 +148,7 @@ function Suggestion({ loc, proposal, onSkip, onDone }: {
     setError(null)
     try {
       const done = await api.change(loc, 'POST', 'assistant/confirm', { verb: proposal.verb, params: proposal.params })
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      void Haptics.selectionAsync() // not a success buzz: the message says what happened, and a text can be refused
       onDone(done.message)
     } catch (e) {
       setError(errorText(e))

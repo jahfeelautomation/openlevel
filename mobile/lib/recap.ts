@@ -6,6 +6,8 @@ export interface RecapSource {
   kind: 'details' | 'message' | 'call' | 'note' | 'task' | 'deal' | 'appointment' | 'invoice'
   id: string
   conversation_id?: string
+  /** The contact it belongs to, when the source is shown away from that contact's page. */
+  contact_id?: string
   label: string
   at: string | null
 }
@@ -46,7 +48,7 @@ export function recapNote(recap: Recap | null): string {
   return 'Written by AI from the records below each line.'
 }
 
-/** The screen a source opens. Null for a note, task or detail: the contact screen shows those itself. */
+/** The screen a source opens. Null for a note, task or detail on the contact's own screen, which shows those itself. */
 export function sourcePath(source: RecapSource): string | null {
   switch (source.kind) {
     case 'message':
@@ -60,6 +62,6 @@ export function sourcePath(source: RecapSource): string | null {
     case 'invoice':
       return `/payments/${source.id}`
     default:
-      return null
+      return source.contact_id ? `/contact/${source.contact_id}` : null
   }
 }

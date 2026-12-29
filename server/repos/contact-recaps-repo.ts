@@ -7,6 +7,8 @@ export interface RecapSource {
   kind: 'details' | 'message' | 'call' | 'note' | 'task' | 'deal' | 'appointment' | 'invoice'
   id: string
   conversation_id?: string
+  /** Whose record it is, for a link from somewhere other than that contact's page. */
+  contact_id?: string
   label: string
   /** When it happened. Null for things that have no day of their own. */
   at: string | null

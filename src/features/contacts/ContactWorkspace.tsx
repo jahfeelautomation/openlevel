@@ -110,7 +110,8 @@ export function ContactWorkspace() {
   const [merging, setMerging] = useState(false)
   /** Goes up after a merge, to load the page again with everything that moved over. */
   const [merges, setMerges] = useState(0)
-  const already = (useLocation().state as { already?: boolean } | null)?.already === true
+  const { state, hash } = useLocation()
+  const already = (state as { already?: boolean } | null)?.already === true
 
   useEffect(() => {
     if (!loc || !id) return
@@ -132,6 +133,11 @@ export function ContactWorkspace() {
       active = false
     }
   }, [loc, id, merges, navigate])
+
+  // A link from another page can name a part of this one (#contact-tasks). It only exists once the contact has loaded.
+  useEffect(() => {
+    if (status === 'ready' && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+  }, [status, hash])
 
   if (!loc || !id || status === 'loading') return <PageSpinner label="Loading contact" />
   if (status === 'error' || !data) {

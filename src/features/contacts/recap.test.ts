@@ -33,6 +33,16 @@ describe('the recap card', () => {
     expect(sourceLink(source({ kind: 'details', id: 'details' }), onPage)).toBe('#contact-details')
   })
 
+  test('away from the contact, a source opens that contact at the right part', () => {
+    const none = new Set<string>()
+    const at = (kind: RecapSource['kind']) => sourceLink(source({ kind, id: 'x1', contact_id: 'c1' }), none)
+    expect(at('note')).toBe('/contacts/c1#contact-notes')
+    expect(at('task')).toBe('/contacts/c1#contact-tasks')
+    expect(at('details')).toBe('/contacts/c1#contact-details')
+    expect(at('call')).toBe('/contacts/c1#activity-x1')
+    expect(at('deal')).toBe('/opportunities')
+  })
+
   test('says it is written by AI, and when it is out of date', () => {
     const recap = { lines: [line('who', 'a')], written_at: '2027-01-08T12:00:00', fresh: true }
     expect(recapNote(recap)).toBe('Written by AI from the records below each line.')

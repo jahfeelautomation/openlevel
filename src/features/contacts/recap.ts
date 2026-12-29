@@ -26,18 +26,22 @@ export function recapNote(recap: Recap | null): string {
   return 'Written by AI from the records below each line.'
 }
 
-/** Where a source is kept: its own page, or its row on this one. `onPage` holds the activity rows shown here. */
+/**
+ * Where a source is kept: its own page, or its row on this one. `onPage` holds the activity rows shown here.
+ * A source with a contact_id is being shown somewhere else, so it opens that contact at the right part.
+ */
 export function sourceLink(source: RecapSource, onPage: Set<string>): string {
   const row = `#activity-${source.id}`
+  const away = source.contact_id ? `/contacts/${source.contact_id}` : ''
   switch (source.kind) {
     case 'message':
       return `/conversations/${source.conversation_id}`
     case 'call':
-      return onPage.has(source.id) ? row : '/calls'
+      return away ? away + row : onPage.has(source.id) ? row : '/calls'
     case 'note':
-      return onPage.has(source.id) ? row : '#contact-notes'
+      return onPage.has(source.id) ? row : `${away}#contact-notes`
     case 'task':
-      return '#contact-tasks'
+      return `${away}#contact-tasks`
     case 'deal':
       return '/opportunities'
     case 'appointment':
@@ -45,6 +49,6 @@ export function sourceLink(source: RecapSource, onPage: Set<string>): string {
     case 'invoice':
       return '/payments/invoices'
     case 'details':
-      return '#contact-details'
+      return `${away}#contact-details`
   }
 }

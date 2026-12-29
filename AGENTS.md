@@ -37,6 +37,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change how Instagram and Messenger messages reach the inbox, how the sender is matched to a contact, or the Facebook connection (no AI) | [workflows/social-inbox/CONTEXT.md](workflows/social-inbox/CONTEXT.md) |
 | Send out a new version of the phone app (no AI) | [workflows/app-release/CONTEXT.md](workflows/app-release/CONTEXT.md) |
 | Change when an open deal counts as quiet, or where that shows (no AI) | [workflows/quiet-deals/CONTEXT.md](workflows/quiet-deals/CONTEXT.md) |
+| Change what the Assistant can look up or prepare, how it shows its sources, or how its texts go out | [workflows/assistant/CONTEXT.md](workflows/assistant/CONTEXT.md) |
 | Change the AI recap on a contact, or how its lines name their sources | [workflows/contact-recap/CONTEXT.md](workflows/contact-recap/CONTEXT.md) |
 | Change the note and next step suggested after a call or messages | [workflows/call-follow-up/CONTEXT.md](workflows/call-follow-up/CONTEXT.md) |
 | Change how a finished call is linked to a contact and shown on the contact page (no AI) | [workflows/call-history/CONTEXT.md](workflows/call-history/CONTEXT.md) |

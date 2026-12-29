@@ -1,5 +1,7 @@
 /** The assistant chat. It answers and suggests; nothing changes until a suggestion is confirmed. */
 
+import type { RecapSource } from './recap'
+
 export type Proposal = { id: string; verb: string; params: Record<string, unknown>; summary: string }
 
 export type Turn = {
@@ -7,6 +9,8 @@ export type Turn = {
   role: 'operator' | 'assistant'
   content: string
   proposals?: Proposal[]
+  /** The records an answer came from. */
+  sources?: RecapSource[]
   /** The question never got an answer, so the assistant has not seen it. */
   failed?: boolean
 }

@@ -94,3 +94,15 @@ test('operator prompt forbids markdown and dangling references to tool output', 
   }
 })
 
+
+test('it is told to tag each fact with the record it came from, and never to talk about the tags', () => {
+  const prompt = buildOperatorSystemPrompt({ allowWrites: true })
+  expect(prompt).toMatch(/\[r3\]/)
+  expect(prompt).toMatch(/only (use )?tags? .*(you|tool)/i)
+})
+
+test('money is something it can look up but never touch', () => {
+  const prompt = buildOperatorSystemPrompt({ allowWrites: true })
+  expect(prompt).toMatch(/read invoices/i)
+  expect(prompt).toMatch(/never (touch|move) money/i)
+})

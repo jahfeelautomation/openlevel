@@ -12,6 +12,10 @@ import type { ToolCall, ToolResult } from './agent-runner'
 import { isUniqueViolation } from './db-errors'
 import { dealStageEvent, dealStatusEvent, eventKey, tagAddedEvent } from './event-key'
 import { normalizePhone } from './contact-match'
+import { dayAndTime, day } from './contact-recap'
+import type { OutboundDeps } from './outbound'
+import { sendAssistantText } from './operator-text'
+import { LOOKUP_SCHEMAS, makeLookups, makeSources, MAX_ROWS_SHOWN, type Outcome, plain, type Sources, who } from './operator-lookups'
 import { TEXTS_BLOCKED, textsBlocked } from './text-opt-out'
 
 /**
@@ -27,7 +31,8 @@ import { TEXTS_BLOCKED, textsBlocked } from './text-opt-out'
  *   2. Read/write split — slice 1 advertises only the read tools. The planned
  *      write verbs are listed in WRITE_TOOLS and the dispatcher REFUSES them while
  *      allowWrites is false, so a forged write tool_use takes no side effect.
- *   3. No money tool and no delete tool exist at all (D-36): those failure modes are
+ *   3. Nothing here can move money or delete (D-36): invoices can be read, and no
+ *      write verb for money or deleting exists, so those failure modes are
  *      absent by construction, not merely gated. The one outbound-message tool
  *      (send_text) is approve-gated like every other write — it only ever PROPOSES
  *      in the chat loop and the actual send happens at the operator's confirm tap,
@@ -97,17 +102,31 @@ export interface OperatorToolset {
    *  tool_use is dispatched. The engine returns these so the UI can render a
    *  confirm card per proposal. */
   proposals: ProposedAction[]
+  /** Takes the tags out of an answer and gives back the records they stand for. */
+  cite: Sources['cite']
 }
 
 /** Tools that only read. Always advertised. */
-const READ_TOOLS = ['search_contacts', 'get_contact', 'list_contacts', 'list_appointments', 'list_opportunities', 'list_tasks'] as const
+export const READ_TOOLS = [
+  'search_contacts',
+  'get_contact',
+  'get_contact_history',
+  'list_contacts',
+  'list_appointments',
+  'list_opportunities',
+  'list_quiet_deals',
+  'list_tasks',
+  'list_waiting_replies',
+  'list_calls',
+  'list_invoices',
+] as const
 
 /** Tools that change data — each one only PROPOSES in the chat loop and is performed
  *  later at the operator's confirm tap. send_text is the one tool that reaches a
  *  customer (an approve-gated outbound text, slice 3); it derives its destination
  *  from the contact, never from the model. Deliberately NO payment/charge/refund and
  *  NO delete tool — those failure modes stay absent by construction. */
-const WRITE_TOOLS = [
+export const WRITE_TOOLS = [
   'book_appointment',
   'tag_contact',
   'untag_contact',
@@ -117,14 +136,13 @@ const WRITE_TOOLS = [
   'send_text',
 ] as const
 
-const MAX_ROWS_SHOWN = 25
-
 /** Hard cap on a proposed text's length. A normal SMS is far shorter; this just
  *  stops a runaway model from queuing a wall of text. The gateway is the final
  *  authority on delivery, but a cheap length check here fails fast and plainly. */
 const MAX_TEXT_BODY = 1000
 
 const SCHEMAS: Record<string, AnthropicTool> = {
+  ...LOOKUP_SCHEMAS,
   search_contacts: {
     name: 'search_contacts',
     description:
@@ -288,9 +306,6 @@ const SCHEMAS: Record<string, AnthropicTool> = {
   },
 }
 
-/** A tool's outcome before the dispatcher stamps on the tool_use id. */
-type Outcome = { content: string; isError?: boolean }
-
 function clampInt(v: unknown, fallback: number, min: number, max: number): number {
   const n = typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : fallback
   return Math.min(max, Math.max(min, n))
@@ -333,6 +348,8 @@ interface WriteOpsDeps {
   sendText?: SendTextFn
   /** Starts the live automations for a confirmed booking. Absent = none start. */
   workflowDispatch?: WorkflowDispatch
+  operatorId?: string | null
+  outbound?: OutboundDeps
 }
 
 /**
@@ -344,7 +361,7 @@ interface WriteOpsDeps {
  * what the proposal claimed, so a target deleted between propose and confirm is
  * caught rather than blindly written.
  */
-function makeWriteOps({ db, locationId, sendText, workflowDispatch }: WriteOpsDeps) {
+function makeWriteOps({ db, locationId, now, sendText, workflowDispatch, operatorId, outbound }: WriteOpsDeps) {
   const contacts = new ContactsRepo(db, locationId)
   const tasks = new ContactTasksRepo(db, locationId)
   const opps = new OpportunitiesRepo(db, locationId)
@@ -613,6 +630,12 @@ function makeWriteOps({ db, locationId, sendText, workflowDispatch }: WriteOpsDe
         const prep = await prepareText(params)
         if (!prep.ok) return prep.error // contact or phone vanished between propose and confirm
         const nonce = str(params.nonce)
+        // A business that texts from its own number sends this one there too.
+        const own = await sendAssistantText(
+          { db, locationId, now, operatorId, outbound },
+          { contactId: prep.contactId, who: prep.who, state: prep.state, body: prep.body, nonce },
+        )
+        if (own) return own
         if (!sendText) return "Texting isn't set up on this server yet, so nothing was sent."
         // The contact's state goes to the gateway, which turns it into the legal
         // texting window. An empty state comes back as unknown_state below.
@@ -628,6 +651,7 @@ function makeWriteOps({ db, locationId, sendText, workflowDispatch }: WriteOpsDe
           case 'unknown_state':
             // We can't know the legal hours without knowing the state, so we refuse
             // rather than guess (a wrong guess could send a text too late). Actionable.
+            if (prep.state) return `The shared text gateway can't check the legal texting hours in ${prep.state} yet, so nothing was sent.`
             return `I don't know which state ${prep.who} is in, so I can't tell which texting hours are legal there. Set their state on the contact, then I can send.`
           case 'not_configured':
             return "Texting isn't set up on this server yet, so nothing was sent."
@@ -655,6 +679,9 @@ export function buildOperatorTools(deps: OperatorToolsDeps): OperatorToolset {
   const { db, locationId, allowWrites, now, sendText } = deps
   const writeOps = makeWriteOps({ db, locationId, now, sendText })
   const proposals: ProposedAction[] = []
+  const sources = makeSources()
+  const lookups = makeLookups({ db, locationId, now, sources })
+  const contactTag = (c: { id: string; name: string | null }) => sources.tag('details', 'details', 'Contact details', { contactId: c.id, contact: c.name })
 
   // Read schemas are always advertised. In approve-first mode the write schemas
   // join them — but the write tools still only PROPOSE (see dispatch). A write
@@ -670,7 +697,7 @@ export function buildOperatorTools(deps: OperatorToolsDeps): OperatorToolset {
     if (contacts.length === 0) return { content: `No contacts match "${query}".` }
     const lines = contacts.slice(0, MAX_ROWS_SHOWN).map((c) => {
       const tags = Array.isArray(c.tags) && c.tags.length > 0 ? ` — tags: ${c.tags.join(', ')}` : ''
-      return `- ${c.name ?? '(no name)'} [id=${c.id}] — phones: ${fmtList(c.phones)} — emails: ${fmtList(c.emails)}${tags}`
+      return `- ${contactTag(c)} ${who(c.name, c.id)} — phones: ${fmtList(c.phones)} — emails: ${fmtList(c.emails)}${tags}`
     })
     return { content: `${contacts.length} match${contacts.length === 1 ? '' : 'es'} for "${query}":\n${lines.join('\n')}` }
   }
@@ -688,11 +715,11 @@ export function buildOperatorTools(deps: OperatorToolsDeps): OperatorToolset {
         : '(none)'
     return {
       content: [
-        `Name: ${c.name ?? '(unknown)'} [id=${c.id}]`,
+        `${contactTag(c)} Name: ${who(c.name, c.id)}`,
         `Phones: ${fmtList(c.phones)}`,
         `Emails: ${fmtList(c.emails)}`,
         `Tags: ${fmtList(c.tags)}`,
-        `Saved fields: ${fields}`,
+        `Saved fields: ${plain(fields)}`,
         `Source: ${c.source ?? '(unknown)'}`,
       ].join('\n'),
     }
@@ -708,7 +735,7 @@ export function buildOperatorTools(deps: OperatorToolsDeps): OperatorToolset {
     const rows = await repo.list(limit)
     const lines = rows.map((c) => {
       const tags = Array.isArray(c.tags) && c.tags.length > 0 ? ` — tags: ${c.tags.join(', ')}` : ''
-      return `- ${c.name ?? '(no name)'} [id=${c.id}] — phones: ${fmtList(c.phones)} — emails: ${fmtList(c.emails)}${tags}`
+      return `- ${contactTag(c)} ${who(c.name, c.id)} — phones: ${fmtList(c.phones)} — emails: ${fmtList(c.emails)}${tags}`
     })
     const more = total > rows.length ? `\n(Showing the ${rows.length} most recently updated; ${total - rows.length} more not shown.)` : ''
     return {
@@ -720,11 +747,15 @@ export function buildOperatorTools(deps: OperatorToolsDeps): OperatorToolset {
     const withinDays = clampInt(input.withinDays, 7, 1, 90)
     const from = now()
     const to = new Date(from.getTime() + withinDays * 24 * 60 * 60 * 1000)
-    const appts = await new AppointmentsRepo(db, locationId).listByRange(from.toISOString(), to.toISOString())
+    const appts = await new AppointmentsRepo(db, locationId).listByRangeWithContact(from.toISOString(), to.toISOString())
     if (appts.length === 0) return { content: `No appointments in the next ${withinDays} day${withinDays === 1 ? '' : 's'}.` }
     const lines = appts
       .slice(0, MAX_ROWS_SHOWN)
-      .map((a) => `- ${a.title} — starts ${a.starts_at} [${a.status}]`)
+      .map((a) => {
+        const at = new Date(a.starts_at).toISOString()
+        const tag = sources.tag('appointment', a.id, 'Appointment', { contactId: a.contact_id, contact: a.contact_name, at })
+        return `- ${tag} ${plain(a.title)} — ${who(a.contact_name, a.contact_id)} — starts ${dayAndTime(at)} (${at}) [${a.status}]`
+      })
     return { content: `Upcoming appointments (next ${withinDays} day${withinDays === 1 ? '' : 's'}):\n${lines.join('\n')}` }
   }
 
@@ -746,9 +777,11 @@ export function buildOperatorTools(deps: OperatorToolsDeps): OperatorToolset {
       .slice(0, MAX_ROWS_SHOWN)
       .map(
         (o) =>
-          `- ${o.name} — ${dollars(o.value_cents)} — ${pipelineName(o.pipeline_id)} / ${stageName(o.pipeline_id, o.stage_id)} [${o.status}]`,
+          `- ${sources.tag('deal', o.id, 'Deal', { contactId: o.contact_id, contact: o.contact_name })} ${plain(o.name)} [id=${o.id}] — ${who(o.contact_name, o.contact_id)} — ${dollars(o.value_cents)} — ${pipelineName(o.pipeline_id)} / ${stageName(o.pipeline_id, o.stage_id)} [${o.status}]`,
       )
-    return { content: `${opps.length} opportunit${opps.length === 1 ? 'y' : 'ies'}:\n${lines.join('\n')}` }
+    // Moving a deal needs the stage's id, so every stage of these pipelines is listed.
+    const stages = targets.map((p) => `Stages of ${p.name} [id=${p.id}]: ${p.stages.map((s) => `${s.name} [id=${s.id}]`).join(', ')}`)
+    return { content: `${opps.length} opportunit${opps.length === 1 ? 'y' : 'ies'}:\n${lines.join('\n')}\n${stages.join('\n')}` }
   }
 
   async function listTasks(input: Record<string, unknown>): Promise<Outcome> {
@@ -757,10 +790,10 @@ export function buildOperatorTools(deps: OperatorToolsDeps): OperatorToolset {
     const tasks = includeCompleted ? all : all.filter((t) => t.completed_at === null)
     if (tasks.length === 0) return { content: includeCompleted ? 'No tasks.' : 'No open tasks.' }
     const lines = tasks.slice(0, MAX_ROWS_SHOWN).map((t) => {
-      const who = t.contact_name ?? '(no contact)'
-      const due = t.due_at ? ` — due ${t.due_at}` : ''
+      const tag = sources.tag('task', t.id, 'Task', { contactId: t.contact_id, contact: t.contact_name })
+      const due = t.due_at ? ` — due ${day(t.due_at)}` : ''
       const state = t.completed_at ? 'done' : 'open'
-      return `- ${t.title} — ${who}${due} [${state}]`
+      return `- ${tag} ${plain(t.title)} — ${who(t.contact_name, t.contact_id)}${due} [${state}]`
     })
     return { content: `${tasks.length} task${tasks.length === 1 ? '' : 's'}${includeCompleted ? '' : ' (open)'}:\n${lines.join('\n')}` }
   }
@@ -804,6 +837,7 @@ export function buildOperatorTools(deps: OperatorToolsDeps): OperatorToolset {
         case 'list_tasks':
           return { toolUseId: call.id, ...(await listTasks(call.input)) }
         default:
+          if (Object.hasOwn(lookups, call.name)) return { toolUseId: call.id, ...(await lookups[call.name]!(call.input)) }
           return { toolUseId: call.id, content: `unknown tool: ${call.name}`, isError: true }
       }
     } catch (err) {
@@ -812,7 +846,7 @@ export function buildOperatorTools(deps: OperatorToolsDeps): OperatorToolset {
     }
   }
 
-  return { schemas, dispatch, proposals }
+  return { schemas, dispatch, proposals, cite: sources.cite }
 }
 
 /** What confirmOperatorWrite needs: the same tenancy as the chat loop. locationId
@@ -825,6 +859,10 @@ export interface ConfirmDeps {
   sendText?: SendTextFn
   /** Starts the live automations for a confirmed booking. Absent = none start. */
   workflowDispatch?: WorkflowDispatch
+  /** The person who confirmed. Without one, a text counts as the assistant's own. */
+  operatorId?: string | null
+  /** Injectable for tests: how a text reaches the phone company. */
+  outbound?: OutboundDeps
 }
 
 /** The action to perform, exactly as the proposal recorded it. The proposal's id
@@ -860,6 +898,8 @@ export async function confirmOperatorWrite(deps: ConfirmDeps, action: ConfirmInp
     now,
     sendText: deps.sendText,
     workflowDispatch: deps.workflowDispatch,
+    operatorId: deps.operatorId,
+    outbound: deps.outbound,
   })
   const r = await ops.resolve(action.verb, action.params ?? {}, 'confirm')
   if (!r.ok) return { ok: false, status: 400, message: r.error }

@@ -107,6 +107,12 @@ it('a recap source opens its own screen, or nothing when it is already on the pa
   expect([path('note', 'n1'), path('task', 't1'), path('details', 'details')]).toEqual([null, null, null])
 })
 
+it('away from the contact, a note, task or detail opens that contact', () => {
+  const path = (kind: string) => sourcePath({ kind, id: 'x1', label: '', at: null, contact_id: 'c1' } as never)
+  expect([path('note'), path('task'), path('details')]).toEqual(['/contact/c1', '/contact/c1', '/contact/c1'])
+  expect([path('call'), path('deal')]).toEqual(['/calls', '/deal/x1'])
+})
+
 it('says how long a deal has been quiet in the website words', () => {
   for (const at of [null, day(-7, 9), day(-8, 20), day(-40)]) expect(quietText(at, now)).toBe(webQuiet(at, now))
   expect(quietText(day(-40), now)).toBe('No contact for 40 days')

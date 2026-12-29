@@ -1,12 +1,12 @@
-import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { View } from 'react-native'
 
+import { SourceLinks } from '@/components/source-links'
 import { Text } from '@/components/text'
 import { Button, Card, Problem, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
 import { api } from '@/lib/api'
-import { type Recap, type RecapSource, recapNote, recapParts, sourceName, sourcePath } from '@/lib/recap'
+import { type Recap, type RecapSource, recapNote, recapParts } from '@/lib/recap'
 
 /**
  * Who this contact is, what happened and what is next, each line with its source, as on the website's ContactRecap.tsx.
@@ -14,7 +14,6 @@ import { type Recap, type RecapSource, recapNote, recapParts, sourceName, source
  * `changed` differs once the contact's records do, so an old recap says so. `onHere` opens a source this screen shows itself.
  */
 export function RecapCard({ locationId, contactId, changed, onHere }: { locationId: string; contactId: string; changed: string; onHere: (source: RecapSource) => void }) {
-  const router = useRouter()
   const path = `/contacts/${contactId}/recap`
   const on = useLoad<{ recap: Recap | null; canWrite: boolean }>(() => api.get(locationId, path), [locationId, contactId, changed])
   const { busy, problem, act } = useAct()
@@ -40,24 +39,7 @@ export function RecapCard({ locationId, contactId, changed, onHere }: { location
           {part.lines.map((line) => (
             <View key={line.text} className="mt-1">
               <Text className="text-slate-700 text-base">{line.text}</Text>
-              <View className="flex-row flex-wrap">
-                {line.sources.map((source) => source.kind === 'details' ? (
-                  <Text key="details" className="mr-4 py-3 text-slate-500 text-sm">{sourceName(source)}</Text>
-                ) : (
-                  <Pressable
-                    key={source.kind + source.id}
-                    accessibilityRole="link"
-                    className="mr-4 min-h-[44px] justify-center active:opacity-60"
-                    onPress={() => {
-                      const to = sourcePath(source)
-                      if (to) router.push(to as never)
-                      else onHere(source)
-                    }}
-                  >
-                    <Text className="text-brand-500 text-sm underline">{sourceName(source)}</Text>
-                  </Pressable>
-                ))}
-              </View>
+              <SourceLinks sources={line.sources} onHere={onHere} />
             </View>
           ))}
         </View>

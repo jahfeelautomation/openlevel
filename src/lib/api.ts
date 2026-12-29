@@ -516,6 +516,8 @@ export interface RecapSource {
   kind: 'details' | 'message' | 'call' | 'note' | 'task' | 'deal' | 'appointment' | 'invoice'
   id: string
   conversation_id?: string
+  /** The contact it belongs to, when the source is shown away from that contact's page. */
+  contact_id?: string
   label: string
   at: string | null
 }
@@ -2569,7 +2571,7 @@ export const api = {
   // operator to confirm (proposals). The send itself never mutates the CRM. 501
   // when no Claude client is configured server-side.
   assistantSend: (loc: string, history: AssistantTurn[], message: string) =>
-    req<{ reply: string; proposals: ProposedAction[] }>(`/loc/${loc}/assistant/messages`, {
+    req<{ reply: string; proposals: ProposedAction[]; sources: RecapSource[] }>(`/loc/${loc}/assistant/messages`, {
       method: 'POST',
       body: JSON.stringify({ history, message }),
     }),

@@ -25,6 +25,7 @@ import { addressLinks, personName, phoneLabel } from '@/lib/people'
 import { type Referral, referralName, sentLine } from '@/lib/referrals'
 import { dueLine, nextForContact } from '@/lib/next-step'
 import type { RecapSource } from '@/lib/recap'
+import { stateId, stateLine, STATES } from '@/lib/states'
 import { activity, type TimelineEvent } from '@/lib/timeline'
 import { useSession } from '@/app/ctx'
 
@@ -87,7 +88,7 @@ export default function ContactScreen() {
     }
   }, [loc, id])
 
-  const [open, setOpen] = useState<null | 'edit' | 'call' | 'note' | 'task' | 'tag' | 'owner' | 'more' | 'merge' | 'referral' | 'referrer'>(null)
+  const [open, setOpen] = useState<null | 'edit' | 'call' | 'note' | 'task' | 'tag' | 'owner' | 'state' | 'more' | 'merge' | 'referral' | 'referrer'>(null)
   const [task, setTask] = useState<Task | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [words, setWords] = useState('')
@@ -349,6 +350,7 @@ export default function ContactScreen() {
           </View>
 
           <Row title={owner ? `${owner.name} looks after ${first}` : `Nobody looks after ${first} yet`} icon={icons.person} onPress={() => show('owner')} />
+          <Row title={stateLine(contact.state)} detail="Sets the hours a text may reach them" icon={icons.place} onPress={() => show('state')} />
           <Row
             title={sentBy ? `${referralName(sentBy)} sent ${first}` : `Who sent ${first}?`}
             detail={sentLine(data.referrals.sent.length)}
@@ -421,6 +423,15 @@ export default function ContactScreen() {
               onChange={(ownerId) => change(() => api.change(loc, 'PUT', `/contacts/${id}/owner`, { ownerId: ownerId || null }))}
             />
             <Problem text={problem} />
+          </Sheet>
+
+          <Sheet open={open === 'state'} title={`Where does ${first} live?`} onClose={() => setOpen(null)}>
+            <Problem text={problem} />
+            <Choices
+              options={[{ id: '', label: 'Not set' }, ...STATES]}
+              value={stateId(contact.state)}
+              onChange={(state) => change(() => api.change(loc, 'PUT', `/contacts/${id}/state`, { state: state || null }))}
+            />
           </Sheet>
 
           <Sheet open={open === 'referral'} title="Referrals" onClose={() => setOpen(null)}>

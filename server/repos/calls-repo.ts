@@ -78,6 +78,16 @@ export class CallsRepo extends LocationScopedRepo {
     )
   }
 
+  /** Calls since a moment, newest first, with a short piece of what was said instead of all of it. */
+  since(from: string): Promise<(Pick<Call, 'id' | 'contact_id' | 'direction' | 'status' | 'from_number' | 'to_number' | 'created_at'> & { contact_name: string | null; words: string | null })[]> {
+    return this.db.query(
+      `SELECT t.id, t.contact_id, t.direction, t.status, t.from_number, t.to_number, t.created_at, ${CONTACT_NAME},
+              COALESCE(NULLIF(left(btrim(t.summary), 300), ''), right(btrim(t.transcript), 300)) AS words
+         FROM calls t WHERE t.location_id = $1 AND t.created_at >= $2 ORDER BY t.created_at DESC, t.id`,
+      [this.locationId, from],
+    )
+  }
+
   async get(id: string): Promise<Call | undefined> {
     const rows = await this.scopedSelect<Call>('SELECT * FROM calls WHERE id=$2', [id])
     return rows[0]

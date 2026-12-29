@@ -1,9 +1,9 @@
 import { Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Button } from '../../components/ui/button'
 import { ApiError, api, type Recap } from '../../lib/api'
-import { recapNote, recapParts, sourceLink, sourceName } from './recap'
+import { recapNote, recapParts } from './recap'
+import { SourceLinks } from './SourceLinks'
 
 /**
  * Who this contact is, what happened and what is next, each line with its source (workflows/contact-recap/CONTEXT.md).
@@ -72,17 +72,7 @@ export function ContactRecap({ locationId, contactId, onPage, changed }: { locat
             {part.lines.map((line) => (
               <li key={line.text} className="text-sm text-slate-700">
                 {line.text}
-                <span className="mt-0.5 flex flex-wrap gap-x-3">
-                  {line.sources.map((source) => {
-                    const to = sourceLink(source, onPage)
-                    const look = 'text-xs font-medium text-brand-700 underline underline-offset-2 hover:text-ink'
-                    return to.startsWith('#') ? (
-                      <a key={source.kind + source.id} href={to} className={look}>{sourceName(source)}</a>
-                    ) : (
-                      <Link key={source.kind + source.id} to={to} className={look}>{sourceName(source)}</Link>
-                    )
-                  })}
-                </span>
+                <SourceLinks sources={line.sources} onPage={onPage} />
               </li>
             ))}
           </ul>

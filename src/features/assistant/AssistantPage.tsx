@@ -3,25 +3,27 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Spinner } from '../../components/ui/spinner'
 import { Textarea } from '../../components/ui/textarea'
-import { ApiError, type AssistantTurn, type ProposedAction, api } from '../../lib/api'
+import { ApiError, type AssistantTurn, type ProposedAction, type RecapSource, api } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import { useTenant } from '../../state/location'
+import { SourceLinks } from '../contacts/SourceLinks'
 
 /**
  * The AI front door — a plain-English chat with an assistant that reads across the
  * whole location and answers, grounding everything in real CRM data. In approve-first
  * mode (slice 2) it can also PREPARE small changes — book an appointment, tag a
  * contact, add a task, move or set a deal — but it never performs one on its own: it
- * hands back a proposal and the operator taps Confirm. It never messages a customer
- * and never touches money (no such tool exists). The page owns the running history;
+ * hands back a proposal and the operator taps Confirm. That includes a text to a
+ * customer. It can read invoices and never moves money (no such tool exists). Under an
+ * answer are links to the records it came from (workflows/assistant/CONTEXT.md). The page owns the running history;
  * each send posts that history plus the new message, renders the reply, and shows a
  * confirm card for anything the assistant prepared.
  */
 
 // A chat turn as the page holds it: the wire turn ({role, content}) plus, on an
-// assistant turn, any changes the assistant prepared this round. `turns` is
+// assistant turn, the records the answer came from and any changes it prepared. `turns` is
 // append-only, so a turn's index is a stable key for its proposals' resolution.
-type ChatTurn = AssistantTurn & { proposals?: ProposedAction[] }
+type ChatTurn = AssistantTurn & { proposals?: ProposedAction[]; sources?: RecapSource[] }
 
 // Where a single proposal stands. Absent from the map = untouched (Confirm/Skip
 // still showing). 'error' keeps the card actionable so the operator can retry.
@@ -30,9 +32,9 @@ type Resolution = { status: 'confirming' | 'done' | 'skipped' | 'error'; error?:
 // Starter prompts for the empty state — mostly look-ups, plus one prepare-a-change
 // example so the approve-first capability is advertised honestly.
 const EXAMPLES = [
-  'How many open tasks do I have right now?',
-  'What appointments are coming up this week?',
-  'List my open deals and what they are worth.',
+  'Who is waiting on a reply?',
+  'Which deals have gone quiet?',
+  'Who owes us money?',
   'Add a follow-up task for one of my contacts.',
 ]
 
@@ -73,10 +75,10 @@ export function AssistantPage() {
     setError(null)
     setSending(true)
     try {
-      const { reply, proposals } = await api.assistantSend(loc, history, message)
+      const { reply, proposals, sources } = await api.assistantSend(loc, history, message)
       setTurns((prev) => [
         ...prev,
-        { role: 'assistant', content: reply, proposals: proposals.length ? proposals : undefined },
+        { role: 'assistant', content: reply, sources, proposals: proposals.length ? proposals : undefined },
       ])
     } catch (err) {
       // Leave the operator's message in place so they can simply retry. 501 means
@@ -133,14 +135,14 @@ export function AssistantPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
             <Sparkles className="h-[18px] w-[18px]" />
           </span>
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-ink">Assistant</h1>
             <p className="text-xs text-slate-500">
-              Ask in plain English — I look things up and prepare changes for your OK.
+              Ask in plain English. I look things up, show where each answer came from, and prepare changes for your OK.
             </p>
           </div>
         </div>
@@ -167,7 +169,7 @@ export function AssistantPage() {
           ) : (
             turns.map((turn, i) => (
               <div key={i} className="flex flex-col gap-2">
-                <Bubble role={turn.role} content={turn.content} />
+                <Bubble role={turn.role} content={turn.content} sources={turn.sources} />
                 {turn.proposals?.map((p, j) => {
                   const key = `${i}-${j}`
                   return (
@@ -225,7 +227,7 @@ export function AssistantPage() {
           </Button>
         </div>
         <p className="mx-auto mt-1.5 max-w-2xl text-[11px] text-slate-400">
-          I prepare changes for your OK — I never message customers or move money.
+          Nothing changes and no text goes out until you confirm it. I can read invoices, and I never move money.
         </p>
       </div>
     </div>
@@ -240,8 +242,8 @@ function EmptyState({ onPick, disabled }: { onPick: (prompt: string) => void; di
       </span>
       <h2 className="mt-4 text-lg font-semibold text-slate-800">How can I help?</h2>
       <p className="mt-1 max-w-md text-sm text-slate-500">
-        I can look up anything across your account — contacts, appointments, deals, and tasks — and
-        prepare changes like booking or tagging for you to confirm. Ask in plain English.
+        I can look up contacts, messages, calls, notes, tasks, appointments, deals and invoices, and prepare
+        a text, a booking or a change for you to confirm.
       </p>
       <div className="mt-5 grid w-full max-w-md gap-2 sm:grid-cols-2">
         {EXAMPLES.map((prompt) => (
@@ -263,7 +265,7 @@ function EmptyState({ onPick, disabled }: { onPick: (prompt: string) => void; di
   )
 }
 
-function Bubble({ role, content }: { role: AssistantTurn['role']; content: string }) {
+function Bubble({ role, content, sources }: ChatTurn) {
   const isOperator = role === 'operator'
   return (
     <div className={cn('flex', isOperator ? 'justify-end' : 'justify-start')}>
@@ -276,6 +278,12 @@ function Bubble({ role, content }: { role: AssistantTurn['role']; content: strin
         )}
       >
         {content}
+        {sources?.length ? (
+          <span className="mt-2 block border-t border-slate-100 pt-2">
+            <span className="text-xs text-slate-500">Where this came from</span>
+            <SourceLinks sources={sources} />
+          </span>
+        ) : null}
       </div>
     </div>
   )
@@ -310,7 +318,7 @@ function ProposalCard({
         className={cn(
           'max-w-[85%] rounded-2xl rounded-bl-sm border px-3.5 py-3 text-sm shadow-sm',
           done
-            ? 'border-emerald-200 bg-emerald-50'
+            ? 'border-slate-200 bg-slate-50'
             : skipped
               ? 'border-slate-200 bg-slate-50'
               : 'border-amber-200 bg-amber-50',
@@ -321,7 +329,7 @@ function ProposalCard({
             className={cn(
               'mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full',
               done
-                ? 'bg-emerald-600 text-white'
+                ? 'bg-slate-500 text-white'
                 : skipped
                   ? 'bg-slate-300 text-white'
                   : 'bg-amber-500 text-white',
@@ -339,7 +347,7 @@ function ProposalCard({
             <p
               className={cn(
                 'font-medium',
-                done ? 'text-emerald-900' : skipped ? 'text-slate-500' : 'text-amber-900',
+                done ? 'text-slate-900' : skipped ? 'text-slate-500' : 'text-amber-900',
               )}
             >
               {proposal.summary}
@@ -347,10 +355,10 @@ function ProposalCard({
             <p
               className={cn(
                 'mt-0.5 text-xs',
-                done ? 'text-emerald-700' : skipped ? 'text-slate-400' : 'text-amber-700',
+                done ? 'text-slate-500' : skipped ? 'text-slate-400' : 'text-amber-700',
               )}
             >
-              {done ? 'Done.' : skipped ? 'Skipped.' : 'Prepared — confirm to run it.'}
+              {done ? 'Confirmed. What happened is below.' : skipped ? 'Skipped.' : 'Prepared. Nothing happens until you confirm.'}
             </p>
 
             {!settled ? (

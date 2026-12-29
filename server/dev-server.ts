@@ -7,6 +7,7 @@ import type { SiteStatsSource } from './lib/site-stats'
 import { PgliteDatabase } from './db/pglite-database'
 import { type AppDeps, createApp } from './index'
 import { type ClaudeClient, handleAgentReply } from './jobs/agent-reply'
+import type { AnthropicResponse } from './lib/anthropic'
 import { suggestFollowUp } from './jobs/call-follow-up'
 import { handleNotify } from './jobs/notify'
 import { dispatchWorkflowEvent } from './jobs/workflow-dispatcher'
@@ -41,11 +42,34 @@ import { ProviderError } from './lib/provider-call'
 
 const SCHEMA = readFileSync(fileURLToPath(new URL('../db/schema.sql', import.meta.url)), 'utf8')
 
+/** The Assistant's stand-in: picks one look-up by the words in the question, then repeats what it found with its source tags. */
+const demoAssistant = (messages: { role: string; content: unknown }[]): AnthropicResponse => {
+  const use = (name: string, input: Record<string, unknown>): AnthropicResponse => ({ stopReason: 'tool_use', content: [{ type: 'tool_use', id: `dev-${name}`, name, input }] })
+  const say = (text: string): AnthropicResponse => ({ stopReason: 'end_turn', content: [{ type: 'text', text: `Demo: ${text}` }] })
+  const at = messages.findLastIndex((m) => typeof m.content === 'string')
+  const ask = String(messages[at]?.content ?? '')
+  const found = messages.slice(at + 1).flatMap((m) => (m.role === 'user' && Array.isArray(m.content) ? m.content : [])).map((b) => String((b as { content?: unknown }).content ?? ''))
+  const text = /^text (\w+)[:,]? (.+)$/i.exec(ask)
+  if (!found.length) {
+    if (text) return use('search_contacts', { query: text[1] })
+    if (/waiting|reply/i.test(ask)) return use('list_waiting_replies', {})
+    if (/quiet/i.test(ask)) return use('list_quiet_deals', {})
+    if (/owe|invoice|paid/i.test(ask)) return use('list_invoices', {})
+    if (/call/i.test(ask)) return use('list_calls', {})
+    return use('search_contacts', { query: 'Sam' })
+  }
+  const id = /\[id=([^\]]+)\]/.exec(found[0]!)?.[1]
+  if (text) return found.length === 1 && id ? use('send_text', { contactId: id, body: text[2] }) : say('I prepared that text. Confirm it to send.')
+  if (/ match(es)? for /.test(found[0]!) && found.length === 1 && id) return use('get_contact_history', { contactId: id })
+  const lines = found.at(-1)!.split('\n').filter((l) => /\[r\d+\]/.test(l)).slice(0, 3)
+  return say(lines.length ? `here is what I found.\n${lines.map((l) => l.replace(/ ?\[id=[^\]]*\]/g, '')).join('\n')}` : 'I found nothing for that.')
+}
+
 const devClaude: ClaudeClient = {
-  // The engine speaks createMessage now. Apart from the call suggestion and the recap, this stub never emits tool_use, so the
-  // tool loop returns its single text block — a canned, clearly-marked reply that
-  // echoes the customer's latest message. Real Anthropic + tools run in prod.
-  createMessage: async ({ messages, toolChoice }) => {
+  // Stands in for the call suggestion, the recap and the Assistant, which really look things up here. Anything else gets
+  // a canned reply that echoes the customer's latest message. Real Anthropic + tools run in prod.
+  createMessage: async ({ messages, toolChoice, tools }) => {
+    if (tools?.some((t) => t.name === 'get_contact_history')) return demoAssistant(messages)
     if (toolChoice === 'suggest_follow_up') {
       const words = /<call>\s*([\s\S]*?)\s*<\/call>/.exec(String(messages[0]?.content))?.[1] ?? [...String(messages[0]?.content).matchAll(/^Customer: (.*)$/gm)].at(-1)?.[1] ?? ''
       const first = words.split(/(?<=[.?!])\s/)[0] ?? ''

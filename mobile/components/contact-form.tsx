@@ -9,6 +9,8 @@ export type Contact = Person & {
   id: string
   source?: string | null
   owner_id?: string | null
+  /** Their US state, which sets the hours a text may reach them. */
+  state?: string | null
   archived_at?: string | null
   created_at?: string
   custom_fields?: Record<string, unknown> | null
