@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { board, dealEdits, dollars, startPipeline, type Deal } from './deals'
+import { board, dealEdits, dollars, stageOptions, startPipeline, type Deal } from './deals'
 
 const deal = (over: Partial<Deal>): Deal => ({
   id: 'o1', pipeline_id: 'p1', stage_id: 's1', contact_id: null, contact_name: null, name: 'Fence', value_cents: 0,
@@ -58,5 +58,15 @@ describe('which pipeline to open', () => {
     expect(startPipeline(all, 'p2')?.id).toBe('p2')
     expect(startPipeline(all, 'gone')?.id).toBe('p1')
     expect(startPipeline([], 'p1')).toBeNull()
+  })
+})
+
+describe('choosing a stage from every pipeline', () => {
+  it('names the pipeline too, so two stages called the same can be told apart', () => {
+    const all = [
+      { id: 'p1', name: 'Sales', stages: [{ id: 's1', name: 'Offer' }] },
+      { id: 'p2', name: 'Repairs', stages: [{ id: 's2', name: 'Offer' }] },
+    ]
+    expect(stageOptions(all)).toEqual([{ id: 's1', label: 'Offer (Sales)' }, { id: 's2', label: 'Offer (Repairs)' }])
   })
 })

@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { previewWorkflow, runWorkflow as realRunWorkflow } from '../jobs/workflow-runner'
 import { ACTION_TYPES, TRIGGER_TYPES } from '../lib/automation-vocab'
+import { automationSending } from '../lib/sending/automation-send'
 import { ContactListsRepo } from '../repos/contact-lists-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
@@ -237,7 +238,11 @@ export function workflowsRoute(deps: {
     if (contact === undefined) return c.json({ error: 'contact not found' }, 404)
 
     const steps = await previewWorkflow(deps.db, { locationId: loc, workflowId: id, contact })
-    return c.json({ steps, listNotice: await listNotice(deps.db, loc, workflow.trigger_config, contact?.id ?? null) })
+    return c.json({
+      steps,
+      listNotice: await listNotice(deps.db, loc, workflow.trigger_config, contact?.id ?? null),
+      sending: (await automationSending(deps.db, loc)).on,
+    })
   })
 
   // Manual test run: enroll a contact through the engine now, with real changes,

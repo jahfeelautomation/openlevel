@@ -2692,11 +2692,11 @@ export const api = {
     }),
   /** Dry run: what each saved step would do. Changes nothing. */
   previewWorkflow: (loc: string, id: string, contactId: string | null) =>
-    req<{ steps: WorkflowPreviewStep[]; listNotice: string | null }>(`/loc/${loc}/workflows/${id}/preview`, {
+    req<{ steps: WorkflowPreviewStep[]; listNotice: string | null; sending: boolean }>(`/loc/${loc}/workflows/${id}/preview`, {
       method: 'POST',
       body: JSON.stringify({ contactId }),
     }),
-  /** Real run: adds tags and logs messages, even on a draft. */
+  /** Real run, even on a draft. Texts and emails really go out when this location has automation sending on. */
   testRunWorkflow: (loc: string, id: string, contactId: string | null) =>
     req<{ ok: true; run: WorkflowRun }>(`/loc/${loc}/workflows/${id}/run`, {
       method: 'POST',

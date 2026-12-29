@@ -92,3 +92,7 @@ export function dealEdits(was: Deal, form: DealForm) {
 export function startPipeline(pipelines: Pipeline[], lastId: string | null): Pipeline | null {
   return pipelines.find((pipeline) => pipeline.id === lastId) ?? pipelines[0] ?? null
 }
+
+/** Every stage of every pipeline, named with its pipeline. */
+export const stageOptions = (pipelines: Pipeline[]) =>
+  pipelines.flatMap((p) => p.stages.map((s) => ({ id: s.id, label: `${s.name} (${p.name})` })))

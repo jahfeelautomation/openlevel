@@ -7,6 +7,7 @@ import type { Database } from '../db/database'
 import { PgliteDatabase } from '../db/pglite-database'
 import { resumeDueRuns, runWorkflow } from '../jobs/workflow-runner'
 import { CustomValuesRepo } from '../repos/custom-values-repo'
+import { LocationSettingsRepo } from '../repos/location-settings-repo'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import { type WorkflowActionInput, WorkflowsRepo } from '../repos/workflows-repo'
 import { workflowsRoute } from './workflows'
@@ -83,6 +84,7 @@ test('a dry run of a draft shows every step, including the ones after a wait', a
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({
     listNotice: null,
+    sending: false,
     steps: [
       { position: 0, type: 'add_tag', outcome: 'run', detail: 'Would add the tag "new-lead"' },
       { position: 1, type: 'add_tag', outcome: 'skip', detail: 'No tag configured' },
@@ -194,6 +196,7 @@ test('a dry run says when a wait has no time set', async () => {
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({
     listNotice: null,
+    sending: false,
     steps: [
       { position: 0, type: 'wait', outcome: 'wait', detail: 'No wait time set, so it would continue soon after' },
     ],
@@ -296,3 +299,11 @@ test.each([['contact-locA'], [null]])(
     expect(steps.map(({ position, type, outcome }) => ({ position, type, outcome }))).toEqual(real)
   },
 )
+
+test('it says whether this location really sends, so nobody runs it for real by mistake', async () => {
+  const { db, preview } = await setup([{ type: 'send_sms', config: { body: 'Hi' } }])
+  const sending = async () => ((await (await preview('contact-locA')).json()) as { sending: boolean }).sending
+  expect(await sending()).toBe(false)
+  await new LocationSettingsRepo(db, 'locA').setAutomationSending(true, 'owner')
+  expect(await sending()).toBe(true)
+})

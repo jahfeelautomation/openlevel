@@ -15,7 +15,7 @@ const contactLabel = (c: Contact): string =>
 type Plan =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'ready'; steps: WorkflowPreviewStep[]; listNotice: string | null }
+  | { status: 'ready'; steps: WorkflowPreviewStep[]; listNotice: string | null; sending: boolean }
 
 /**
  * Pick a contact to see what the saved steps would do for them. Picking one only
@@ -33,7 +33,7 @@ export function TestRunDialog({
   workflowName: string
   onClose: () => void
   /** The steps, and whether the automation's saved list would let it start for them. */
-  onPreview: (contactId: string) => Promise<{ steps: WorkflowPreviewStep[]; listNotice: string | null }>
+  onPreview: (contactId: string) => Promise<{ steps: WorkflowPreviewStep[]; listNotice: string | null; sending: boolean }>
   /** Rejects if the run can't be confirmed. It may still have happened. */
   onRun: (contactId: string) => Promise<void>
 }) {
@@ -59,8 +59,8 @@ export function TestRunDialog({
     setPicked(contact)
     setPlan({ status: 'loading' })
     try {
-      const { steps, listNotice } = await onPreview(contact.id)
-      if (mine === request.current) setPlan({ status: 'ready', steps, listNotice })
+      const { steps, listNotice, sending } = await onPreview(contact.id)
+      if (mine === request.current) setPlan({ status: 'ready', steps, listNotice, sending })
     } catch {
       if (mine === request.current) setPlan({ status: 'failed' })
     }
@@ -191,9 +191,11 @@ export function TestRunDialog({
         )}
         {picked && plan.status === 'ready' && plan.steps.length > 0 && real !== 'unconfirmed' && (
           <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-            <span className="font-medium text-slate-700">Run for real</span> uses the saved steps. It
-            adds tags and logs messages on the timeline, without sending them. After a wait, it
-            keeps going, even if the automation is a draft.
+            <span className="font-medium text-slate-700">Run for real</span> uses the saved steps.{' '}
+            {plan.sending
+              ? 'Sending is on, so its texts and emails really go to this person.'
+              : 'It adds tags and logs messages on the timeline, without sending them.'}{' '}
+            After a wait, it keeps going, even if the automation is a draft.
           </p>
         )}
 
