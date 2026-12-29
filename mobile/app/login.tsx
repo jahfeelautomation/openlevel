@@ -4,10 +4,12 @@ import { Text } from '@/components/text'
 import { popUp } from '@/components/ask'
 import { Redirect, useRouter } from 'expo-router'
 import { useSession } from './ctx'
+import { COLORS } from '@/lib/colors'
+import { StatusBar } from 'expo-status-bar'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 // The same sign-in as the website (src/features/auth/LoginPage.tsx).
-const input = 'bg-white border border-zinc-200 rounded-lg px-3 py-3 text-zinc-900 text-base'
+const input = 'bg-white border border-slate-200 rounded-lg px-3 py-3 text-slate-900 text-base font-sans'
 
 export default function LoginScreen() {
   const { signIn, signInGoogle, session, isLoading } = useSession()
@@ -20,14 +22,14 @@ export default function LoginScreen() {
 
   if (isLoading) {
     return (
-      <View className="flex-1 items-center justify-center bg-zinc-950">
-        <ActivityIndicator size="large" color="#d5eca2" />
+      <View className="flex-1 items-center justify-center bg-slate-950">
+        <ActivityIndicator size="large" color={COLORS.lime} />
       </View>
     )
   }
 
   if (session) {
-    return <Redirect href="/(tabs)" />
+    return <Redirect href="/" />
   }
 
   const handleLogin = async () => {
@@ -40,7 +42,7 @@ export default function LoginScreen() {
     setIsSubmitting(true)
     try {
       await signIn(email, password)
-      router.replace('/(tabs)')
+      router.replace('/')
     } catch (e: any) {
       popUp('Login Failed', e.message || 'Invalid credentials')
     } finally {
@@ -51,7 +53,7 @@ export default function LoginScreen() {
   const handleGoogle = async () => {
     setIsSubmitting(true)
     try {
-      if (await signInGoogle()) router.replace('/(tabs)')
+      if (await signInGoogle()) router.replace('/')
     } catch (e: any) {
       popUp('Could not sign in', e.message || 'Try again.')
     } finally {
@@ -61,43 +63,43 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView
-      className="flex-1 bg-zinc-900"
-      style={{ experimental_backgroundImage: 'linear-gradient(to bottom right, #1a2f26, #1a2f26, #0b1b14)' }}
+      className="flex-1 bg-slate-900"
+      style={{ experimental_backgroundImage: `linear-gradient(to bottom right, ${COLORS.slate[900]}, ${COLORS.slate[900]}, ${COLORS.brand[900]})` }}
     >
       <KeyboardAvoidingView behavior="padding" className="flex-1">
         <ScrollView contentContainerClassName="grow justify-center px-4 py-6" keyboardShouldPersistTaps="handled">
           <View className="w-full max-w-sm self-center">
             <View className="items-center mb-8">
-              <View className="mb-3 h-12 w-12 items-center justify-center rounded-xl bg-[#18352a]">
+              <View className="mb-3 h-12 w-12 items-center justify-center rounded-xl bg-ink">
                 <Text className="text-lg font-bold text-white">OL</Text>
               </View>
               <Text className="text-2xl font-semibold text-white">OpenLevel</Text>
-              <Text className="mt-1 text-sm text-zinc-400">Sign in to your operator workspace</Text>
+              <Text className="mt-1 text-sm text-slate-400">Sign in to your operator workspace</Text>
             </View>
 
             <View className="rounded-2xl bg-white p-6">
               <TouchableOpacity
-                className="h-12 flex-row items-center justify-center rounded-lg border border-zinc-200 bg-white"
+                className="h-12 flex-row items-center justify-center rounded-lg border border-slate-200 bg-white"
                 onPress={handleGoogle}
                 disabled={isSubmitting}
                 accessibilityRole="button"
               >
                 <Image source={require('../assets/images/google-g.png')} style={{ width: 20, height: 20, marginRight: 10 }} />
-                <Text className="text-base font-medium text-zinc-900">Sign in with Google</Text>
+                <Text className="text-base font-medium text-slate-900">Sign in with Google</Text>
               </TouchableOpacity>
 
               <View className="my-5 flex-row items-center">
-                <View className="h-px flex-1 bg-zinc-200" />
-                <Text className="mx-3 text-xs text-zinc-600">or use email</Text>
-                <View className="h-px flex-1 bg-zinc-200" />
+                <View className="h-px flex-1 bg-slate-200" />
+                <Text className="mx-3 text-xs text-slate-600">or use email</Text>
+                <View className="h-px flex-1 bg-slate-200" />
               </View>
 
-              <Text className="mb-1.5 text-sm font-medium text-zinc-700">Email</Text>
+              <Text className="mb-1.5 text-sm font-medium text-slate-700">Email</Text>
               <TextInput
                 className={input}
                 accessibilityLabel="Email"
                 placeholder="you@company.com"
-                placeholderTextColor="#66766d"
+                placeholderTextColor={COLORS.slate[500]}
                 autoCapitalize="none"
                 keyboardType="email-address"
                 autoComplete="email"
@@ -109,12 +111,12 @@ export default function LoginScreen() {
                 onChangeText={setEmail}
               />
 
-              <Text className="mb-1.5 mt-4 text-sm font-medium text-zinc-700">Password</Text>
+              <Text className="mb-1.5 mt-4 text-sm font-medium text-slate-700">Password</Text>
               <TextInput
                 className={input}
                 accessibilityLabel="Password"
                 placeholder="••••••••"
-                placeholderTextColor="#66766d"
+                placeholderTextColor={COLORS.slate[500]}
                 ref={passwordBox}
                 secureTextEntry
                 autoComplete="current-password"
@@ -126,7 +128,7 @@ export default function LoginScreen() {
               />
 
               <TouchableOpacity
-                className="mt-6 h-12 flex-row items-center justify-center rounded-lg bg-[#18352a]"
+                className="mt-6 h-12 flex-row items-center justify-center rounded-lg bg-ink"
                 onPress={handleLogin}
                 disabled={isSubmitting}
                 accessibilityRole="button"
@@ -136,7 +138,7 @@ export default function LoginScreen() {
               </TouchableOpacity>
             </View>
 
-            <Text className="mt-6 text-center text-xs text-zinc-500">OpenLevel · operator workspace</Text>
+            <Text className="mt-6 text-center text-xs text-slate-500">OpenLevel · operator workspace</Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

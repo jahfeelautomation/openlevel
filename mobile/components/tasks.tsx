@@ -2,6 +2,7 @@ import * as Haptics from 'expo-haptics'
 import { useEffect, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { Text } from '@/components/text'
+import { WHITE } from '@/lib/colors'
 
 import { popUp } from '@/components/ask'
 import { api } from '@/lib/api'
@@ -65,7 +66,7 @@ export function TaskRow({
   }
 
   return (
-    <View className="flex-row items-center border-b border-zinc-800">
+    <View className="flex-row items-center border-b border-slate-200">
       <Pressable
         accessibilityRole="checkbox"
         accessibilityLabel={task.title}
@@ -74,17 +75,17 @@ export function TaskRow({
         onPress={toggle}
         className="w-14 min-h-[56px] items-center justify-center"
       >
-        <View className={`w-6 h-6 rounded-md border-2 items-center justify-center ${done ? 'bg-lime border-lime' : 'border-zinc-500'} ${busy ? 'opacity-40' : ''}`}>
-          {done && <Icon name={icons.task} size={14} color="#10221a" />}
+        <View className={`w-6 h-6 rounded-md border-2 items-center justify-center ${done ? 'bg-brand-600 border-brand-600' : 'border-slate-400'} ${busy ? 'opacity-40' : ''}`}>
+          {done && <Icon name={icons.task} size={14} color={WHITE} />}
         </View>
       </Pressable>
       <Pressable accessibilityRole="button" onPress={onPress} className="flex-1 min-h-[56px] py-3 pr-4 justify-center">
-        <Text className={`text-base ${done ? 'text-zinc-400 line-through' : 'text-white'}`}>
+        <Text className={`text-base ${done ? 'text-slate-500 line-through' : 'text-ink'}`}>
           {task.priority === 'high' && !done ? 'High priority: ' : ''}
           {task.title}
         </Text>
-        {due && <Text className={`text-sm mt-0.5 ${due.late ? 'text-red-400' : 'text-zinc-400'}`}>{due.late ? `Late. ${due.text}` : due.text}</Text>}
-        {!!detail && <Text className="text-sm mt-0.5 text-zinc-400">{detail}</Text>}
+        {due && <Text className={`text-sm mt-0.5 ${due.late ? 'text-rose-600' : 'text-slate-500'}`}>{due.late ? `Late. ${due.text}` : due.text}</Text>}
+        {!!detail && <Text className="text-sm mt-0.5 text-slate-500">{detail}</Text>}
       </Pressable>
     </View>
   )
@@ -158,15 +159,15 @@ export function TaskSheet({
     <Sheet open={open} title={task ? 'Task' : 'New task'} onClose={onClose}>
       <Field label="What needs doing" value={title} onChangeText={setTitle} placeholder="Send the quote" />
       <When label="Due" value={due} onChange={setDue} none="No date" />
-      <Text className="text-zinc-300 text-sm mb-1.5">Who</Text>
+      <Text className="text-slate-600 text-sm mb-1.5">Who</Text>
       <Choices options={teamChoices(team)} value={who} onChange={setWho} />
-      <Text className="text-zinc-300 text-sm mb-1.5">Priority</Text>
+      <Text className="text-slate-600 text-sm mb-1.5">Priority</Text>
       <Choices
         options={[{ id: 'low', label: 'Low' }, { id: 'normal', label: 'Normal' }, { id: 'high', label: 'High' }]}
         value={priority}
         onChange={setPriority}
       />
-      <Text className="text-zinc-300 text-sm mb-1.5">Repeats</Text>
+      <Text className="text-slate-600 text-sm mb-1.5">Repeats</Text>
       <Choices
         options={[
           { id: 'none', label: 'Never' },

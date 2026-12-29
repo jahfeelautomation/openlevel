@@ -7,15 +7,16 @@ import {
 } from 'react-native'
 import { Text } from '@/components/text'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { COLORS, GREEN, INK, LIME, WHITE } from '@/lib/colors'
 import { slideTo } from '@/lib/row'
 import { icons } from './icons'
 
 export { Sheet } from './sheet'
 
-export const LIME = '#d5eca2'
+export { GREEN, LIME }
 export type IconName = SymbolViewProps['name']
 
-export function Icon({ name, size = 22, color = '#94a399' }: { name: IconName; size?: number; color?: string }) {
+export function Icon({ name, size = 22, color = COLORS.slate[400] }: { name: IconName; size?: number; color?: string }) {
   return <SymbolView name={name} size={size} tintColor={color} />
 }
 
@@ -63,27 +64,30 @@ export function Waiting({ on }: { on: Loaded }) {
     <View className="flex-1 items-center justify-center p-8">
       {on.error ? (
         <>
-          <Text className="text-zinc-300 text-base text-center mb-4">{on.error}</Text>
+          <Text className="text-slate-600 text-base text-center mb-4">{on.error}</Text>
           <Button title="Try again" onPress={on.reload} />
         </>
       ) : (
-        <ActivityIndicator color={LIME} />
+        <ActivityIndicator color={GREEN} />
       )}
     </View>
   )
 }
 
 export const pull = (on: Loaded) => (
-  <RefreshControl refreshing={on.refreshing} onRefresh={on.refresh} tintColor={LIME} />
+  <RefreshControl refreshing={on.refreshing} onRefresh={on.refresh} tintColor={GREEN} />
 )
 
-/** A screen with a back button and a title. `scroll` is off for screens that bring their own list. */
+/** The height of the bar with the menu button, without the phone's own bar above it. */
+export const TOP_BAR = 48
+
+/** A screen with a title, under the top bar. `scroll` is off for screens that bring their own list. */
 export function Screen({
-  title, right, children, on, scroll = true, footer, tab = false,
+  title, right, children, on, scroll = true, footer, top = false,
 }: {
   title: string
-  /** One of the bottom tabs: nothing to go back to, and the business bar above already clears the top of the phone. */
-  tab?: boolean
+  /** One of the menu's own sections, so it has no Back button. */
+  top?: boolean
   right?: ReactNode
   children?: ReactNode
   on?: Loaded
@@ -91,24 +95,25 @@ export function Screen({
   footer?: ReactNode
 }) {
   const router = useRouter()
+  const insets = useSafeAreaInsets()
   const ready = !on || on.data !== null
   return (
-    <SafeAreaView className="flex-1 bg-zinc-950" edges={tab ? [] : ['top', 'bottom']}>
-      <View className="px-2 border-b border-zinc-800 flex-row items-center min-h-[56px]">
-        {tab ? <View className="w-2" /> : <Pressable
+    <SafeAreaView className="flex-1 bg-canvas" edges={['bottom']}>
+      <View className="px-2 flex-row items-center min-h-[56px]">
+        {top ? <View className="w-2" /> : <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back"
           className="w-12 h-12 items-center justify-center"
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
         >
-          <Icon name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} color="#ffffff" />
+          <Icon name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} color={INK} />
         </Pressable>}
-        <Text className={`text-white font-bold flex-1 ${tab ? 'text-2xl' : 'text-lg'}`} numberOfLines={1} accessibilityRole="header">
+        <Text className={`text-ink font-bold flex-1 text-xl`} numberOfLines={1} accessibilityRole="header">
           {title}
         </Text>
         {right}
       </View>
-      <KeyboardAvoidingView className="flex-1" behavior="padding">
+      <KeyboardAvoidingView className="flex-1" behavior="padding" keyboardVerticalOffset={insets.top + TOP_BAR}>
         {!ready ? (
           <Waiting on={on} />
         ) : scroll ? (
@@ -126,7 +131,7 @@ export function Screen({
             {children}
           </>
         )}
-        {!!footer && <View className="px-4 py-3 border-t border-zinc-800">{footer}</View>}
+        {!!footer && <View className="px-4 py-3 border-t border-slate-200">{footer}</View>}
       </KeyboardAvoidingView>
     </SafeAreaView>
   )
@@ -135,25 +140,25 @@ export function Screen({
 export function Problem({ text }: { text: string | null }) {
   if (!text) return null
   return (
-    <View className="bg-red-950 rounded-xl px-4 py-3 mb-3" accessibilityRole="alert">
-      <Text className="text-red-200 text-sm">{text}</Text>
+    <View className="bg-rose-50 rounded-xl px-4 py-3 mb-3" accessibilityRole="alert">
+      <Text className="text-rose-700 text-sm">{text}</Text>
     </View>
   )
 }
 
 export function Heading({ children }: { children: ReactNode }) {
-  return <Text className="text-zinc-400 text-sm font-semibold mt-5 mb-2">{children}</Text>
+  return <Text className="text-slate-500 text-sm font-semibold mt-5 mb-2">{children}</Text>
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <View className={`bg-zinc-900 rounded-2xl p-4 mb-3 ${className}`}>{children}</View>
+  return <View className={`bg-surface rounded-2xl border border-slate-200 p-4 mb-3 ${className}`}>{children}</View>
 }
 
 export function Empty({ text, icon }: { text: string; icon?: IconName }) {
   return (
     <View className="items-center justify-center py-16 px-8">
-      {icon && <Icon name={icon} size={44} color="#4d5d54" />}
-      <Text className="text-zinc-400 mt-4 text-base text-center">{text}</Text>
+      {icon && <Icon name={icon} size={44} color={COLORS.slate[300]} />}
+      <Text className="text-slate-500 mt-4 text-base text-center">{text}</Text>
     </View>
   )
 }
@@ -168,8 +173,8 @@ export function Button({
   disabled?: boolean
   className?: string
 }) {
-  const look = { main: 'bg-lime', quiet: 'bg-zinc-800', danger: 'bg-red-900' }[tone]
-  const words = tone === 'main' ? 'text-zinc-950' : 'text-white'
+  const look = { main: 'bg-brand-600', quiet: 'border border-slate-200 bg-surface', danger: 'bg-rose-600' }[tone]
+  const words = tone === 'quiet' ? 'text-ink' : 'text-white'
   return (
     <Pressable
       accessibilityRole="button"
@@ -179,7 +184,7 @@ export function Button({
       className={`min-h-[48px] rounded-xl px-5 items-center justify-center active:opacity-70 ${look} ${disabled ? 'opacity-40' : ''} ${className}`}
     >
       {busy ? (
-        <ActivityIndicator color={tone === 'main' ? '#10221a' : '#ffffff'} />
+        <ActivityIndicator color={tone === 'quiet' ? INK : WHITE} />
       ) : (
         <Text className={`font-semibold text-base ${words}`}>{title}</Text>
       )}
@@ -206,22 +211,22 @@ export function Row({
       accessibilityRole={box ? 'checkbox' : onPress ? 'button' : undefined}
       accessibilityState={box ? { checked: ticked } : undefined}
       onPress={onPress}
-      className="flex-row items-center min-h-[56px] py-3 px-4 border-b border-zinc-800 active:bg-zinc-900"
+      className="flex-row items-center min-h-[56px] py-3 px-4 border-b border-slate-200 active:bg-surface"
     >
       {box ? (
         <View className="mr-4 w-6 h-6 items-center justify-center">
-          {ticked ? <Icon name={icons.task} color={LIME} /> : <View className="w-5 h-5 rounded-full border-2 border-zinc-500" />}
+          {ticked ? <Icon name={icons.task} color={GREEN} /> : <View className="w-5 h-5 rounded-full border-2 border-slate-400" />}
         </View>
       ) : (
         icon && (
           <View className="mr-4">
-            <Icon name={icon} color={LIME} />
+            <Icon name={icon} color={GREEN} />
           </View>
         )
       )}
       <View className="flex-1 pr-3">
-        <Text className={`text-base ${dim ? 'text-zinc-400' : 'text-white'}`}>{title}</Text>
-        {!!detail && <Text className="text-zinc-400 text-sm mt-0.5">{detail}</Text>}
+        <Text className={`text-base ${dim ? 'text-slate-500' : 'text-ink'}`}>{title}</Text>
+        {!!detail && <Text className="text-slate-500 text-sm mt-0.5">{detail}</Text>}
       </View>
       {right}
     </Pressable>
@@ -231,11 +236,11 @@ export function Row({
 export function Field({ label, ...input }: TextInputProps & { label: string }) {
   return (
     <View className="mb-4">
-      <Text className="text-zinc-300 text-sm mb-1.5">{label}</Text>
+      <Text className="text-slate-600 text-sm mb-1.5">{label}</Text>
       <TextInput
         accessibilityLabel={label}
-        placeholderTextColor="#8a9a90"
-        className={`bg-zinc-900 text-white rounded-xl px-4 py-3 text-base min-h-[48px] ${input.multiline ? 'min-h-[96px]' : ''}`}
+        placeholderTextColor={COLORS.slate[400]}
+        className={`border border-slate-200 bg-white text-slate-900 rounded-lg px-4 py-3 text-base font-sans min-h-[48px] ${input.multiline ? 'min-h-[96px]' : ''}`}
         textAlignVertical={input.multiline ? 'top' : 'center'}
         {...input}
       />
@@ -283,9 +288,9 @@ export function Choices<T extends string>({
               pills.current[option.id] = { x, width }
               if (on) showChosen()
             }}
-            className={`min-h-[44px] rounded-full px-4 mr-2 justify-center ${on ? 'bg-lime' : 'bg-zinc-800'}`}
+            className={`min-h-[44px] rounded-full px-4 mr-2 justify-center ${on ? 'bg-brand-600' : 'bg-slate-100'}`}
           >
-            <Text className={on ? 'text-zinc-950 font-semibold' : 'text-zinc-200'}>{option.label}</Text>
+            <Text className={on ? 'text-white font-semibold' : 'text-slate-700'}>{option.label}</Text>
           </Pressable>
         )
       })}

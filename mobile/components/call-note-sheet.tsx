@@ -50,12 +50,12 @@ export function CallNoteSheet({
   return (
     <Sheet open={item !== null} title={item?.contact_name || 'From a call'} onClose={onClose}>
       {item?.quote ? (
-        <View className="bg-zinc-900 rounded-xl px-4 py-3 mb-4">
-          <Text className="text-zinc-400 text-sm">From the call</Text>
-          <Text className="text-white text-base mt-1">{`“${item.quote}”`}</Text>
+        <View className="bg-surface rounded-xl px-4 py-3 mb-4">
+          <Text className="text-slate-500 text-sm">From the call</Text>
+          <Text className="text-ink text-base mt-1">{`“${item.quote}”`}</Text>
         </View>
       ) : null}
-      <Text className="text-zinc-400 text-sm mb-3">Suggested from the call. Nothing is saved until you tap Save.</Text>
+      <Text className="text-slate-500 text-sm mb-3">Suggested from the call. Nothing is saved until you tap Save.</Text>
       <Field label="Note" value={note} onChangeText={setNote} multiline maxLength={5000} />
       <Field label="Next step" value={step} onChangeText={setStep} maxLength={200} />
       {step.trim() ? <When label="Due" value={due} onChange={setDue} none="No date" /> : null}

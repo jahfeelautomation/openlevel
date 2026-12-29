@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "openlevel",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.jahfeelautomation.openlevel",
@@ -35,7 +35,7 @@
     "plugins": [
       "./plugins/live-alerts",
       "./plugins/unused-permissions",
-      "./plugins/dark-pop-ups",
+      "./plugins/light-pop-ups",
       "expo-router",
       [
         "expo-splash-screen",
@@ -123,6 +123,28 @@
       ],
       "expo-asset",
       [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Lato",
+                "fontDefinitions": [
+                  { "path": "./node_modules/@expo-google-fonts/lato/400Regular/Lato_400Regular.ttf", "weight": 400 },
+                  { "path": "./node_modules/@expo-google-fonts/lato/700Bold/Lato_700Bold.ttf", "weight": 700 }
+                ]
+              }
+            ]
+          },
+          "ios": {
+            "fonts": [
+              "./node_modules/@expo-google-fonts/lato/400Regular/Lato_400Regular.ttf",
+              "./node_modules/@expo-google-fonts/lato/700Bold/Lato_700Bold.ttf"
+            ]
+          }
+        }
+      ],
+      [
         "expo-widgets",
         {
           "bundleIdentifier": "com.jahfeelautomation.openlevel.widgets",
@@ -142,7 +164,7 @@
       "typedRoutes": true
     },
     "owner": "jahfeel-automation",
-    "backgroundColor": "#09090b",
+    "backgroundColor": "#f4f6f1",
     "runtimeVersion": {
       "policy": "fingerprint"
     },

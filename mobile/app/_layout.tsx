@@ -1,10 +1,11 @@
 import { useFonts } from 'expo-font';
 import * as Notifications from 'expo-notifications';
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 import './global.css';
 
@@ -14,6 +15,7 @@ import { Shortcuts } from '@/components/shortcuts';
 import { useOpenAlert } from '@/components/use-open-alert';
 import { opensApp } from '@/lib/alert-buttons';
 import { type AlertData } from '@/lib/alert-route';
+import { COLORS } from '@/lib/colors';
 import { finishButtons } from '@/lib/push';
 import { SessionProvider, useSession } from './ctx';
 
@@ -23,8 +25,8 @@ export {
 } from 'expo-router';
 
 export const unstable_settings = {
-  // Opening straight into a conversation or contact still leaves the tabs behind it.
-  initialRouteName: '(tabs)',
+  // Opening straight into a conversation or contact still leaves Today behind it.
+  initialRouteName: '(app)',
 };
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -79,11 +81,17 @@ function AlertTaps() {
   return null;
 }
 
+const theme = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, background: COLORS.canvas, card: COLORS.surface, text: COLORS.ink, primary: COLORS.brand[500], border: COLORS.slate[200] },
+};
+
 function RootLayoutNav() {
   return (
-    // Every screen is dark, so the app ignores the phone's light mode.
-    <ThemeProvider value={DarkTheme}>
-      <StatusBar style="light" />
+    // The website has one light look, so the app ignores the phone's dark mode.
+    <GestureHandlerRootView style={{ flex: 1 }}>
+    <ThemeProvider value={theme}>
+      <StatusBar style="dark" />
       <AppLock>
         {/* Every screen draws its own header. */}
         <SheetHost>
@@ -93,5 +101,6 @@ function RootLayoutNav() {
       {Platform.OS !== 'web' && <AlertTaps />}
       {Platform.OS !== 'web' && <Shortcuts />}
     </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }
