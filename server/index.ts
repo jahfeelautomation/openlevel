@@ -359,8 +359,9 @@ async function bootstrap() {
     () => sendReminders({ db, push: sendExpoPush }),
     () => sendSnoozed({ db, push: sendExpoPush }),
     () => checkReceipts({ db }),
-    () => publishDuePosts({ db, notify }),
   ])
+  // On its own timer: a slow answer from a social network must not make a reminder late.
+  startNotifySweeper([() => publishDuePosts({ db, notify })])
   // Instagram and Messenger: does nothing for a location until an owner connects it and turns it on.
   startMetaSweeper({ db })
 

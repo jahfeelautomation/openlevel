@@ -181,7 +181,8 @@ async function main() {
   }
   const notify: Notify = (alert) => handleNotify({ db, push: phones }, { alert })
   startWorkflowSweeper({ db, notify })
-  startNotifySweeper([() => sendReminders({ db, push: phones }), () => sendSnoozed({ db, push: phones }), () => publishDuePosts({ db, notify })])
+  startNotifySweeper([() => sendReminders({ db, push: phones }), () => sendSnoozed({ db, push: phones })])
+  startNotifySweeper([() => publishDuePosts({ db, notify })])
 
   const app = createApp({
     db,
