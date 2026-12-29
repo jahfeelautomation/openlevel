@@ -3,6 +3,7 @@ import * as Haptics from 'expo-haptics'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, Pressable, View } from 'react-native'
+import { TalkField } from '@/components/talk-field'
 import { Text } from '@/components/text'
 import { INK } from '@/lib/colors'
 
@@ -371,7 +372,7 @@ export default function ContactScreen() {
           </Sheet>
 
           <Sheet open={open === 'note'} title={note ? 'Note' : 'New note'} onClose={() => setOpen(null)}>
-            <Field label="Note" value={words} onChangeText={setWords} multiline autoFocus={!note} />
+            <TalkField label="Note" value={words} onChangeText={setWords} autoFocus={!note} />
             <Problem text={problem} />
             <Button
               title="Save note"

@@ -41,7 +41,7 @@
         "@twilio/voice-react-native-sdk",
         {
           "apsEnvironment": "production",
-          "microphoneUsageDescription": "OpenLevel uses the microphone when you call a customer or answer a call in the app.",
+          "microphoneUsageDescription": "OpenLevel uses the microphone when you call a customer, answer a call or say a note.",
           "launcherWindowFlags": false,
           "launcherPermissionPrompt": false
         }
@@ -77,9 +77,16 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "OpenLevel uses the microphone when you call a customer or answer a call in the app.",
+          "microphonePermission": "OpenLevel uses the microphone when you call a customer, answer a call or say a note.",
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "OpenLevel uses the microphone when you call a customer, answer a call or say a note.",
+          "speechRecognitionPermission": "OpenLevel turns what you say into text when you say a note."
         }
       ],
       [
@@ -98,7 +105,7 @@
         {
           "photosPermission": "OpenLevel uses your photos so you can send pictures to a customer or add them to a contact.",
           "cameraPermission": "OpenLevel uses the camera so you can send job photos to a customer or scan a business card.",
-          "microphonePermission": "OpenLevel uses the microphone when you call a customer or answer a call in the app."
+          "microphonePermission": "OpenLevel uses the microphone when you call a customer, answer a call or say a note."
         }
       ],
       [

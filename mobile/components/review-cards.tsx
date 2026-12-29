@@ -2,6 +2,7 @@ import * as Haptics from 'expo-haptics'
 import { useRouter } from 'expo-router'
 import { useRef, useState } from 'react'
 import { Pressable, View } from 'react-native'
+import { TalkField } from '@/components/talk-field'
 import { Text } from '@/components/text'
 import { api } from '@/lib/api'
 import { answerFor, type CallNote, dueAt } from '@/lib/call-notes'
@@ -116,7 +117,7 @@ export function CallNoteCard({ item, who, locationId, onDone }: { item: CallNote
         </Pressable>
       )}
       <Suggestion state="Not saved" note="Change anything, or empty a box to leave it out.">
-        <Field label="Note" value={note} onChangeText={setNote} multiline maxLength={5000} />
+        <TalkField label="Note" value={note} onChangeText={setNote} maxLength={5000} />
         <Field label="Next step" value={step} onChangeText={setStep} maxLength={200} />
         {step.trim() ? <When label="Due" value={due} onChange={setDue} none="No date" /> : null}
         <Problem text={problem} />

@@ -41,6 +41,8 @@ export const icons = {
   archive: icon('archivebox', 'archive'),
   close: icon('xmark', 'close'),
   hangUp: icon('phone.down.fill', 'call_end'),
+  talk: icon('mic.fill', 'mic'),
+  stop: icon('stop.fill', 'stop'),
   mute: icon('mic.slash.fill', 'mic_off'),
   speaker: icon('speaker.wave.3.fill', 'volume_up'),
   headset: icon('headphones', 'headphones'),

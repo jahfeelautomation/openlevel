@@ -6,6 +6,7 @@ import type { Contact } from '@/components/contact-form'
 import { icons } from '@/components/icons'
 import { PickContact } from '@/components/pick-contact'
 import { type Member, teamChoices } from '@/components/tasks'
+import { TalkField } from '@/components/talk-field'
 import { Button, Choices, Empty, errorText, Field, Heading, Problem, Row, Screen, useLoad } from '@/components/ui'
 import { When } from '@/components/when'
 import { api } from '@/lib/api'
@@ -108,7 +109,7 @@ export default function NewAppointmentScreen() {
           <Field label="Where" value={place} onChangeText={setPlace} placeholder="Address or meeting link" />
           <Heading>Who is doing it</Heading>
           <Choices options={teamChoices(on.data?.team ?? [])} value={who} onChange={setWho} />
-          <Field label="Notes" value={notes} onChangeText={setNotes} multiline />
+          <TalkField label="Notes" value={notes} onChangeText={setNotes} />
           <Problem text={problem} />
           <Button title={bookLabel(every, times)} onPress={book} busy={busy} disabled={!start} className="mt-4" />
         </>

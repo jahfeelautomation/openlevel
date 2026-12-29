@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics'
 import { useEffect, useState } from 'react'
 import { Pressable, View } from 'react-native'
+import { TalkField } from '@/components/talk-field'
 import { Text } from '@/components/text'
 import { WHITE } from '@/lib/colors'
 
@@ -179,7 +180,7 @@ export function TaskSheet({
         value={repeat}
         onChange={setRepeat}
       />
-      <Field label="Details" value={body} onChangeText={setBody} multiline />
+      <TalkField label="Details" value={body} onChangeText={setBody} />
       <Problem text={problem} />
       <Button title="Save task" onPress={save} busy={busy} disabled={!title.trim()} />
       {task && <Button title="Delete task" tone="danger" onPress={remove} disabled={busy} className="mt-3" />}
