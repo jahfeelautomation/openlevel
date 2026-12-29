@@ -3,6 +3,7 @@ import { useSession } from '@/app/ctx'
 import { api } from '@/lib/api'
 import { askForMicrophone, ringing } from '@/lib/this-phone'
 import { SwitchRow } from './business-settings'
+import { Text } from './text'
 import { Card, Heading, Problem, useLoad } from './ui'
 import { useAct } from './use-act'
 
@@ -10,7 +11,7 @@ import { useAct } from './use-act'
 export function RingHere() {
   const { locations } = useSession()
   const { act, busy, problem } = useAct()
-  const [waiting, setWaiting] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState(false)
   const on = useLoad<Record<string, boolean>>(async () => {
     const answers = await Promise.all(locations.map(async ({ id }) => [id, (await api.get(id, 'dialer/ringing')).on] as const))
     return Object.fromEntries(answers)
@@ -18,11 +19,11 @@ export function RingHere() {
 
   const turn = (id: string, next: boolean) =>
     act(async () => {
-      setWaiting(null)
+      setWaiting(false)
       if (next && !(await askForMicrophone())) throw new Error('Allow the microphone for OpenLevel in your phone settings, then try again.')
       const ready = await ringing.turn(id, next)
       on.setData({ ...on.data, [id]: next })
-      if (next && !ready) setWaiting('Saved. This phone cannot ring yet because the phone line is not finished. An owner can finish it under Settings, Phone & texting.')
+      setWaiting(next && !ready)
     })
 
   if (!locations.length) return null
@@ -30,7 +31,6 @@ export function RingHere() {
     <>
       <Heading>Customer calls</Heading>
       <Problem text={problem ?? on.error} />
-      <Problem text={waiting} />
       {on.data && (
         <Card>
           {locations.map(({ id, name }) => (
@@ -41,6 +41,7 @@ export function RingHere() {
               value={!!on.data?.[id]} disabled={busy} onChange={(next) => void turn(id, next)}
             />
           ))}
+          {waiting && <Text className="mt-2 text-sm text-slate-600">Saved. Calls will ring here once the business phone line is finished in Twilio.</Text>}
         </Card>
       )}
     </>

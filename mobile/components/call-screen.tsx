@@ -131,6 +131,15 @@ function OnCall({ call, third, onSmall }: { call: LiveCall; third: string | null
     setTyped('')
     setOpen(next)
   }
+  // Back closes the keypad or list before it makes the call small.
+  useEffect(() => {
+    if (!open) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setOpen(null)
+      return true
+    })
+    return () => back.remove()
+  }, [open])
   const openContact = (then?: string) => {
     if (call.locationId) selectLocation(call.locationId)
     if (over) phone.clear()
