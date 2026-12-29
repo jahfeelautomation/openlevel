@@ -1,14 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Switch, View } from 'react-native'
+import { View } from 'react-native'
 import { useSession } from '@/app/ctx'
-import { popUp } from '@/components/ask'
+import { LiveCard } from '@/components/live-card'
 import { ShareLink } from '@/components/share-link'
-import { Text } from '@/components/text'
-import { Button, Card, Field, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
+import { Button, Field, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
 import { api, BASE_URL } from '@/lib/api'
-import { COLORS } from '@/lib/colors'
 import { freePath, type Page, PAGE_TYPES } from '@/lib/sites'
 
 interface Step extends Page { id: string; submissions: number; position: number }
@@ -31,16 +29,6 @@ export default function FunnelScreen() {
     if (ok) await on.reload()
     return ok
   }
-  const turn = (next: boolean) =>
-    next
-      ? popUp('Put this funnel live?', 'Anyone with the link can open it, and anyone who fills it in becomes a contact.', [
-          { text: 'Not yet', style: 'cancel' },
-          { text: 'Put it live', onPress: () => void patch({ status: 'published' }) },
-        ])
-      : popUp('Take it down?', 'The link stops working until you put it live again.', [
-          { text: 'Keep it live', style: 'cancel' },
-          { text: 'Take it down', style: 'destructive', onPress: () => void patch({ status: 'draft' }) },
-        ])
   const open = (step: string) => router.push({ pathname: '/sites/page', params: { funnel: id, id: step } })
   const add = () =>
     act(async () => {
@@ -55,16 +43,13 @@ export default function FunnelScreen() {
     <Screen title={funnel?.name ?? 'Funnel'} on={on}>
       {funnel && (
         <>
-          <Card>
-            <View className="flex-row items-center justify-between">
-              <View className="flex-1 pr-3">
-                <Text className="text-base font-bold text-ink">{live ? 'Live' : 'Draft'}</Text>
-                <Text className="text-xs text-slate-500">{live ? 'Anyone with the link can open it.' : 'Nobody can open it until you put it live.'}</Text>
-              </View>
-              <Switch accessibilityLabel="Live" value={live} disabled={busy} trackColor={{ true: COLORS.brand[600] }} onValueChange={turn} />
-            </View>
+          <LiveCard
+            live={live} busy={busy} on="Anyone with the link can open it." off="Nobody can open it until you put it live."
+            ask="Anyone with the link can open it, and anyone who fills it in becomes a contact." warn="The link stops working until you put it live again."
+            onChange={(next) => void patch({ status: next ? 'published' : 'draft' })}
+          >
             {live && <View className="mt-3"><ShareLink url={`${BASE_URL}/api/public/f/${loc}/${funnel.slug}`} /></View>}
-          </Card>
+          </LiveCard>
           <Problem text={name === null ? problem : null} />
           <Heading>Pages, in order</Heading>
           {steps.map((step, at) => (
