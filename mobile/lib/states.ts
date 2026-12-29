@@ -67,3 +67,9 @@ export function stateLine(saved: string | null | undefined): string {
   const id = stateId(saved)
   return id ? `Lives in ${STATES.find((s) => s.id === id)!.label}` : 'No state yet. Automatic and Assistant texts wait for one.'
 }
+
+/** The states a person may mean by what they typed so far. */
+export function findStates(typed: string) {
+  const text = typed.trim().toLowerCase()
+  return STATES.filter((s) => s.id.toLowerCase() === text || s.label.toLowerCase().split(' ').some((_, i, words) => words.slice(i).join(' ').startsWith(text)))
+}

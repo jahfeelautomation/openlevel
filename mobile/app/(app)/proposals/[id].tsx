@@ -7,6 +7,7 @@ import { ShareLink } from '@/components/share-link'
 import { Text } from '@/components/text'
 import { Button, Card, Field, Heading, Problem, Screen, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
+import { useKeepChanges } from '@/components/use-keep-changes'
 import { useSession } from '@/app/ctx'
 import { api, BASE_URL } from '@/lib/api'
 import { money } from '@/lib/format'
@@ -31,6 +32,7 @@ export default function ProposalScreen() {
   const path = `proposals/${id}`
   const on = useLoad<Proposal>(async () => (await api.get(loc, path)).proposal, [loc, path])
   const [draft, setDraft] = useState<Draft | null>(null)
+  useKeepChanges(!!draft)
   const { busy, problem, act } = useAct()
   const p = on.data
   const now = draft ?? (p ? open(p) : null)

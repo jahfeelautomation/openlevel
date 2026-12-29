@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { blogTotals as webTotals } from '../../src/features/blog/blog-meta'
 import { FIELD_TYPE_OPTIONS, fieldFromLabel as webField } from '../../src/features/surveys/surveys-meta'
-import { addQuestion, answers, blogLine, FIELD_TYPES, move, questions, relabel, retype, slugify } from './capture'
+import { addQuestion, answers, asLabel, blogLine, FIELD_TYPES, move, questions, relabel, retype, slugify } from './capture'
 
 describe('questions on forms and surveys', () => {
   it('names a question the way the website does, so email and phone reach the contact', () => {
@@ -46,4 +46,15 @@ it('counts posts the way the website does', () => {
   const t = webTotals(posts as never)
   expect(blogLine(posts)).toBe(`${t.published} published, ${t.drafts} draft, ${t.readMinutes} minutes of reading`)
   expect(blogLine([])).toBe('0 published, 0 drafts, 0 minutes of reading')
+})
+
+describe('a reply, read on the phone', () => {
+  it('writes phone numbers the way people do, and leaves other numbers alone', () => {
+    const asked = [{ name: 'phone', label: 'Phone' }, { name: 'price', label: 'Price' }]
+    expect(answers(asked, { phone: '+16785550188', price: 4045550173 }).map((a) => a.value)).toEqual(['(678) 555-0188', '4045550173'])
+  })
+  it('does not put a colon after a question mark', () => {
+    expect(asLabel('How soon?')).toBe('How soon? ')
+    expect(asLabel('Phone')).toBe('Phone: ')
+  })
 })

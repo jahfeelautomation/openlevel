@@ -3,7 +3,7 @@ import { usePreventRemove } from 'expo-router/react-navigation'
 import { useEffect, useState } from 'react'
 import { popUp } from './ask'
 
-/** Asks before leaving a screen with changes that are not saved. Returns a way to go back without asking, for after a save. */
+/** Asks before leaving a screen with changes that are not saved. Returns a way to go back without asking, for after a save or a delete. */
 export function useKeepChanges(unsaved: boolean) {
   const navigation = useNavigation()
   const router = useRouter()

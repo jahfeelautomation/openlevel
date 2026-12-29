@@ -13,6 +13,7 @@ import { api } from '@/lib/api'
 import { bookLabel, lengthChoices, REPEAT_CHOICES, repeatOf, TIMES_CHOICES } from '@/lib/appointments'
 import { personName } from '@/lib/people'
 import { nextSlot } from '@/lib/when'
+import { useKeepChanges } from '@/components/use-keep-changes'
 import { useSession } from '@/app/ctx'
 
 interface Calendar {
@@ -49,6 +50,8 @@ export default function NewAppointmentScreen() {
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  // Saving keeps the button busy until the new appointment opens, so that move is never questioned.
+  useKeepChanges(!busy && !!(title.trim() || place.trim() || notes.trim()))
 
   const calendars = on.data?.calendars ?? []
   const calendar = calendars.find((c) => c.id === calendarId) ?? calendars[0]

@@ -1,10 +1,11 @@
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { popUp } from '@/components/ask'
 import { ShareLink } from '@/components/share-link'
 import { Text } from '@/components/text'
 import { Button, Card, Field, Problem, Screen, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
+import { useKeepChanges } from '@/components/use-keep-changes'
 import { useSession } from '@/app/ctx'
 import { api, BASE_URL } from '@/lib/api'
 import { slugify } from '@/lib/capture'
@@ -14,12 +15,12 @@ const words = (p: Post) => ({ title: p.title, slug: p.slug, author: p.author ?? 
 
 /** Write, publish or delete one post (src/features/blog/PostEditor.tsx). */
 export default function PostScreen() {
-  const router = useRouter()
   const { id } = useLocalSearchParams<{ id: string }>()
   const loc = useSession().location?.id ?? ''
   const path = `blog/${id}`
   const on = useLoad<Post>(async () => (await api.get(loc, path)).post, [loc, path])
   const [draft, setDraft] = useState<ReturnType<typeof words> | null>(null)
+  const leave = useKeepChanges(!!draft)
   const { busy, problem, act } = useAct()
   const post = on.data
   const now = draft ?? (post ? words(post) : null)
@@ -46,7 +47,7 @@ export default function PostScreen() {
   const remove = () =>
     popUp('Delete this post?', 'It is gone for good.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void act(() => api.change(loc, 'DELETE', path)).then((ok) => ok && router.back()) },
+      { text: 'Delete', style: 'destructive', onPress: () => void act(() => api.change(loc, 'DELETE', path)).then((ok) => ok && leave()) },
     ])
 
   return (

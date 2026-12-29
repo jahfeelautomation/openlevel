@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { useSession } from '@/app/ctx'
 import { api, BASE_URL } from '@/lib/api'
-import { addQuestion, answers, type Capture, type Content, FIELD_TYPES, move, type Question, questions, relabel, retype, slugify, type Step, typedSlug } from '@/lib/capture'
+import { addQuestion, answers, asLabel, type Capture, type Content, FIELD_TYPES, move, type Question, questions, relabel, retype, slugify, type Step, typedSlug } from '@/lib/capture'
 import { sinceText } from '@/lib/format'
 import { icons } from './icons'
 import { ShareLink } from './share-link'
@@ -11,6 +11,7 @@ import { Text } from './text'
 import { Toggle } from './toggle'
 import { Button, Card, Choices, Empty, Field, Heading, Problem, Row, Screen, Sheet, useLoad } from './ui'
 import { useAct } from './use-act'
+import { useKeepChanges } from './use-keep-changes'
 
 export type Kind = 'form' | 'survey'
 interface Reply { id: string; contact_id: string | null; values: Record<string, unknown>; created_at: string }
@@ -71,6 +72,7 @@ export function CaptureScreen({ kind }: { kind: Kind }) {
     return { item: found[kind] as Capture, replies: found.submissions as Reply[] }
   }, [loc, path])
   const [draft, setDraft] = useState<{ name: string; content: Content } | null>(null)
+  useKeepChanges(!!draft)
   const { busy, problem, act } = useAct()
   const item = on.data?.item
   const now = draft ?? (item ? { name: item.name, content: item.content } : null)
@@ -183,7 +185,7 @@ function Replies({ asked, list }: { asked: Question[]; list: Reply[] }) {
         <Card key={reply.id}>
           <Text className="mb-2 text-xs text-slate-500">{sinceText(reply.created_at)}</Text>
           {answers(asked, reply.values).map((a) => (
-            <Text key={a.label} selectable className="mb-1 text-sm text-ink"><Text className="text-slate-500">{a.label}: </Text>{a.value}</Text>
+            <Text key={a.label} selectable className="mb-1 text-sm text-ink"><Text className="text-slate-500">{asLabel(a.label)}</Text>{a.value}</Text>
           ))}
           {!!reply.contact_id && <Button className="mt-2" title="Open contact" tone="quiet" onPress={() => router.push(`/contact/${reply.contact_id}`)} />}
         </Card>

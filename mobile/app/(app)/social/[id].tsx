@@ -1,9 +1,10 @@
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { popUp } from '@/components/ask'
 import { Text } from '@/components/text'
 import { Button, Card, Empty, Field, Heading, Problem, Row, Screen, useLoad } from '@/components/ui'
 import { useAct } from '@/components/use-act'
+import { useKeepChanges } from '@/components/use-keep-changes'
 import { When } from '@/components/when'
 import { useSession } from '@/app/ctx'
 import { api } from '@/lib/api'
@@ -18,11 +19,11 @@ const open = (p?: Post): Draft => ({
 
 /** Write a post, pick its channels, then keep it, schedule it or publish it (PostComposer.tsx). */
 export default function PostScreen() {
-  const router = useRouter()
   const { id } = useLocalSearchParams<{ id: string }>()
   const loc = useSession().location?.id ?? ''
   const on = useLoad<Planner>(() => api.get(loc, 'social'), [loc])
   const [draft, setDraft] = useState<Draft | null>(null)
+  const leave = useKeepChanges(!!draft)
   // A new post is saved once, so a second try after a failed publish does not make another copy.
   const [saved, setSaved] = useState<string | null>(id === 'new' ? null : id)
   const { busy, problem, act } = useAct()
@@ -44,7 +45,7 @@ export default function PostScreen() {
     return made
   }
   const finish = async (work: (id: string) => Promise<unknown>) => {
-    if (await act(async () => { await work(await save()) })) router.back()
+    if (await act(async () => { await work(await save()) })) leave()
     else void on.reload()
   }
   /** With no time picked it stays, or goes back to being, a draft. */
@@ -59,7 +60,7 @@ export default function PostScreen() {
     await on.reload()
     if (!sent) return
     setDraft(null)
-    if (!missed) router.back()
+    if (!missed) leave()
   }
   const names = picked.map((a) => `${a.handle} on ${channelLabel(a.platform)}`).join(', ')
   const askToPublish = () =>
@@ -68,7 +69,7 @@ export default function PostScreen() {
       { text: 'Publish', onPress: () => void publish() },
     ])
   const remove = async () => {
-    if (await act(() => api.change(loc, 'DELETE', `social/posts/${saved}`))) router.back()
+    if (await act(() => api.change(loc, 'DELETE', `social/posts/${saved}`))) leave()
   }
   const askToDelete = () =>
     popUp('Delete this post?', post?.status === 'published' ? 'It is removed from OpenLevel only. It stays up on your channels.' : 'It will not go out.', [

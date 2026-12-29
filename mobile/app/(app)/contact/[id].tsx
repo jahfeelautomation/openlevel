@@ -28,7 +28,7 @@ import { addressLinks, personName, phoneLabel } from '@/lib/people'
 import { type Referral, referralName, sentLine } from '@/lib/referrals'
 import { dueLine, nextForContact } from '@/lib/next-step'
 import type { RecapSource } from '@/lib/recap'
-import { stateId, stateLine, STATES } from '@/lib/states'
+import { findStates, stateId, stateLine } from '@/lib/states'
 import { activity, type TimelineEvent } from '@/lib/timeline'
 import { useSession } from '@/app/ctx'
 
@@ -432,11 +432,7 @@ export default function ContactScreen() {
 
           <Sheet open={open === 'state'} title={`Where does ${first} live?`} onClose={() => setOpen(null)}>
             <Problem text={problem} />
-            <Choices
-              options={[{ id: '', label: 'Not set' }, ...STATES]}
-              value={stateId(contact.state)}
-              onChange={(state) => change(() => api.change(loc, 'PUT', `/contacts/${id}/state`, { state: state || null }))}
-            />
+            <PickState value={stateId(contact.state)} onChange={(state) => change(() => api.change(loc, 'PUT', `/contacts/${id}/state`, { state }))} />
           </Sheet>
 
           <Sheet open={open === 'referral'} title="Referrals" onClose={() => setOpen(null)}>
@@ -476,5 +472,17 @@ export default function ContactScreen() {
         </>
       )}
     </Screen>
+  )
+}
+
+/** Fifty states are too many to swipe through, so typing narrows the list. */
+function PickState({ value, onChange }: { value: string; onChange: (state: string | null) => void }) {
+  const [typed, setTyped] = useState('')
+  return (
+    <>
+      <Field label="State" value={typed} onChangeText={setTyped} placeholder="Type a state" autoCorrect={false} />
+      {!!value && !typed && <Row title="Not set" onPress={() => onChange(null)} />}
+      {findStates(typed).map((s) => <Row key={s.id} title={s.label} ticked={s.id === value} onPress={() => onChange(s.id)} />)}
+    </>
   )
 }

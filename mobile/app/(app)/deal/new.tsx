@@ -9,6 +9,7 @@ import { icons } from '@/components/icons'
 import { api } from '@/lib/api'
 import { dollars, startPipeline, type DealForm, type Pipeline } from '@/lib/deals'
 import { personName } from '@/lib/people'
+import { useKeepChanges } from '@/components/use-keep-changes'
 import { useSession } from '@/app/ctx'
 
 export default function NewDealScreen() {
@@ -38,6 +39,8 @@ export default function NewDealScreen() {
   const pipeline = startPipeline(pipelines, pipelineId)
   const stage = pipeline?.stages.find((one) => one.id === stageId) ?? pipeline?.stages[0]
   const cents = dollars(form.amount)
+  // Saving keeps the button busy until the new deal opens, so that move is never questioned.
+  useKeepChanges(!busy && !!(form.name.trim() || form.amount.trim()))
 
   const save = async () => {
     if (!pipeline || !stage || cents === null) return

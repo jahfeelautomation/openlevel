@@ -1,3 +1,5 @@
+import { phoneLabel } from './people'
+
 /** Forms, surveys and blog posts: the website's rules (src/features/forms, surveys, blog). */
 export interface Question { name: string; label?: string; type?: string; required?: boolean; options?: string[] }
 export interface Step { id?: string; title?: string; subtitle?: string; fields: Question[] }
@@ -62,9 +64,12 @@ export function answers(asked: Question[], values: Record<string, unknown>) {
   const names = [...new Set([...asked.map((q) => q.name), ...Object.keys(values)])]
   return names.flatMap((name) => {
     const value = values[name]
-    return value === undefined || value === null || value === '' ? [] : [{ label: asked.find((q) => q.name === name)?.label || spell(name), value: String(value) }]
+    return value === undefined || value === null || value === '' ? [] : [{ label: asked.find((q) => q.name === name)?.label || spell(name), value: /^\+1\d{10}$/.test(String(value)) ? phoneLabel(String(value)) : String(value) }]
   })
 }
+
+/** A question in front of its answer. */
+export const asLabel = (question: string) => (/[?:]$/.test(question.trim()) ? `${question.trim()} ` : `${question}: `)
 
 export const slugify = (text: string) => text.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
