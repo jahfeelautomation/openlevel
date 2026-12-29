@@ -403,6 +403,10 @@ async function bootstrap() {
         messageId: e.messageId,
       })
       await raiseEvent(boss, inboundMessageEvent(e))
+      // The message is already saved, so a suggestion that cannot be queued must not make the sender retry.
+      await enqueueCallFollowUp(boss, { locationId: e.locationId, conversationId: e.conversationId, messageId: e.messageId }).catch((err) =>
+        console.error('message follow-up enqueue failed', err instanceof Error ? err.message : 'unknown error'),
+      )
       // Nudge the Hub Android app out-of-process: a fresh inbound just landed.
       // Fire-and-forget — a down/unconfigured gateway must never block ingestion.
       void notifyPush(

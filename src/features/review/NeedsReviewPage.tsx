@@ -11,7 +11,7 @@ import { CallFollowUpCard } from './CallFollowUpCard'
  * panel as the conversation decides each one, so the reply-approval rules hold
  * here too (workflows/reply-approval/CONTEXT.md). Drafts a newer customer message
  * made out of date are left off; they show in their conversation. Notes and next steps
- * suggested from calls wait here too (workflows/call-follow-up/CONTEXT.md).
+ * suggested from calls and messages wait here too (workflows/call-follow-up/CONTEXT.md).
  */
 export function NeedsReviewPage() {
   const loc = useTenant().current?.id
@@ -45,7 +45,7 @@ export function NeedsReviewPage() {
       <div className="mx-auto flex max-w-3xl flex-col gap-5 p-5 sm:p-8">
         <header>
           <h1 className="text-xl font-semibold tracking-tight text-ink">Needs review</h1>
-          <p className="text-xs text-slate-500">AI replies and call notes waiting for you. Nothing is sent or saved until you approve it.</p>
+          <p className="text-xs text-slate-500">AI replies and suggested notes waiting for you. Nothing is sent or saved until you approve it.</p>
         </header>
         {failed ? (
           <p className="text-sm text-rose-600">Could not load what needs review. Reload the page to try again.</p>

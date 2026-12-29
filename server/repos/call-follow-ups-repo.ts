@@ -13,18 +13,42 @@ export interface FollowUp {
   id: string
   contact_id: string
   contact_name: string | null
-  call_id: string
+  source: 'call' | 'messages'
+  call_id: string | null
+  conversation_id: string | null
   direction: string
+  /** When the call was, or the last message that was read. */
   called_at: string
   note: string | null
   next_step: string | null
   due_on: string | null
-  /** The caller's own words behind the suggestion, checked against the transcript. */
+  /** The customer's own words behind the suggestion, checked against the call or their messages. */
   quote: string | null
   words: string
 }
 
-/** Notes and next steps suggested from calls, waiting on a person (workflows/call-follow-up/CONTEXT.md). */
+/** One message to read, with its line breaks taken out so it cannot pass for two. */
+export interface ReadMessage {
+  direction: 'inbound' | 'outbound'
+  body: string
+  created_at: string
+  /** The same time as saved, to the microsecond. */
+  exact: string
+}
+
+export interface MessagesRead {
+  conversationId: string
+  messageId: string
+  from: string
+  to: string
+}
+
+const BODY = `btrim(regexp_replace(m.body, '\\s+', ' ', 'g'))`
+/** What the customer wrote and what really went out to them. */
+const WAS_SAID = `btrim(COALESCE(m.body, '')) <> '' AND (m.direction = 'inbound'
+  OR (m.status = 'sent' AND COALESCE(m.delivery_status, '') NOT IN ('failed', 'undelivered')))`
+
+/** Notes and next steps suggested from calls and messages, waiting on a person (workflows/call-follow-up/CONTEXT.md). */
 export class CallFollowUpsRepo extends LocationScopedRepo {
   /** The words of an ended call that has a contact and no suggestion yet, or undefined. */
   async wordsToRead(callId: string): Promise<{ contact_id: string; words: string; called_at: string; direction: string } | undefined> {
@@ -51,13 +75,62 @@ export class CallFollowUpsRepo extends LocationScopedRepo {
     )
   }
 
+  /**
+   * What was said in a conversation up to now, oldest first, or nothing when the customer has written again since
+   * `messageId` or it was already read. Starts after the last suggestion a person decided, and at most a week back.
+   */
+  messagesToRead(conversationId: string, messageId: string): Promise<ReadMessage[]> {
+    return this.db.query<ReadMessage>(
+      `WITH last AS (
+         SELECT m.created_at FROM conversations v JOIN messages m ON m.id = v.latest_inbound_id
+          WHERE v.location_id = $1 AND v.id = $2 AND v.latest_inbound_id = $3 AND v.contact_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM call_follow_ups f WHERE f.last_message_id = $3)
+       ), decided AS (
+         SELECT max(read_to) AS at FROM call_follow_ups
+          WHERE location_id = $1 AND conversation_id = $2 AND status IN ('approved', 'dismissed')
+       )
+       SELECT m.direction, ${BODY} AS body, m.created_at, m.created_at::text AS exact
+         FROM messages m, last, decided
+        WHERE m.location_id = $1 AND m.conversation_id = $2 AND ${WAS_SAID}
+          AND m.created_at >= last.created_at - interval '7 days'
+          AND (decided.at IS NULL OR m.created_at > decided.at)
+        ORDER BY m.created_at, m.id`,
+      [this.locationId, conversationId, messageId],
+    )
+  }
+
+  /** Saves the suggestion from these messages, in place of one from the same conversation nobody has decided yet. */
+  async saveFromMessages(read: MessagesRead, s: Suggestion): Promise<void> {
+    await this.db.query(
+      `WITH old AS (
+         UPDATE call_follow_ups SET status = 'replaced', decided_at = now()
+          WHERE location_id = $1 AND conversation_id = $2 AND status = 'waiting' AND last_message_id <> $3
+       )
+       INSERT INTO call_follow_ups (id, location_id, contact_id, conversation_id, last_message_id, read_from, read_to, note, next_step, due_on, quote, status)
+       SELECT $4, v.location_id, v.contact_id, v.id, $3, $5, $6, $7, $8, $9, $10, $11
+         FROM conversations v WHERE v.location_id = $1 AND v.id = $2 AND v.contact_id IS NOT NULL
+       ON CONFLICT (last_message_id) DO NOTHING`,
+      [
+        this.locationId, read.conversationId, read.messageId, nanoid(), read.from, read.to,
+        s.note, s.nextStep, s.dueOn, s.quote, s.note || s.nextStep ? 'waiting' : 'nothing',
+      ],
+    )
+  }
+
   waiting(): Promise<FollowUp[]> {
     return this.db.query<FollowUp>(
-      `SELECT f.id, f.contact_id, c.name AS contact_name, f.call_id, k.direction, k.created_at AS called_at,
+      `SELECT f.id, f.contact_id, c.name AS contact_name, f.call_id, f.conversation_id,
+              CASE WHEN f.call_id IS NULL THEN 'messages' ELSE 'call' END AS source,
+              COALESCE(k.direction, 'inbound') AS direction, COALESCE(k.created_at, f.read_to) AS called_at,
               f.note, f.next_step, f.due_on::text, f.quote,
-              left(COALESCE(NULLIF(btrim(k.transcript), ''), btrim(k.summary)), 2000) AS words
+              CASE WHEN f.call_id IS NULL THEN (
+                SELECT right(string_agg(CASE m.direction WHEN 'inbound' THEN 'Customer: ' ELSE 'Business: ' END || ${BODY}, E'\\n' ORDER BY m.created_at, m.id), 2000)
+                  FROM messages m
+                 WHERE m.location_id = f.location_id AND m.conversation_id = f.conversation_id AND ${WAS_SAID}
+                   AND m.created_at BETWEEN f.read_from AND f.read_to
+              ) ELSE left(COALESCE(NULLIF(btrim(k.transcript), ''), btrim(k.summary)), 2000) END AS words
          FROM call_follow_ups f
-         JOIN calls k ON k.id = f.call_id
+         LEFT JOIN calls k ON k.id = f.call_id
          JOIN contacts c ON c.id = f.contact_id AND c.archived_at IS NULL
         WHERE f.location_id = $1 AND f.status = 'waiting'
         ORDER BY f.created_at DESC, f.id

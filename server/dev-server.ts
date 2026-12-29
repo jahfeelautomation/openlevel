@@ -47,7 +47,7 @@ const devClaude: ClaudeClient = {
   // echoes the customer's latest message. Real Anthropic + tools run in prod.
   createMessage: async ({ messages, toolChoice }) => {
     if (toolChoice === 'suggest_follow_up') {
-      const words = /<call>\s*([\s\S]*?)\s*<\/call>/.exec(String(messages[0]?.content))?.[1] ?? ''
+      const words = /<call>\s*([\s\S]*?)\s*<\/call>/.exec(String(messages[0]?.content))?.[1] ?? [...String(messages[0]?.content).matchAll(/^Customer: (.*)$/gm)].at(-1)?.[1] ?? ''
       const first = words.split(/(?<=[.?!])\s/)[0] ?? ''
       const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
       const input = { note: `Demo note: ${first}`, next_step: 'Call them back', due_on: tomorrow, quote: first }
@@ -206,6 +206,7 @@ async function main() {
     onInbound: async (e) => {
       await handleAgentReply({ db, claude: devClaude, sendMessage: devSendMessage, notify }, e)
       await handleNotify({ db, push: phones }, { event: inboundMessageEvent(e) })
+      await suggestFollowUp({ db, claude: devClaude }, { locationId: e.locationId, conversationId: e.conversationId, messageId: e.messageId })
     },
   })
 

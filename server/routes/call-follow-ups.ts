@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { CallFollowUpsRepo } from '../repos/call-follow-ups-repo'
 
+const DECIDED = 'This one was already decided, or a newer suggestion took its place.'
 const words = (most: number) => z.string().trim().max(most).nullish().transform((v) => v || null)
 const approveSchema = z.object({
   note: words(5000),
@@ -12,7 +13,7 @@ const approveSchema = z.object({
   dueAt: z.string().datetime({ offset: true }).nullish().transform((v) => v ?? null),
 })
 
-/** Notes and next steps suggested from calls: a person approves or dismisses each (workflows/call-follow-up/CONTEXT.md). */
+/** Notes and next steps suggested from calls and messages: a person approves or dismisses each (workflows/call-follow-up/CONTEXT.md). */
 export function callFollowUpsRoute(deps: { db: Database }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
@@ -24,14 +25,14 @@ export function callFollowUpsRoute(deps: { db: Database }): Hono<AppEnv> {
     const repo = new CallFollowUpsRepo(deps.db, c.get('locationId'))
     const id = c.req.param('id')
     if (await repo.approve(id, c.get('operatorId'), { note, nextStep, dueAt: nextStep && dueAt })) return c.json({ ok: true })
-    return (await repo.exists(id)) ? c.json({ error: 'Someone already decided this one.' }, 409) : c.json({ error: 'not found' }, 404)
+    return (await repo.exists(id)) ? c.json({ error: DECIDED }, 409) : c.json({ error: 'not found' }, 404)
   })
 
   app.post('/:id/dismiss', async (c) => {
     const repo = new CallFollowUpsRepo(deps.db, c.get('locationId'))
     const id = c.req.param('id')
     if (await repo.dismiss(id, c.get('operatorId'))) return c.json({ ok: true })
-    return (await repo.exists(id)) ? c.json({ error: 'Someone already decided this one.' }, 409) : c.json({ error: 'not found' }, 404)
+    return (await repo.exists(id)) ? c.json({ error: DECIDED }, 409) : c.json({ error: 'not found' }, 404)
   })
 
   return app

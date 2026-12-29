@@ -1,10 +1,12 @@
 import { at } from './when'
 
-/** A note and next step suggested from a call, waiting on a person. */
+/** A note and next step suggested from a call or a conversation, waiting on a person. */
 export interface CallNote {
   id: string
   contact_id: string
   contact_name: string | null
+  source: 'call' | 'messages'
+  conversation_id: string | null
   direction: string
   called_at: string
   note: string | null

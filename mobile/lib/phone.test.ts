@@ -92,6 +92,11 @@ describe('calling a customer', () => {
     expect(phone.get().call).toBeNull()
   })
 
+  it('says whether the call went out, so a number that failed is kept', async () => {
+    expect(await setup().phone.place(taylor)).toBe(true)
+    expect(await setup({ connect: vi.fn(async () => { throw new Error('no signal') }) as never }).phone.place(taylor)).toBe(false)
+  })
+
   it('makes one call at a time, even on a double tap', async () => {
     const { deps, phone } = setup()
     const first = phone.place(taylor)

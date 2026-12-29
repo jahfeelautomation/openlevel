@@ -41,11 +41,11 @@ export const phone = createPhone({
   },
 })
 
-/** Calls a number from the business number, as it was typed or saved. */
+/** Calls a number from the business number, as it was typed or saved. False when the call could not go out. */
 export async function callInApp(who: { locationId: string; phone?: string | null; name?: string | null; contactId?: string | null }) {
   const to = callNumber(who.phone ?? '')
   if (!to) throw new Error('That does not look like a full phone number.')
-  await phone.place({ locationId: who.locationId, to, name: who.name, contactId: who.contactId })
+  return phone.place({ locationId: who.locationId, to, name: who.name, contactId: who.contactId })
 }
 
 export const ringing = createRinging({

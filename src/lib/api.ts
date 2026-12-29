@@ -467,13 +467,16 @@ export interface WaitingDraft extends ReplyDraft {
   customer_message: string | null
 }
 
-/** A note and next step suggested from a call, waiting on a person (Needs review). */
+/** A note and next step suggested from a call or a conversation, waiting on a person (Needs review). */
 export interface CallFollowUp {
   id: string
   contact_id: string
   contact_name: string | null
-  call_id: string
+  source: 'call' | 'messages'
+  call_id: string | null
+  conversation_id: string | null
   direction: string
+  /** When the call was, or the last message that was read. */
   called_at: string
   note: string | null
   next_step: string | null

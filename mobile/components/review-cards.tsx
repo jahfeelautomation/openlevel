@@ -5,7 +5,7 @@ import { Pressable, View } from 'react-native'
 import { Text } from '@/components/text'
 import { api } from '@/lib/api'
 import { answerFor, type CallNote, dueAt } from '@/lib/call-notes'
-import { callLine } from '@/lib/next-step'
+import { sourceLine } from '@/lib/next-step'
 import { Suggestion } from './cards'
 import { Button, errorText, Field, Problem } from './ui'
 import { When } from './when'
@@ -90,7 +90,7 @@ export function DraftCard({ draft, locationId, onDone }: { draft: WaitingDraft; 
   )
 }
 
-/** A note and next step suggested from one call. Nothing is saved until a person approves (workflows/call-follow-up/CONTEXT.md). */
+/** A note and next step suggested from one call or conversation. Nothing is saved until a person approves (workflows/call-follow-up/CONTEXT.md). */
 export function CallNoteCard({ item, locationId, onDone }: { item: CallNote; locationId: string; onDone: () => void }) {
   const router = useRouter()
   const [note, setNote] = useState(item.note ?? '')
@@ -99,13 +99,15 @@ export function CallNoteCard({ item, locationId, onDone }: { item: CallNote; loc
   const [whole, setWhole] = useState(false)
   const { busy, problem, decide } = useDecide(onDone)
   const answer = answerFor(note, step, due)
+  const wrote = item.source === 'messages'
+  const what = wrote ? 'messages' : 'call'
   return (
     <View className="mb-4 rounded-2xl border border-slate-200 bg-surface p-4 pt-2">
-      <Top name={item.contact_name || 'Contact'} onName={() => router.push(`/contact/${item.contact_id}`)} right={callLine(item.direction, item.called_at)} />
-      {!!item.quote && <Source label="From the call" words={`“${item.quote}”`} />}
+      <Top name={item.contact_name || 'Contact'} onName={() => router.push(`/contact/${item.contact_id}`)} right={sourceLine(item)} />
+      {!!item.quote && <Source label={wrote ? 'They wrote' : 'From the call'} words={`“${item.quote}”`} />}
       {!!item.words && (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: whole }} onPress={() => setWhole((is) => !is)} className="mb-2 min-h-[44px] justify-center">
-          <Text className="text-xs font-bold text-slate-500">{whole ? 'Hide the call' : 'Read the call'}</Text>
+          <Text className="text-xs font-bold text-slate-500">{`${whole ? 'Hide' : 'Read'} the ${what}`}</Text>
           {whole && <Text className="mt-1 text-sm text-slate-600">{item.words}</Text>}
         </Pressable>
       )}

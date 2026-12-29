@@ -1,6 +1,6 @@
 import { PgBoss } from 'pg-boss'
 import { type AgentReplyDeps, type AgentReplyPayload, handleAgentReply } from './agent-reply'
-import { type CallFollowUpDeps, type CallWords, suggestFollowUp } from './call-follow-up'
+import { type CallFollowUpDeps, type WordsToRead, suggestFollowUp } from './call-follow-up'
 import {
   type QueuedWorkflowEvent,
   type WorkflowEvent,
@@ -12,7 +12,7 @@ export const AGENT_REPLY_QUEUE = 'agent.reply.dispatch'
 export const WORKFLOW_DISPATCH_QUEUE = 'workflow.dispatch'
 /** Alerts to people's phones and bells. Separate, so a slow push service never holds up automations. */
 export const NOTIFY_QUEUE = 'notify.deliver'
-/** Reads an ended call and suggests a note and next step. */
+/** Reads an ended call, or a conversation that went quiet, and suggests a note and next step. */
 export const CALL_FOLLOW_UP_QUEUE = 'call.follow-up'
 
 // Where a job lands once it has exhausted every retry. pg-boss copies the failed
@@ -92,13 +92,16 @@ export async function enqueueAgentReply(boss: PgBoss, payload: AgentReplyPayload
 }
 
 export async function registerCallFollowUpWorker(boss: PgBoss, deps: CallFollowUpDeps): Promise<void> {
-  await boss.work<CallWords>(CALL_FOLLOW_UP_QUEUE, SINGLE_JOB, async (jobs) => {
+  await boss.work<WordsToRead>(CALL_FOLLOW_UP_QUEUE, SINGLE_JOB, async (jobs) => {
     for (const job of jobs) await suggestFollowUp(deps, job.data)
   })
 }
 
-export async function enqueueCallFollowUp(boss: Pick<PgBoss, 'send'>, call: CallWords): Promise<void> {
-  await boss.send(CALL_FOLLOW_UP_QUEUE, call)
+/** People write in several short messages, so a conversation is read once the customer has been quiet this long. */
+const QUIET_SECONDS = 600
+
+export async function enqueueCallFollowUp(boss: Pick<PgBoss, 'send'>, words: WordsToRead): Promise<void> {
+  await boss.send(CALL_FOLLOW_UP_QUEUE, words, { startAfter: 'callId' in words ? 0 : QUIET_SECONDS })
 }
 
 /**

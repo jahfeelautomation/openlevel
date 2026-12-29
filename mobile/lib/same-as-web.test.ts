@@ -6,7 +6,7 @@ import { sinceText } from './format'
 import * as webReview from '../../src/features/review/call-follow-up'
 import * as webToday from '../../src/features/today/next-step'
 import { MAIN, MORE, SETTINGS } from './menu'
-import { callLine, comingUp, dueToday, nextStep, waitingLine } from './next-step'
+import { comingUp, dueToday, nextStep, sourceLine, waitingLine } from './next-step'
 
 const now = new Date('2026-12-28T15:00:00')
 const day = (n: number, hour = 9) => new Date(2026, 11, 28 + n, hour).toISOString()
@@ -37,7 +37,10 @@ describe('Today picks the same things as the website', () => {
   it('says what is waiting in the same words', () => {
     for (const [replies, calls] of [[0, 0], [1, 0], [2, 1], [0, 3]] as const)
       expect(waitingLine(replies, calls)).toBe(webReview.waitingLine(replies, calls))
-    expect(callLine('inbound', day(0))).toBe(webReview.callLine('inbound', day(0)))
+    for (const source of ['call', 'messages']) {
+      const item = { source, direction: 'inbound', called_at: day(0) }
+      expect(sourceLine(item)).toBe(webReview.sourceLine(item))
+    }
   })
 })
 

@@ -15,7 +15,7 @@ export default function ReviewScreen() {
   const none = on.data && !on.data.drafts.length && !on.data.calls.length
   return (
     <Screen top title="Needs review" on={on}>
-      <Text className="mb-4 text-xs text-slate-500">AI replies and call notes waiting for you. Nothing is sent or saved until you approve it.</Text>
+      <Text className="mb-4 text-xs text-slate-500">AI replies and suggested notes waiting for you. Nothing is sent or saved until you approve it.</Text>
       {none && <Empty text="Nothing is waiting for review." />}
       {on.data?.drafts.map((draft) => <DraftCard key={draft.id} draft={draft} locationId={loc} onDone={on.reload} />)}
       {on.data?.calls.map((item) => <CallNoteCard key={item.id} item={item} locationId={loc} onDone={on.reload} />)}

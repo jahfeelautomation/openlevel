@@ -1554,3 +1554,18 @@ CREATE TABLE IF NOT EXISTS call_follow_ups (
 );
 CREATE INDEX IF NOT EXISTS call_follow_ups_waiting
   ON call_follow_ups(location_id, created_at DESC) WHERE status = 'waiting';
+-- A suggestion can also come from a conversation: the messages from read_from to read_to, where last_message_id is the
+-- customer's latest one. If the customer writes again before a person decides, a new suggestion replaces this one.
+ALTER TABLE call_follow_ups ALTER COLUMN call_id DROP NOT NULL;
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS conversation_id text REFERENCES conversations(id) ON DELETE CASCADE;
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS last_message_id text REFERENCES messages(id) ON DELETE CASCADE;
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS read_from timestamptz;
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS read_to timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS call_follow_ups_last_message ON call_follow_ups(last_message_id);
+CREATE INDEX IF NOT EXISTS call_follow_ups_conversation ON call_follow_ups(conversation_id);
+ALTER TABLE call_follow_ups DROP CONSTRAINT IF EXISTS call_follow_ups_one_source;
+ALTER TABLE call_follow_ups ADD CONSTRAINT call_follow_ups_one_source
+  CHECK ((call_id IS NULL) <> (conversation_id IS NULL) AND (conversation_id IS NULL) = (last_message_id IS NULL));
+ALTER TABLE call_follow_ups DROP CONSTRAINT IF EXISTS call_follow_ups_status_check;
+ALTER TABLE call_follow_ups ADD CONSTRAINT call_follow_ups_status_check
+  CHECK (status IN ('waiting','approved','dismissed','nothing','replaced'));

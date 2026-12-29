@@ -1,8 +1,10 @@
 import {
   AGENT_REPLY_DLQ,
   AGENT_REPLY_QUEUE,
+  CALL_FOLLOW_UP_QUEUE,
   WORKFLOW_DISPATCH_DLQ,
   WORKFLOW_DISPATCH_QUEUE,
+  enqueueCallFollowUp,
   ensureQueues,
   registerAgentReplyWorker,
   registerWorkflowDispatchWorker,
@@ -49,6 +51,19 @@ test('ensureQueues dead-letters each work queue, and the DLQ exists before it is
   expect(created.find((c) => c.name === WORKFLOW_DISPATCH_QUEUE)?.options?.deadLetter).toBe(
     WORKFLOW_DISPATCH_DLQ,
   )
+})
+
+test('a call is read right away, and messages only after ten quiet minutes', async () => {
+  const sent: unknown[][] = []
+  const boss = { send: async (...args: unknown[]) => void sent.push(args) }
+  const call = { locationId: 'shop', callId: 'k1' }
+  const texts = { locationId: 'shop', conversationId: 'v1', messageId: 'm1' }
+  await enqueueCallFollowUp(boss as never, call)
+  await enqueueCallFollowUp(boss as never, texts)
+  expect(sent).toEqual([
+    [CALL_FOLLOW_UP_QUEUE, call, { startAfter: 0 }],
+    [CALL_FOLLOW_UP_QUEUE, texts, { startAfter: 600 }],
+  ])
 })
 
 test('both workers register at one job per fetch so a failure cannot poison its batch', async () => {

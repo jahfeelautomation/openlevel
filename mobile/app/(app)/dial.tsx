@@ -51,7 +51,9 @@ export default function Dial() {
         <View className="flex-1 pr-2">
           <Button
             title="Call" busy={busy} disabled={!callNumber(typed)}
-            onPress={() => void act(() => callInApp({ locationId: loc, phone: typed, name: who && personName(who), contactId: who?.id })).then((ok) => ok && setTyped(''))}
+            onPress={() => void act(async () => {
+              if (await callInApp({ locationId: loc, phone: typed, name: who && personName(who), contactId: who?.id })) setTyped('')
+            })}
           />
         </View>
         <Pressable

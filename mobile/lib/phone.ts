@@ -113,7 +113,8 @@ export function createPhone(deps: PhoneDeps) {
       return () => void watchers.delete(watcher)
     },
 
-    async place(who: { locationId: string; to: string; name?: string | null; contactId?: string | null }) {
+    /** True when the call went out, false when it could not: the call screen then says why. */
+    async place(who: { locationId: string; to: string; name?: string | null; contactId?: string | null }): Promise<boolean> {
       if (placing || live()) throw new Error('You are already on a call.')
       placing = true
       try {
@@ -129,8 +130,10 @@ export function createPhone(deps: PhoneDeps) {
             lineId = undefined
             follow(call, on)
           }
+          return true
         } catch (error) {
           step({ type: 'failed', why: callProblem(error) })
+          return false
         }
       } finally {
         placing = false
