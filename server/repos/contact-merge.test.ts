@@ -31,7 +31,9 @@ describe('merging two contacts', () => {
     const { db } = await openTestShop()
     const rows = await db.query<{ t: string }>(
       `SELECT conrelid::regclass::text AS t FROM pg_constraint
-        WHERE contype = 'f' AND confrelid = 'contacts'::regclass AND conrelid <> 'contacts'::regclass`,
+        WHERE contype = 'f' AND confrelid = 'contacts'::regclass AND conrelid <> 'contacts'::regclass
+          -- a recap is one per contact and is written again from the history that moved
+          AND conrelid <> 'contact_recaps'::regclass`,
     )
     expect([...LINKED_TABLES].sort()).toEqual(rows.map((r) => r.t).sort())
   })
@@ -64,7 +66,7 @@ describe('merging two contacts', () => {
     const rows = await db.query<{ id: string; status: string; contact_id: string; steps: { detail: string }[] }>(
       'SELECT id, status, contact_id, steps FROM workflow_runs ORDER BY id')
     expect(rows.map((r) => [r.id, r.status])).toEqual([
-      ['double', 'completed'], ['kept', 'waiting'], ['old', 'failed'], ['only', 'waiting'],
+      ['double', 'stopped'], ['kept', 'waiting'], ['old', 'failed'], ['only', 'waiting'],
     ])
     expect(new Set(rows.map((r) => r.contact_id))).toEqual(new Set([byPhone.id]))
     expect(rows[0]!.steps.at(-1)).toMatchObject({ type: 'send_sms', status: 'skipped', detail: expect.stringContaining('merged') })

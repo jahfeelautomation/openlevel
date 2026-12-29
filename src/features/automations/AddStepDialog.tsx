@@ -3,7 +3,7 @@ import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { type ActionType, type Pipeline, type TeamMember, type WorkflowActionInput, api } from '../../lib/api'
-import { ACTIONS, actionMeta } from './automation-meta'
+import { ACTIONS, actionMeta, WAIT_UNITS, type WaitUnit, waitConfig } from './automation-meta'
 
 const selectClass =
   'h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-sm transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30'
@@ -13,7 +13,7 @@ const textareaClass =
 /** Add one action step: pick the action type, then fill the fields that type
  *  needs. The config shape mirrors the server vocab (send_sms{body},
  *  send_email{subject,body}, add_tag{tag}, remove_tag{tag}, create_task{title,dueInDays?},
- *  move_deal{stageId}, assign_owner{operatorId}, notify_team{message,to}, wait{minutes}). */
+ *  move_deal{stageId}, assign_owner{operatorId}, notify_team{message,to}, wait{minutes|hours|days}). */
 /** Empty, or a whole number of days from 1 to 365 (the runner ignores anything else). */
 const dueValid = (v: string) => {
   if (!v.trim()) return true
@@ -36,7 +36,8 @@ export function AddStepDialog({
   const [tag, setTag] = useState('')
   const [taskTitle, setTaskTitle] = useState('')
   const [dueDays, setDueDays] = useState('')
-  const [minutes, setMinutes] = useState('5')
+  const [waitFor, setWaitFor] = useState('1')
+  const [waitUnit, setWaitUnit] = useState<WaitUnit>('days')
   const [stageId, setStageId] = useState('')
   const [pipelines, setPipelines] = useState<Pipeline[] | null>(null)
   const [stageError, setStageError] = useState<string | null>(null)
@@ -81,7 +82,7 @@ export function AddStepDialog({
     (type === 'move_deal' && Boolean(stageId)) ||
     (type === 'assign_owner' && Boolean(operatorId)) ||
     (type === 'notify_team' && body.trim().length > 0) ||
-    (type === 'wait' && Number(minutes) > 0)
+    (type === 'wait' && waitConfig(waitFor, waitUnit) !== null)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -95,7 +96,7 @@ export function AddStepDialog({
     else if (type === 'move_deal') config = { stageId }
     else if (type === 'assign_owner') config = { operatorId }
     else if (type === 'notify_team') config = { to: alertTo, message: body.trim() }
-    else if (type === 'wait') config = { minutes: Number(minutes) }
+    else if (type === 'wait') config = waitConfig(waitFor, waitUnit) ?? {}
     onAdd({ type, config })
   }
 
@@ -304,14 +305,28 @@ export function AddStepDialog({
 
           {type === 'wait' && (
             <div>
-              <Label htmlFor="step-minutes">Wait (minutes)</Label>
-              <Input
-                id="step-minutes"
-                type="number"
-                min={1}
-                value={minutes}
-                onChange={(e) => setMinutes(e.target.value)}
-              />
+              <Label htmlFor="step-wait">Wait for</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="step-wait"
+                  type="number"
+                  min={1}
+                  value={waitFor}
+                  onChange={(e) => setWaitFor(e.target.value)}
+                />
+                <select
+                  aria-label="Minutes, hours or days"
+                  value={waitUnit}
+                  onChange={(e) => setWaitUnit(e.target.value as WaitUnit)}
+                  className={selectClass}
+                >
+                  {WAIT_UNITS.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid'
 import { invoiceTotalCents } from '../lib/invoice-math'
 import { LocationScopedRepo } from './base-repo'
+import { CONTACT_NAME } from './contact-name'
 
 export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'void'
 
@@ -31,6 +32,8 @@ export interface Invoice {
   created_at: string
   updated_at: string
 }
+
+export type NamedInvoice = Invoice & { contact_name: string | null }
 
 /** Why a processor's payment could not be applied to its invoice. */
 export type PaymentReviewReason = 'void' | 'already_paid' | 'currency' | 'amount'
@@ -95,6 +98,14 @@ export interface InvoicePatch {
 export class InvoicesRepo extends LocationScopedRepo {
   list(): Promise<Invoice[]> {
     return this.scopedSelect<Invoice>('SELECT * FROM invoices ORDER BY created_at DESC')
+  }
+
+  /** The same list, with who each one is for. */
+  listNamed(): Promise<NamedInvoice[]> {
+    return this.db.query<NamedInvoice>(
+      `SELECT t.*, ${CONTACT_NAME} FROM invoices t WHERE t.location_id = $1 ORDER BY t.created_at DESC, t.id`,
+      [this.locationId],
+    )
   }
 
   /**

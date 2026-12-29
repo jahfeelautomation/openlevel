@@ -15,6 +15,8 @@
 export interface OutboundCallRequest {
   /** The customer's number, E.164. */
   to: string
+  /** Twilio only: what the customer hears before they are connected (workflows/call-words/CONTEXT.md). */
+  first?: string
 }
 
 export interface PlacedCall {

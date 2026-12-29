@@ -23,6 +23,25 @@ export async function resolveDialerAccount(db: Database, locationId: string): Pr
   return { ...base, apiKeySid, apiKeySecret, twimlAppSid }
 }
 
+export type AppPlatform = 'ios' | 'android'
+
+/** Twilio's id for waking this kind of phone (`<slug>:twilio:push_credential_ios` or `_android`), or null when calls may not ring an app. */
+export async function pushCredentialFor(db: Database, locationId: string, slug: string, platform: AppPlatform | undefined): Promise<string | null> {
+  if (!platform || !(await phoneSettings(db, locationId)).inbound_calls.on) return null
+  return resolveSecret(`${slug}:twilio:push_credential_${platform}`) ?? null
+}
+
+/** The people whose app rings for a call to this location. Never the agents login, and nobody while the dialer is off. */
+export async function appsToRing(db: Database, locationId: string, limit: number): Promise<string[]> {
+  if (!(await phoneSettings(db, locationId)).dialer.on) return []
+  const rows = await db.query<{ id: string }>(
+    `SELECT o.id FROM operators o JOIN operator_locations ol ON ol.operator_id = o.id AND ol.location_id = $1
+      WHERE ol.rings_app AND o.role <> 'agent' ORDER BY o.created_at, o.id LIMIT $2`,
+    [locationId, limit],
+  )
+  return rows.map((r) => identityFor(r.id))
+}
+
 export type DialerWho = { ok: true; operatorId: string; callerId: string | null } | { ok: false; status: 403 | 409; error: string }
 
 /**

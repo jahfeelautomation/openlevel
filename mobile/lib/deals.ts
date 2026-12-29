@@ -22,7 +22,15 @@ export interface Deal {
   source: string | null
   assignee: string | null
   lost_reason?: string | null
+  /** The last contact, when an open deal has gone quiet. */
+  quiet_since?: string | null
   updated_at: string
+}
+
+/** How long an open deal has gone without contact, or null when it is not quiet (src/features/opportunities/quiet.ts). */
+export function quietText(since: string | null | undefined, now: Date): string | null {
+  if (!since) return null
+  return `No contact for ${Math.floor((now.getTime() - Date.parse(since)) / 86_400_000)} days`
 }
 
 export type Show = 'open' | 'won' | 'lost'
@@ -92,3 +100,7 @@ export function dealEdits(was: Deal, form: DealForm) {
 export function startPipeline(pipelines: Pipeline[], lastId: string | null): Pipeline | null {
   return pipelines.find((pipeline) => pipeline.id === lastId) ?? pipelines[0] ?? null
 }
+
+/** Every stage of every pipeline, named with its pipeline. */
+export const stageOptions = (pipelines: Pipeline[]) =>
+  pipelines.flatMap((p) => p.stages.map((s) => ({ id: s.id, label: `${s.name} (${p.name})` })))

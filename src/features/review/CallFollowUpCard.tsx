@@ -6,15 +6,21 @@ import { Input } from '../../components/ui/input'
 import { Textarea } from '../../components/ui/textarea'
 import { ApiError, type CallFollowUp, api } from '../../lib/api'
 import { dateInputToISO } from '../tasks/tasks-meta'
-import { callLine } from './call-follow-up'
+import { Who } from '../today/WhoseChoice'
+import { SuggestedFieldInput } from './SuggestedFieldInput'
+import { sourceLine } from './call-follow-up'
+import { keptFields, startingValues } from './suggested-fields'
 
-/** A note and next step suggested from one call. Nothing is saved until a person approves (workflows/call-follow-up/CONTEXT.md). */
-export function CallFollowUpCard({ locationId, item, onDone }: { locationId: string; item: CallFollowUp; onDone: () => void }) {
+/** A note, next step and field values suggested from one call or conversation. Nothing is saved until a person approves (workflows/call-follow-up/CONTEXT.md). */
+export function CallFollowUpCard({ locationId, item, who, onDone }: { locationId: string; item: CallFollowUp; who?: string | null; onDone: () => void }) {
   const [note, setNote] = useState(item.note ?? '')
   const [step, setStep] = useState(item.next_step ?? '')
   const [due, setDue] = useState(item.due_on ?? '')
+  const [values, setValues] = useState(() => startingValues(item.fields))
+  const fields = keptFields(values)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const wrote = item.source === 'messages'
   // React state updates too late to stop a second click, so a ref does it.
   const busyNow = useRef(false)
 
@@ -36,20 +42,26 @@ export function CallFollowUpCard({ locationId, item, onDone }: { locationId: str
 
   return (
     <article className="rounded-2xl bg-surface p-4 shadow-sm" data-testid="call-follow-up">
-      <div className="mb-3 flex items-center justify-between gap-3 px-1">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
         <Link to={`/contacts/${item.contact_id}`} className="truncate text-sm font-semibold text-ink hover:underline">
           {item.contact_name ?? 'Contact'}
         </Link>
-        <span className="shrink-0 text-xs text-slate-500">{callLine(item.direction, item.called_at)}</span>
+        <Who>{who}</Who>
+        <span className="ml-auto shrink-0 text-xs text-slate-500">{sourceLine(item)}</span>
       </div>
       {item.quote ? (
         <p className="mb-3 rounded-xl bg-panel px-3 py-2 text-sm text-ink">
-          <span className="block text-xs font-medium text-slate-500">From the call</span>“{item.quote}”
+          <span className="block text-xs font-medium text-slate-500">{wrote ? 'They wrote' : 'From the call'}</span>“{item.quote}”
         </p>
       ) : null}
       <details className="mb-3 px-1 text-sm text-slate-500">
-        <summary className="cursor-pointer text-xs font-medium">Read the call</summary>
+        <summary className="cursor-pointer text-xs font-medium">{wrote ? 'Read the messages' : 'Read the call'}</summary>
         <p className="mt-1 whitespace-pre-wrap">{item.words}</p>
+        {wrote ? (
+          <Link to={`/conversations/${item.conversation_id}`} className="mt-1 inline-block text-xs font-medium hover:text-ink">
+            Open conversation
+          </Link>
+        ) : null}
       </details>
       <div className="space-y-2 rounded-2xl border border-suggest-line bg-suggest p-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-suggest-ink">Agent suggestion / Not saved</p>
@@ -70,6 +82,15 @@ export function CallFollowUpCard({ locationId, item, onDone }: { locationId: str
             <Input type="date" value={due} disabled={busy || !step.trim()} onChange={(e) => setDue(e.target.value)} />
           </label>
         </div>
+        {item.fields.map((field) => (
+          <SuggestedFieldInput
+            key={field.key}
+            field={field}
+            value={values[field.key] ?? ''}
+            disabled={busy}
+            onChange={(value) => setValues((all) => ({ ...all, [field.key]: value }))}
+          />
+        ))}
         {error ? (
           <p role="alert" className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
             {error}
@@ -87,10 +108,10 @@ export function CallFollowUpCard({ locationId, item, onDone }: { locationId: str
           </Button>
           <Button
             size="sm"
-            disabled={busy || (!note.trim() && !step.trim())}
+            disabled={busy || (!note.trim() && !step.trim() && !Object.keys(fields).length)}
             onClick={() =>
               void decide(() =>
-                api.approveFollowUp(locationId, item.id, { note, nextStep: step, dueAt: step.trim() ? dateInputToISO(due) : null }),
+                api.approveFollowUp(locationId, item.id, { note, nextStep: step, dueAt: step.trim() ? dateInputToISO(due) : null, fields }),
               )
             }
           >

@@ -33,12 +33,23 @@ export const icons = {
   pause: icon('pause.fill', 'pause'),
   next: icon('chevron.right', 'chevron_right'),
   home: icon('house.fill', 'home'),
+  place: icon('mappin.and.ellipse', 'location_on'),
   inbox: icon('tray.fill', 'inbox'),
   more: icon('ellipsis', 'more_horiz'),
   note: icon('note.text', 'sticky_note_2'),
   copy: icon('doc.on.doc', 'content_copy'),
   archive: icon('archivebox', 'archive'),
   close: icon('xmark', 'close'),
+  hangUp: icon('phone.down.fill', 'call_end'),
+  talk: icon('mic.fill', 'mic'),
+  stop: icon('stop.fill', 'stop'),
+  mute: icon('mic.slash.fill', 'mic_off'),
+  speaker: icon('speaker.wave.3.fill', 'volume_up'),
+  headset: icon('headphones', 'headphones'),
+  keypad: icon('circle.grid.3x3.fill', 'dialpad'),
+  automation: icon('point.3.connected.trianglepath.dotted', 'account_tree'),
+  erase: icon('delete.left', 'backspace'),
+  smaller: icon('chevron.down', 'keyboard_arrow_down'),
 }
 
 const byKind: Record<string, IconName> = {
@@ -46,6 +57,6 @@ const byKind: Record<string, IconName> = {
   new_lead: icons.addPerson, assigned: icons.person, deal_moved: icons.deal, deal_won: icons.won,
   proposal_signed: icons.signed, missed_call: icons.missed, voicemail: icons.voicemail,
   booking: icons.calendar, booking_changed: icons.calendar, booking_reminder: icons.calendar,
-  task_assigned: icons.task, task_due: icons.task, daily_summary: icons.home, payment: icons.money, review: icons.star, team_alert: icons.bell,
+  task_assigned: icons.task, task_due: icons.task, daily_summary: icons.home, payment: icons.money, review: icons.star, team_alert: icons.bell, post_failed: icons.problem,
 }
 export const kindIcon = (kind: string) => byKind[kind] ?? icons.bell

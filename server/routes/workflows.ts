@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { previewWorkflow, runWorkflow as realRunWorkflow } from '../jobs/workflow-runner'
 import { ACTION_TYPES, TRIGGER_TYPES } from '../lib/automation-vocab'
+import { automationSending } from '../lib/sending/automation-send'
 import { ContactListsRepo } from '../repos/contact-lists-repo'
 import { ContactsRepo } from '../repos/contacts-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
@@ -12,6 +13,7 @@ import { PipelinesRepo } from '../repos/pipelines-repo'
 import { WorkflowActionsRepo } from '../repos/workflow-actions-repo'
 import { WorkflowRunsRepo } from '../repos/workflow-runs-repo'
 import { WorkflowsRepo } from '../repos/workflows-repo'
+import type { Notify } from '../notifications/people-alerts'
 
 const configSchema = z.record(z.string(), z.unknown())
 
@@ -26,6 +28,7 @@ const NEEDS_STAGE = 'Pick the stage that starts this automation.'
 const NEEDS_LIST = 'That saved list is not in this location.'
 const NEEDS_STATUS = 'Pick the deal status that starts this automation.'
 const DEAL_STATUSES = ['open', 'won', 'lost', 'abandoned']
+const NEEDS_ON_OR_OFF = '"Stop when they reply" is either on or off.'
 const NEEDS_STEP_STAGE = 'Pick a stage for each Move a deal step.'
 const NEEDS_STEP_PERSON = 'Pick someone on this team for each Assign someone step.'
 
@@ -84,6 +87,12 @@ async function checkTriggerConfig(
     const { listId, ...rest } = config
     if (listId === null || listId === '' || listId === undefined) config = rest
     else if (typeof listId !== 'string' || !(await new ContactListsRepo(db, loc).get(listId))) return { error: NEEDS_LIST }
+  }
+  // Any automation may stop when they reply (workflows/automation-run). Off is not saved.
+  if (config && 'stopOnReply' in config) {
+    const { stopOnReply, ...rest } = config
+    if (typeof stopOnReply !== 'boolean') return { error: NEEDS_ON_OR_OFF }
+    if (!stopOnReply) config = rest
   }
   if (triggerType === 'tag_added') {
     const tag = typeof config?.tag === 'string' ? config.tag.trim() : ''
@@ -148,6 +157,7 @@ const actionsSchema = z.object({
 // A dry run or manual test run is for one contact. contactId is optional/null so
 // either works without one (contact-dependent steps then skip honestly).
 const runSchema = z.object({ contactId: z.string().min(1).nullable().optional() })
+const personSchema = z.object({ contactId: z.string().min(1) })
 
 /**
  * Automation workflows for the current location. Mounted behind operatorAuth +
@@ -161,6 +171,8 @@ const runSchema = z.object({ contactId: z.string().min(1).nullable().optional() 
 export function workflowsRoute(deps: {
   db: Database
   runWorkflow?: typeof realRunWorkflow
+  /** Lets an "Alert the team" step started from here really alert. */
+  notify?: Notify
 }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
   const runWorkflow = deps.runWorkflow ?? realRunWorkflow
@@ -237,7 +249,11 @@ export function workflowsRoute(deps: {
     if (contact === undefined) return c.json({ error: 'contact not found' }, 404)
 
     const steps = await previewWorkflow(deps.db, { locationId: loc, workflowId: id, contact })
-    return c.json({ steps, listNotice: await listNotice(deps.db, loc, workflow.trigger_config, contact?.id ?? null) })
+    return c.json({
+      steps,
+      listNotice: await listNotice(deps.db, loc, workflow.trigger_config, contact?.id ?? null),
+      sending: (await automationSending(deps.db, loc)).on,
+    })
   })
 
   // Manual test run: enroll a contact through the engine now, with real changes,
@@ -250,7 +266,7 @@ export function workflowsRoute(deps: {
     if (!workflow) return c.json({ error: 'not found' }, 404)
 
     const run = await runWorkflow(
-      { db: deps.db },
+      { db: deps.db, notify: deps.notify },
       {
         locationId: loc,
         workflowId: id,
@@ -259,6 +275,57 @@ export function workflowsRoute(deps: {
       },
     )
     return c.json({ ok: true, run }, 201)
+  })
+
+  // Put one person in by hand, for real, from the first step. The automation must be on: a run tied to a draft
+  // would only wait. What starts it by itself, and its saved list, do not apply, because a person chose. Never an
+  // AI tool, and the AI's own login is refused: its steps can text and email.
+  app.post('/:id/people', zValidator('json', personSchema), async (c) => {
+    const loc = c.get('locationId')
+    const id = c.req.param('id')
+    const { contactId } = c.req.valid('json')
+    const me = await new OperatorsRepo(deps.db).getById(c.get('operatorId'))
+    if (!me || me.role === 'agent') return c.json({ error: 'Only a person on the team can add someone to an automation.' }, 403)
+    const workflow = await new WorkflowsRepo(deps.db, loc).get(id)
+    if (!workflow) return c.json({ error: 'not found' }, 404)
+    const contact = await new ContactsRepo(deps.db, loc).get(contactId)
+    if (!contact) return c.json({ error: 'contact not found' }, 404)
+    const who = contact.name?.trim() || 'This contact'
+    if (workflow.status !== 'live') return c.json({ error: 'Turn this automation on first, then add people to it.' }, 409)
+    if (contact.archived_at) return c.json({ error: `${who} is archived. Restore them first.` }, 409)
+
+    const last = await new WorkflowRunsRepo(deps.db, loc).lastForContact(id, contactId)
+    if (last && (last.status === 'running' || last.status === 'waiting')) {
+      return c.json({ error: `${who} is already in this automation.` }, 409)
+    }
+    // Two taps at once see the same last run, so they make the same key and start one run between them.
+    const run = await runWorkflow(
+      { db: deps.db, notify: deps.notify },
+      { locationId: loc, workflowId: id, contactId, triggerType: 'added_by_hand' },
+      { requiresLive: true, eventKey: `hand:${contactId}:${last?.id ?? 'first'}`, addedBy: me.id },
+    )
+    return c.json({ ok: true, run }, 201)
+  })
+
+  // Who is in it now.
+  app.get('/:id/people', async (c) => {
+    const loc = c.get('locationId')
+    const id = c.req.param('id')
+    if (!(await new WorkflowsRepo(deps.db, loc).get(id))) return c.json({ error: 'not found' }, 404)
+    return c.json({ people: await new WorkflowRunsRepo(deps.db, loc).activeInWorkflow(id) })
+  })
+
+  // Take one person out. Safe for anyone on the team: it only ever stops steps.
+  app.post('/:id/runs/:runId/stop', async (c) => {
+    const loc = c.get('locationId')
+    const { id, runId } = c.req.param()
+    const repo = new WorkflowRunsRepo(deps.db, loc)
+    const run = await repo.get(runId)
+    if (!run || run.workflow_id !== id) return c.json({ error: 'not found' }, 404)
+    const me = await new OperatorsRepo(deps.db).getById(c.get('operatorId'))
+    const stopped = await repo.stopByHand(id, runId, me?.name?.trim() || 'a team member')
+    if (!stopped) return c.json({ error: 'It had already ended for this person.' }, 409)
+    return c.json({ ok: true, run: stopped })
   })
 
   // Execution history for one workflow, newest first.

@@ -28,6 +28,7 @@ export const ALERT_KINDS = {
   daily_summary: { label: 'Daily summary', group: 'Tasks', sound: 'default' },
   payment: { label: 'Payments received', group: 'Money', sound: 'money.wav' },
   review: { label: 'New reviews', group: 'Other', sound: 'default' },
+  post_failed: { label: 'Social posts that did not go out', group: 'Other', sound: 'default' },
   team_alert: { label: 'Alerts from your automations', group: 'Other', sound: 'default' },
   test: { label: 'Test alert', group: 'Other', sound: 'default' },
 } as const satisfies Record<string, AlertKindInfo>

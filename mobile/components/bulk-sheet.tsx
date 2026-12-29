@@ -103,7 +103,7 @@ export function BulkSheet({
         ))}
       {step === 'sure' && asking && (
         <>
-          <Text className="text-white text-base mb-4">{changeWarning(asking, picked.length)}</Text>
+          <Text className="text-ink text-base mb-4">{changeWarning(asking, picked.length)}</Text>
           <Button
             title={asking.action === 'archive' ? 'Archive' : 'Add the tag'}
             tone={asking.action === 'archive' ? 'danger' : 'main'}
@@ -115,7 +115,7 @@ export function BulkSheet({
       )}
       {step === 'done' && (
         <>
-          <Text className="text-white text-base mb-4" accessibilityLiveRegion="polite">{said}</Text>
+          <Text className="text-ink text-base mb-4" accessibilityLiveRegion="polite">{said}</Text>
           {undo.length > 0 && (
             <Button
               title="Undo"

@@ -1,7 +1,7 @@
 import { nanoid } from 'nanoid'
 import { LocationScopedRepo } from './base-repo'
 
-export type SocialPostStatus = 'draft' | 'scheduled' | 'published'
+export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed'
 
 export interface SocialPost {
   id: string
@@ -11,6 +11,8 @@ export interface SocialPost {
   status: string
   scheduled_at: string | null
   published_at: string | null
+  /** Why it did not go out, while status is 'failed'. */
+  problem: string | null
   created_at: string
   updated_at: string
 }
@@ -111,11 +113,36 @@ export class SocialPostsRepo extends LocationScopedRepo {
     }
   }
 
-  /** Move a post into the scheduled queue at a real future datetime. */
+  /** Take a post for sending. Only one caller can, so two taps or a tap and the clock never send it twice. */
+  async claim(id: string): Promise<SocialPost | undefined> {
+    const rows = await this.scopedWrite<SocialPost>(
+      `UPDATE social_posts SET status='publishing', updated_at=now()
+       WHERE location_id=$1 AND id=$2 AND status IN ('draft','scheduled','failed') RETURNING *`,
+      [id],
+    )
+    return rows[0]
+  }
+
+  /** Give a claimed post back as it was, after nothing went out. */
+  async release(post: SocialPost): Promise<void> {
+    await this.scopedWrite(
+      `UPDATE social_posts SET status=$2, updated_at=now() WHERE location_id=$1 AND id=$3 AND status='publishing'`,
+      [post.status, post.id],
+    )
+  }
+
+  async fail(id: string, problem: string): Promise<void> {
+    await this.scopedWrite(
+      `UPDATE social_posts SET status='failed', problem=$2, updated_at=now() WHERE location_id=$1 AND id=$3`,
+      [problem, id],
+    )
+  }
+
+  /** Move a post into the scheduled queue at a real future datetime. One already sent, or going out now, stays put. */
   async schedule(id: string, scheduledAt: string): Promise<SocialPost | undefined> {
     const rows = await this.scopedWrite<SocialPost>(
-      `UPDATE social_posts SET status='scheduled', scheduled_at=$2, updated_at=now()
-       WHERE location_id=$1 AND id=$3 RETURNING *`,
+      `UPDATE social_posts SET status='scheduled', scheduled_at=$2, problem=NULL, updated_at=now()
+       WHERE location_id=$1 AND id=$3 AND status NOT IN ('published','publishing') RETURNING *`,
       [scheduledAt, id],
     )
     return rows[0]
@@ -126,7 +153,7 @@ export class SocialPostsRepo extends LocationScopedRepo {
    *  publishSocialPost); per-channel truth lives on the targets. */
   async publish(id: string, publishedAt: string): Promise<SocialPost | undefined> {
     const rows = await this.scopedWrite<SocialPost>(
-      `UPDATE social_posts SET status='published', published_at=$2, updated_at=now()
+      `UPDATE social_posts SET status='published', published_at=$2, problem=NULL, updated_at=now()
        WHERE location_id=$1 AND id=$3 RETURNING *`,
       [publishedAt, id],
     )
@@ -145,6 +172,10 @@ export class SocialPostsRepo extends LocationScopedRepo {
     if (patch.body !== undefined) bind('body', patch.body)
     if (patch.mediaUrl !== undefined) bind('media_url', patch.mediaUrl)
     if (patch.scheduledAt !== undefined) bind('scheduled_at', patch.scheduledAt)
+    // No time means it is not scheduled any more. Leaving it in the queue would still send it.
+    if (patch.scheduledAt === null) {
+      sets.push("status=CASE WHEN status IN ('scheduled','failed') THEN 'draft' ELSE status END", 'problem=NULL')
+    }
     if (sets.length === 0) return undefined
     sets.push('updated_at=now()')
     params.push(id)

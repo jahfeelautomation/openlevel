@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Modal, Pressable, View } from 'react-native'
 import { Text } from '@/components/text'
 
 import { icons } from '@/components/icons'
-import { Icon, LIME } from '@/components/ui'
+import { Icon, GREEN } from '@/components/ui'
 import { useAppLock } from '@/lib/lock-context'
 import { getFile } from '@/lib/shared-files'
 
@@ -14,7 +14,8 @@ export interface Attachment {
 }
 
 /** One file a customer texted. A picture opens full screen; anything else says what it is. */
-export function TextedFile({ locationId, path, name, type }: { locationId: string; path: string; name: string; type?: string | null }) {
+export function TextedFile({ locationId, path, name, type, mine }: { locationId: string; path: string; name: string; type?: string | null; mine?: boolean }) {
+  const words = `text-sm italic ${mine ? 'text-white' : 'text-ink'}`
   const picture = !type || type.startsWith('image/')
   const [uri, setUri] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -34,7 +35,7 @@ export function TextedFile({ locationId, path, name, type }: { locationId: strin
     }
   }, [locationId, path, name, picture, tries])
 
-  if (!picture) return <Text className="text-white text-sm italic">Sent a file ({type}). Open the inbox on a computer to save it.</Text>
+  if (!picture) return <Text className={words}>Sent a file ({type}). Open the inbox on a computer to save it.</Text>
   if (failed) {
     return (
       <Pressable
@@ -44,14 +45,14 @@ export function TextedFile({ locationId, path, name, type }: { locationId: strin
           setFailed(false)
           setTries((n) => n + 1)
         }}>
-        <Text className="text-white text-sm italic">This picture did not load. Tap to try again.</Text>
+        <Text className={words}>This picture did not load. Tap to try again.</Text>
       </Pressable>
     )
   }
   if (!uri) {
     return (
       <View className="w-56 h-40 items-center justify-center">
-        <ActivityIndicator color={LIME} />
+        <ActivityIndicator color={GREEN} />
       </View>
     )
   }
@@ -110,13 +111,13 @@ export function Recording({ locationId, callId }: { locationId: string; callId: 
       accessibilityRole="button"
       accessibilityLabel={status.playing ? 'Pause recording' : words}
       onPress={press}
-      className="flex-row items-center min-h-[44px] self-start rounded-full bg-zinc-800 px-4 mt-2">
+      className="flex-row items-center min-h-[44px] self-start rounded-full bg-slate-100 px-4 mt-2">
       {state === 'loading' ? (
-        <ActivityIndicator color={LIME} />
+        <ActivityIndicator color={GREEN} />
       ) : (
-        <Icon name={status.playing ? icons.pause : icons.play} size={18} color={LIME} />
+        <Icon name={status.playing ? icons.pause : icons.play} size={18} color={GREEN} />
       )}
-      <Text className="text-white text-sm ml-2">{words}</Text>
+      <Text className="text-ink text-sm ml-2">{words}</Text>
     </Pressable>
   )
 }

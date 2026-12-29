@@ -218,7 +218,7 @@ export class ContactsRepo extends LocationScopedRepo {
       SELECT 1 FROM workflow_runs k WHERE k.location_id = $1 AND k.contact_id = $2
          AND k.workflow_id = t.workflow_id AND k.status IN ('running', 'waiting')))`
     const endDouble = `,
-              status = CASE WHEN ${double} THEN 'completed' ELSE t.status END,
+              status = CASE WHEN ${double} THEN 'stopped' ELSE t.status END,
               finished_at = CASE WHEN ${double} THEN now() ELSE t.finished_at END,
               steps = CASE WHEN ${double} THEN t.steps || jsonb_build_array(jsonb_build_object(
                 'position', COALESCE(t.next_position, 0),

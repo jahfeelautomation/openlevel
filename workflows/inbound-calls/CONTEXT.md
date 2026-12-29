@@ -26,7 +26,7 @@ To change this workflow, start with these files:
 | Step | Code | AI | Person |
 |---|---|---|---|
 | 1. Set up | Every switch starts off. Only an owner turns on Inbound calls, or changes how calls are answered | None | An owner sets the ring-to number, hours, greeting, optional recording notice and text-back, points the number's "a call comes in" at the URL below, then turns it on |
-| 2. A call comes in | Checks the switch, the signature over the exact URL and body, and that the Twilio account is the location's. Saves the call as ringing. Rings the team in open hours, else goes to voicemail | None | The team answers |
+| 2. A call comes in | Checks the switch, the signature over the exact URL and body, and that the Twilio account is the location's. Saves the call as ringing. Rings the team's number and the app of each person who asked for it in open hours, else goes to voicemail | None | The team answers |
 | 3. Not answered | Falls through to voicemail. A caller who hangs up with no message is saved as no-answer | None | None |
 | 4. Voicemail | Saves the recording address (Twilio hosts only) and length, then Twilio's transcript when it arrives | None | Listens or reads |
 | 5. Text-back | One text to the caller, only when Texting is on, text-back is on with words to send, the caller has not texted STOP, and it is inside 8am to 9pm where they are (the business's time zone when their state is unknown). An unknown caller becomes a contact | None | None |
@@ -42,7 +42,7 @@ Code enforces these. Each proof is a test name in [inbound-calls.test.ts](../../
 |---|---|---|
 | 1 | With Inbound calls off every inbound webhook is a 404 and saves nothing, even when signed. A bad signature is a 401 and another Twilio account a 403 | `with inbound calls off every inbound webhook is a 404`, `a bad signature is 401` |
 | 2 | Open hours are read in the business's own time zone. No hours set means always open. An unreadable time zone never opens the phone | `open hours are read in the business time zone` |
-| 3 | In open hours with a ring-to number the call rings it. Otherwise it goes to voicemail, with the greeting escaped | `in open hours the call rings`, `after hours, on a closed day, or with no number to ring` |
+| 3 | In open hours the call rings the ring-to number and the app of each person who turned it on (Dialer on, at most ten places, never the agents login), and tells the app who is calling. With nowhere to ring it goes to voicemail, with the greeting escaped | `in open hours the call rings`, `after hours, on a closed day, or with no number to ring` |
 | 4 | An unanswered ring falls to voicemail, and an answered one just hangs up | `an unanswered ring falls through to voicemail` |
 | 5 | A call is recorded only when the switch is on AND the owner wrote a notice, which is spoken before the ring. A recording callback is kept only while recording is on and only from Twilio hosts | `recording is off by default`, `a recording callback is kept only while recording is on` |
 | 6 | A left message is saved as voicemail with its length, linked to a known caller, and lands once on the timeline. Hanging up without a message is no-answer with no recording | `a left message is saved as voicemail`, `a caller who hangs up without leaving a message` |
@@ -55,6 +55,7 @@ Code enforces these. Each proof is a test name in [inbound-calls.test.ts](../../
 | 13 | Staff play a voicemail or recording through OpenLevel, never from a Twilio link | `a voicemail comes back as an mp3` in [twilio-files.test.ts](../../server/routes/twilio-files.test.ts) |
 
 A voicemail is always recorded: the caller chose to leave a message and the greeting says so. The recording switch and notice govern recording a live conversation only.
+The same notice is spoken when calls are turned into text ([call-words](../call-words/CONTEXT.md)).
 
 ## Needs Bryan (never done by this work)
 

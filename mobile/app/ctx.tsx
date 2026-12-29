@@ -1,9 +1,10 @@
-import { useContext, createContext, type PropsWithChildren, useState, useEffect } from 'react'
+import { useContext, createContext, type PropsWithChildren, useState, useEffect, useRef } from 'react'
 import { api, getSavedLocationId, getToken, removeSavedLocationId, saveLocationId, setSignedOutHandler } from '../lib/api'
 import { signInWithGoogle } from '../lib/google'
 import { finishButtons, forgetAlerts, registerForPushNotificationsAsync } from '../lib/push'
 import { forgetFiles } from '../lib/shared-files'
 import { showOnHomeScreen } from '@/lib/home-widget'
+import { stopCalls } from '@/lib/this-phone'
 
 interface AuthContextType {
   signIn: (email: string, password: string) => Promise<void>
@@ -57,6 +58,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
   const [location, setLocation] = useState<any | null>(null)
   const [locations, setLocations] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  // Signing out finishes in the background. Signing in waits for it, so it never clears the new sign-in.
+  const leaving = useRef<Promise<unknown>>(Promise.resolve())
 
   // Open the business used last time, or the first one.
   const applyLocations = async (list: any[] = []) => {
@@ -109,9 +112,11 @@ export function SessionProvider({ children }: PropsWithChildren) {
     <AuthContext.Provider
       value={{
         signIn: async (email, password) => {
+          await leaving.current
           await openSession(await api.login(email, password))
         },
         signInGoogle: async () => {
+          await leaving.current
           const data = await signInWithGoogle()
           if (!data) return false
           await openSession(data)
@@ -122,7 +127,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
           forgetAlerts().catch(() => {})
           forgetFiles()
           removeSavedLocationId().catch(() => {})
-          api.logout().catch(() => {})
+          // Taking this phone off the calls list needs the sign-in, so that goes last.
+          leaving.current = stopCalls().catch(() => {}).then(() => api.logout()).catch(() => {})
         },
         session,
         isLoading,

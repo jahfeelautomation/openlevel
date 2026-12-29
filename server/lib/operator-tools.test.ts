@@ -1,5 +1,5 @@
 import { FakeDatabase } from '../db/fake-database'
-import { buildOperatorTools, confirmOperatorWrite, type SendTextResult } from './operator-tools'
+import { buildOperatorTools, confirmOperatorWrite, READ_TOOLS, type SendTextResult } from './operator-tools'
 
 // 2026-06-18 16:00Z — a fixed "now" so the appointment range is deterministic.
 const NOW = () => new Date('2026-06-18T16:00:00.000Z')
@@ -12,24 +12,33 @@ function makeTools(over: Partial<Parameters<typeof buildOperatorTools>[0]> = {})
 
 // --- schema / write gate ----------------------------------------------------
 
-test('read-only mode exposes exactly the six read tools', () => {
+test('read-only mode exposes exactly the read tools', () => {
   const { tools } = makeTools({ allowWrites: false })
   expect(tools.schemas.map((s) => s.name).sort()).toEqual([
     'get_contact',
+    'get_contact_history',
     'list_appointments',
+    'list_calls',
     'list_contacts',
+    'list_invoices',
     'list_opportunities',
+    'list_quiet_deals',
     'list_tasks',
+    'list_waiting_replies',
     'search_contacts',
   ])
 })
 
-test('no tool touches money or deletes, and the only customer-message tool is the approve-gated send_text (D-36 invariant)', () => {
+// Money is read-only. That lookups only read, on a real database, is proved in operator-lookups.test.ts.
+test('nothing beyond the read tools touches money or deletes, and the only customer-message tool is the approve-gated send_text (D-36 invariant)', () => {
   for (const allowWrites of [true, false]) {
     const { tools } = makeTools({ allowWrites })
     const names = tools.schemas.map((s) => s.name)
+    const changes = names.filter((n) => !(READ_TOOLS as readonly string[]).includes(n))
     // money and destructive verbs are absent by construction, never merely gated
-    expect(names.join(' ')).not.toMatch(/pay|charge|refund|invoice|card|bank|delete|destroy/i)
+    expect(changes.join(' ')).not.toMatch(/pay|charge|refund|invoice|card|bank|delete|destroy/i)
+    // the one money word anywhere is the list of invoices
+    expect(names.filter((n) => /pay|charge|refund|invoice|card|bank|delete|destroy/i.test(n))).toEqual(['list_invoices'])
     // exactly ONE tool can reach a customer — send_text — and only in write mode.
     // No other send/message/email/sms/dm/notify/broadcast tool may slip in.
     const messagey = names.filter((n) => /send|message|email|sms|\bdm\b|notify|broadcast/i.test(n))
@@ -698,6 +707,21 @@ test('confirmOperatorWrite tells the operator to set the state when the gateway 
   expect(res.message).toContain('Jane Doe')
   // it must never falsely claim the text went out
   expect(res.message).not.toMatch(/\bsent your text\b/i)
+})
+
+test('a state the shared gateway does not know is not blamed on a missing state', async () => {
+  const db = new FakeDatabase()
+  const contact = { ...TEXT_CONTACT, state: 'GA' }
+  for (let i = 0; i < 2; i++) {
+    db.enqueue([contact])
+    db.enqueue([]) // not opted out of texts (STOP check)
+  }
+  const fn = async (): Promise<SendTextResult> => ({ ok: false, reason: 'unknown_state' })
+  const res = await confirmOperatorWrite(
+    { db, locationId: 'locA', now: NOW, sendText: fn },
+    { verb: 'send_text', params: { contactId: 'c1', body: 'Hi', nonce: 'n1' } },
+  )
+  expect(res.message).toBe("The shared text gateway can't check the legal texting hours in GA yet, so nothing was sent.")
 })
 
 test('confirmOperatorWrite reports a deduped send honestly — it never claims a second text went out', async () => {

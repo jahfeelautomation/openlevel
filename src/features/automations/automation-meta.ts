@@ -138,6 +138,20 @@ const ACTION_META: Record<ActionType, ActionMeta> = {
 }
 export const actionMeta = (t: string): ActionMeta => ACTION_META[t as ActionType] ?? DEFAULT_ACTION
 
+/** The units a wait can be written in, the same as the phone app's (mobile/lib/automations.ts). */
+export type WaitUnit = 'minutes' | 'hours' | 'days'
+export const WAIT_UNITS: { id: WaitUnit; label: string }[] = [
+  { id: 'minutes', label: 'Minutes' },
+  { id: 'hours', label: 'Hours' },
+  { id: 'days', label: 'Days' },
+]
+
+/** A wait step's saved settings, or null when what was typed is not a length of time. */
+export function waitConfig(amount: string, unit: WaitUnit): Record<string, number> | null {
+  const n = Number(amount)
+  return Number.isFinite(n) && n > 0 ? { [unit]: n } : null
+}
+
 /**
  * How long a wait step waits, worded like the run's own step detail. Like the
  * runner, only positive numbers count and the units add up, so a wait the run
@@ -214,4 +228,35 @@ export function actionSummary(
     default:
       return ''
   }
+}
+
+const RUN_LABEL: Record<string, string> = {
+  completed: 'Completed', waiting: 'Waiting', running: 'Running', failed: 'Failed', stopped: 'Stopped',
+}
+export const runLabel = (status: string) => RUN_LABEL[status] ?? status
+
+/** The switch on what starts it. An email reply can't be noticed until email comes in to OpenLevel. */
+export const REPLY_STOP = {
+  label: 'Stop when they reply',
+  hint: "Ends for a person as soon as they text, message or call you. Email replies can't be seen yet.",
+}
+export function replyStop(config: Record<string, unknown>, on: boolean): Record<string, unknown> {
+  const { stopOnReply: _old, ...rest } = config
+  return on ? { ...rest, stopOnReply: true } : rest
+}
+
+/** What happens next for someone who is in it now, and who put them there. */
+export function inItLine(
+  run: { status: string; resume_at: string | null; paused: boolean; added_by_name: string | null },
+  when: (iso: string) => string,
+  now = new Date(),
+): string {
+  const next = run.paused
+    ? 'On hold while the automation is off'
+    : run.status === 'running'
+      ? 'Doing a step now'
+      : run.resume_at && new Date(run.resume_at) > now
+        ? `Next step ${when(run.resume_at)}`
+        : 'Next step is due now'
+  return run.added_by_name ? `${next}. Added by ${run.added_by_name}` : next
 }

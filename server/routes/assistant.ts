@@ -12,14 +12,16 @@ import { resolveSecret } from '../lib/vault'
 /**
  * The operator assistant route — OpenLevel's "AI front door". Two POST endpoints:
  *   - /messages: the chat page sends the running operator↔assistant history plus
- *     the new message; it returns the assistant's reply AND any changes the agent
- *     PREPARED for confirmation (proposals). The chat turn never mutates.
+ *     the new message; it returns the assistant's reply, the records it came from
+ *     (sources) AND any changes the agent PREPARED for confirmation (proposals).
+ *     The chat turn never mutates.
  *   - /confirm: performs ONE prepared change ({verb, params}) — the only write path
  *     in the whole assistant. locationId comes from the trusted context, never the
  *     body, so a confirm can never reach another tenant.
  * Mounted behind operatorAuth + locationAccess, so the locationId on the context is
- * already the operator's own tenant. This route never sends a customer message and
- * never touches money — no such tool exists (D-36).
+ * already the operator's own tenant. A customer is texted only through /confirm, and
+ * nothing here moves money: invoices can be read, never changed (D-36).
+ * Contract: workflows/assistant/CONTEXT.md
  */
 export interface AssistantRouteDeps {
   db: Database
@@ -55,7 +57,7 @@ export function assistantRoute(deps: AssistantRouteDeps): Hono<AppEnv> {
       message,
     )
     if (!result.ok) return c.json({ error: result.error }, result.status)
-    return c.json({ reply: result.reply, proposals: result.proposals ?? [] })
+    return c.json({ reply: result.reply, proposals: result.proposals ?? [], sources: result.sources ?? [] })
   })
 
   // Perform one prepared change. No model call, so it does NOT require deps.claude.
@@ -67,7 +69,7 @@ export function assistantRoute(deps: AssistantRouteDeps): Hono<AppEnv> {
     const actorId = c.get('operatorId')
     const result = await confirmOperatorWrite(
       {
-        db: deps.db, locationId: loc, sendText: deps.sendText,
+        db: deps.db, locationId: loc, sendText: deps.sendText, operatorId: actorId,
         // The person who confirmed it did it, so they are not alerted about it.
         workflowDispatch: dispatch && ((event) => dispatch({ ...event, actorId })),
       },

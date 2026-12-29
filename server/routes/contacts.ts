@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { coerceCustomFieldValue } from '../lib/custom-field-key'
+import { valueFor } from '../lib/said-fields'
 import { eventKey, tagAddedEvent, taskCompletedEvent } from '../lib/event-key'
 import { ContactNotesRepo } from '../repos/contact-notes-repo'
 import { ContactTasksRepo } from '../repos/contact-tasks-repo'
@@ -14,6 +15,7 @@ import { CustomFieldsRepo } from '../repos/custom-fields-repo'
 import { OperatorsRepo } from '../repos/operators-repo'
 import { OptOutsRepo } from '../repos/opt-outs-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
+import { WorkflowRunsRepo } from '../repos/workflow-runs-repo'
 import { contactBulkRoute } from './contact-bulk'
 import { contactImportRoute } from './contact-import'
 import { markDealtWith } from '../notifications/dealt-with'
@@ -32,6 +34,8 @@ const createContactSchema = z
     name: z.string().trim().optional(),
     phone: z.string().trim().optional(),
     email: z.string().trim().optional(),
+    /** What else is known, for example the rest of a business card. Saved as a note. */
+    note: z.string().trim().max(5000).optional(),
   })
   .refine((v) => Boolean(v.name || v.phone || v.email), {
     message: 'provide a name, phone, or email',
@@ -167,7 +171,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
   // automations, which may. Rules: workflows/automation-start/CONTEXT.md.
   app.post('/', zValidator('json', createContactSchema), async (c) => {
     const loc = c.get('locationId')
-    const { name, phone, email } = c.req.valid('json')
+    const { name, phone, email, note } = c.req.valid('json')
     const repo = new ContactsRepo(deps.db, loc)
     const found = await repo.upsertByMatchReporting(
       { name: name || undefined, phone: phone || undefined, email: email || undefined },
@@ -175,6 +179,14 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
     )
     const { created } = found
     const contact = created ? found.contact : await repo.fillBlanks(found.contact, { name, email }, c.get('operatorId'))
+    if (note) {
+      const notes = new ContactNotesRepo(deps.db, loc)
+      // Saving the same card again, after a lost answer for example, does not add its note twice.
+      if (!(await notes.listByContact(contact.id)).some((saved) => saved.body === note)) {
+        const author = await new OperatorsRepo(deps.db).getById(c.get('operatorId'))
+        await notes.create({ contactId: contact.id, body: note, author: author?.name ?? null })
+      }
+    }
     if (created) {
       await deps.dispatch?.({
         locationId: loc,
@@ -414,6 +426,12 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
     return c.json({ ok: true })
   })
 
+  // The automations this person is in right now.
+  app.get('/:id/automations', async (c) => {
+    const automations = await new WorkflowRunsRepo(deps.db, c.get('locationId')).activeForContact(c.req.param('id'))
+    return c.json({ automations })
+  })
+
   app.get('/:id/tasks', async (c) => {
     const loc = c.get('locationId')
     const tasks = await new ContactTasksRepo(deps.db, loc).listByContact(c.req.param('id'))
@@ -516,14 +534,18 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
 
   // Set one custom-field value on the contact (the contact record's "Custom
   // Fields" editor). The field key travels URL-encoded in the path; the value is
-  // coerced by the field's declared type, and a null value clears it. 404 if the
+  // coerced by the field's declared type, and a null or empty value clears it. One
+  // that does not fit is refused, so it never wipes what was there. 404 if the
   // key has no definition in this location, or the contact is not in it.
   app.put('/:id/custom-fields/:key', zValidator('json', customFieldValueSchema), async (c) => {
     const loc = c.get('locationId')
     const key = c.req.param('key')
     const field = await new CustomFieldsRepo(deps.db, loc).getByKey(key)
     if (!field) return c.json({ error: 'unknown field' }, 404)
-    const coerced = coerceCustomFieldValue(field.type, c.req.valid('json').value)
+    const raw = c.req.valid('json').value
+    const clears = raw === null || raw === undefined || String(raw).trim() === ''
+    const coerced = clears || field.type === 'checkbox' ? coerceCustomFieldValue(field.type, raw) : valueFor(field, raw)
+    if (coerced === null && !clears) return c.json({ error: `Check the value for ${field.label}.` }, 400)
     const contact = await new ContactsRepo(deps.db, loc).setCustomField(
       c.req.param('id'),
       key,

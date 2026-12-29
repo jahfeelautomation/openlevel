@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { PageSpinner } from '../../components/ui/spinner'
 import {
+  type ActiveRun,
   type Contact,
   type ContactList,
   type NewWorkflow,
@@ -19,7 +20,7 @@ import { AddStepDialog } from './AddStepDialog'
 import { NewWorkflowDialog } from './NewWorkflowDialog'
 import { RunsRail } from './RunsRail'
 import { TestRunDialog } from './TestRunDialog'
-import { type PeopleNames, type StageNames, actionMeta, actionSummary, triggerLabel } from './automation-meta'
+import { type PeopleNames, type StageNames, REPLY_STOP, actionMeta, actionSummary, replyStop, triggerLabel } from './automation-meta'
 
 const toInput = (a: WorkflowAction): WorkflowActionInput => ({
   type: a.type as WorkflowActionInput['type'],
@@ -44,6 +45,8 @@ export function AutomationsPage() {
   const [runs, setRuns] = useState<WorkflowRun[]>([])
   const [runsLoading, setRunsLoading] = useState(false)
   const [showTestRun, setShowTestRun] = useState(false)
+  const [showAdd, setShowAdd] = useState(false)
+  const [people, setPeople] = useState<ActiveRun[] | null>([])
 
   // Which workflow is open now, so a late answer can't change another one's runs.
   const openKey = `${loc}:${selectedId}`
@@ -158,13 +161,18 @@ export function AutomationsPage() {
     }
   }, [loc])
 
-  // Execution history for the selected workflow.
+  // Who is in the selected workflow now, and its execution history.
   useEffect(() => {
+    setPeople([])
     if (!loc || !selectedId) {
       setRuns([])
       return
     }
     let active = true
+    api
+      .workflowPeople(loc, selectedId)
+      .then((r) => active && setPeople(r.people))
+      .catch(() => active && setPeople(null))
     setRunsLoading(true)
     api
       .workflowRuns(loc, selectedId)
@@ -211,6 +219,32 @@ export function AutomationsPage() {
     }
   }
 
+  /** Who is in it and what it did, after something here changed them. */
+  function reloadRuns(workflowId: string) {
+    if (!loc) return
+    const isOpen = () => openKeyRef.current === `${loc}:${workflowId}`
+    api.workflowPeople(loc, workflowId).then((r) => isOpen() && setPeople(r.people)).catch(() => isOpen() && setPeople(null))
+    api.workflowRuns(loc, workflowId).then((r) => isOpen() && setRuns(r.runs)).catch(() => {})
+  }
+
+  async function addSomeone(workflowId: string, contactId: string) {
+    if (!loc) throw new Error('No sub-account selected')
+    try {
+      await api.addToWorkflow(loc, workflowId, contactId)
+    } finally {
+      reloadRuns(workflowId)
+    }
+  }
+
+  async function stopSomeone(run: ActiveRun) {
+    if (!loc) return
+    try {
+      await api.stopWorkflowRun(loc, run.workflow_id, run.id)
+    } finally {
+      reloadRuns(run.workflow_id)
+    }
+  }
+
   async function createWorkflow(input: NewWorkflow) {
     if (!loc) return
     const r = await api.createWorkflow(loc, input)
@@ -226,6 +260,7 @@ export function AutomationsPage() {
     setWorkflows((prev) => prev.map((w) => (w.id === selected.id ? { ...w, status: next } : w)))
     try {
       await api.updateWorkflow(loc, selected.id, { status: next })
+      reloadRuns(selected.id)
     } catch {
       // revert on failure
       setWorkflows((prev) =>
@@ -234,12 +269,16 @@ export function AutomationsPage() {
     }
   }
 
-  /** Limit the automation to a saved list, or '' for everyone. Saved at once; put back if refused. */
-  async function setTriggerList(listId: string) {
+  /** Limit the automation to a saved list, or '' for everyone. */
+  function setTriggerList(listId: string) {
+    const { listId: _old, ...rest } = selected?.trigger_config ?? {}
+    return saveTriggerConfig(listId ? { ...rest, listId } : rest)
+  }
+
+  /** Saved at once; put back if refused. */
+  async function saveTriggerConfig(triggerConfig: Record<string, unknown>) {
     if (!loc || !selected) return
     const before = selected
-    const { listId: _old, ...rest } = before.trigger_config ?? {}
-    const triggerConfig = listId ? { ...rest, listId } : rest
     setListError(null)
     setWorkflows((prev) => prev.map((w) => (w.id === before.id ? { ...w, trigger_config: triggerConfig } : w)))
     try {
@@ -396,6 +435,18 @@ export function AutomationsPage() {
                     value={typeof selected.trigger_config?.listId === 'string' ? selected.trigger_config.listId : ''}
                     onChange={setTriggerList}
                   />
+                  <label className="mt-3 flex cursor-pointer items-start gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
+                    <input
+                      type="checkbox"
+                      checked={selected.trigger_config?.stopOnReply === true}
+                      onChange={(e) => void saveTriggerConfig(replyStop(selected.trigger_config ?? {}, e.target.checked))}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-brand-600"
+                    />
+                    <span>
+                      <span className="block font-medium text-slate-800">{REPLY_STOP.label}</span>
+                      {REPLY_STOP.hint}
+                    </span>
+                  </label>
                   {listError && <p className="mt-2 text-xs text-red-600">{listError}</p>}
                 </div>
 
@@ -449,7 +500,16 @@ export function AutomationsPage() {
           </div>
 
           {/* Execution history — stacks below builder on mobile, right rail on desktop */}
-          <RunsRail runs={runs} loading={runsLoading} contactName={contactName} />
+          <RunsRail
+            runs={runs}
+            loading={runsLoading}
+            contactName={contactName}
+            people={people}
+            live={selected.status === 'live'}
+            canAdd={selected.status === 'live' && steps.length > 0 && !dirty}
+            onAdd={() => setShowAdd(true)}
+            onStop={stopSomeone}
+          />
         </div>
       ) : (
         <BuilderEmpty onNew={() => setShowNew(true)} />
@@ -460,6 +520,17 @@ export function AutomationsPage() {
       )}
       {showAddStep && (
         <AddStepDialog loc={loc} onCancel={() => setShowAddStep(false)} onAdd={addStep} />
+      )}
+      {showAdd && selected && (
+        <TestRunDialog
+          key={`add:${openKey}`}
+          adding
+          contacts={contacts}
+          workflowName={selected.name}
+          onClose={() => setShowAdd(false)}
+          onPreview={(contactId) => api.previewWorkflow(loc, selected.id, contactId)}
+          onRun={(contactId) => addSomeone(selected.id, contactId)}
+        />
       )}
       {showTestRun && selected && (
         <TestRunDialog

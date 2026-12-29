@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 import { LocationScopedRepo } from './base-repo'
+import { inCharge } from './in-charge'
 import type { Message } from './messages-repo'
 
 export interface ReplyDraft {
@@ -64,10 +65,11 @@ export class ReplyDraftsRepo extends LocationScopedRepo {
    * they wrote. Outdated drafts (the customer wrote again) are left out. Needs review (design/CONTEXT.md).
    */
   listWaitingEverywhere(): Promise<
-    (ReplyDraft & { outdated: boolean; contact_id: string | null; contact_name: string | null; customer_message: string | null })[]
+    (ReplyDraft & { outdated: boolean; contact_id: string | null; contact_name: string | null; customer_message: string | null; in_charge: string | null })[]
   > {
     return this.db.query(
-      `SELECT d.*, false AS outdated, c.contact_id, ct.name AS contact_name, m.body AS customer_message
+      `SELECT d.*, false AS outdated, c.contact_id, ct.name AS contact_name, m.body AS customer_message,
+              ${inCharge('c', 'c.contact_id', 'c.assignee')}
          FROM reply_drafts d
          JOIN conversations c ON c.location_id = d.location_id AND c.id = d.conversation_id
          LEFT JOIN contacts ct ON ct.location_id = c.location_id AND ct.id = c.contact_id

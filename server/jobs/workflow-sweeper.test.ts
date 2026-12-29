@@ -2,11 +2,12 @@ import { startWorkflowSweeper } from './workflow-sweeper'
 
 const INTERVAL = 5000
 
-/** A database with nothing due. Each sweep makes exactly one query: the claim. */
+/** A database with nothing due. Each sweep asks for a due run exactly once, so that claim is what counts as a sweep. */
 function idleDb(onQuery: () => Promise<void> = async () => {}) {
   const db = {
     sweeps: 0,
-    async query<T>(): Promise<T[]> {
+    async query<T>(sql: string): Promise<T[]> {
+      if (!sql.includes('SKIP LOCKED')) return []
       db.sweeps++
       await onQuery()
       return []

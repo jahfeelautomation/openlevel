@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, ChevronDown, Clock, ExternalLink, Globe, MapPin, Plus, Settings2, X } from 'lucide-react'
+import { ArrowLeft, CalendarDays, ChevronDown, Clock, ExternalLink, Globe, MapPin, Plus, Settings2, Sparkles, X } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
@@ -15,7 +15,8 @@ import {
 } from '../../lib/api'
 import { cn, dayKey, formatDayLabel, formatTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
-import { byStart, checkInLine, liveCount, staffChoices, unconfirmed, whyNotSaved, withSaved } from './appointment-meta'
+import { byStart, canGetReady, checkInLine, liveCount, staffChoices, unconfirmed, whyNotSaved, withSaved } from './appointment-meta'
+import { ContactRecap } from '../contacts/ContactRecap'
 import { canCancelRest } from './visit-repeat'
 import { BookingSettingsDialog } from './BookingSettingsDialog'
 import { ChangeTimeDialog } from './ChangeTimeDialog'
@@ -499,6 +500,7 @@ export function CalendarsPage() {
                           contactName={contactName(appt)}
                           onStatus={setStatusOf}
                           team={team}
+                          locationId={loc ?? ''}
                           onPerson={setPersonOf}
                           busy={busy.has(appt.id)}
                           onCancelRest={() => void cancelRestOf(appt)}
@@ -602,7 +604,9 @@ function AppointmentRow({
   busy,
   onChangeTime,
   onCancelRest,
+  locationId,
 }: {
+  locationId: string
   appt: Appointment
   calendar?: Calendar
   contactName?: string
@@ -617,6 +621,8 @@ function AppointmentRow({
   const meta = STATUS_META[appt.status]
   const dimmed = appt.status === 'cancelled' || appt.status === 'no_show'
   const checkIn = checkInLine(appt)
+  const [reading, setReading] = useState(false)
+  const canRead = canGetReady(appt, new Date())
   return (
     <div
       className={cn(
@@ -698,7 +704,18 @@ function AppointmentRow({
             </option>
           ))}
         </select>
-        <div className="flex shrink-0 items-center">
+        <div className="flex flex-wrap items-center justify-end">
+          {canRead && (
+            <button
+              type="button"
+              aria-expanded={reading}
+              onClick={() => setReading(!reading)}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-brand-700 transition-colors hover:bg-slate-100"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Get ready
+            </button>
+          )}
           {canCancelRest(appt) && (
             <button
               type="button"
@@ -719,6 +736,17 @@ function AppointmentRow({
           </button>
         </div>
       </div>
+      {canRead && reading && (
+        <div className="mt-3">
+          <ContactRecap
+            title="Get ready"
+            empty="Nothing is saved about this customer yet."
+            locationId={locationId}
+            contactId={appt.contact_id!}
+            changed={`${appt.status} ${appt.starts_at}`}
+          />
+        </div>
+      )}
     </div>
   )
 }

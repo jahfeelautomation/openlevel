@@ -148,3 +148,23 @@ function mergedText(from: unknown): string | null {
   const parts = [text(was.name), ...list(was.phones).map(phoneLabel), ...list(was.emails)]
   return parts.filter(Boolean).join(', ') || null
 }
+
+/** The timeline and the notes as one list, newest first, as on the website (contact-workspace.ts activityOf). */
+export function activity(
+  first: string,
+  timeline: TimelineEvent[],
+  notes: { id: string; body: string; author: string | null; created_at: string }[],
+): TimelineRow[] {
+  return [
+    ...timeline.map((ev) => timelineRow(ev, first)),
+    ...notes.map((n) => ({
+      id: n.id,
+      title: 'Note',
+      detail: n.body,
+      who: n.author?.trim() ? `By ${n.author.trim()}` : null,
+      at: n.created_at,
+      icon: 'note' as const,
+      recordingOf: null,
+    })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+}

@@ -58,7 +58,7 @@ test('answers an operator message, scoped to the location, returning the reply',
   })
   expect(res.status).toBe(200)
   // the response carries the reply and the (here empty) list of prepared changes
-  expect(await res.json()).toEqual({ reply: 'You have 2 open tasks.', proposals: [] })
+  expect(await res.json()).toEqual({ reply: 'You have 2 open tasks.', proposals: [], sources: [] })
   // the operator (Sonnet) model carried the call
   expect(calls[0]?.model).toBe('claude-sonnet-4-6')
   // the location read was scoped to locA

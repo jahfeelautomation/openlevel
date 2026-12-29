@@ -43,6 +43,7 @@ function fakeClient() {
     startCustomerLeg: vi.fn(async () => ({ sid: 'CA_customer' })),
     hold: vi.fn(async () => undefined),
     transfer: vi.fn(async () => ({ sid: 'CA_third' })),
+    callStatus: vi.fn(async () => 'ringing'),
   }
 }
 
@@ -105,6 +106,46 @@ test('the caller id is the location number when the person has none, and missing
   expect((await json(r)).error).toContain('dialer keys')
 })
 
+// ---- Calls that ring in the app ----
+
+const claimsOf = (token: string) => JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString())
+const send = (ctx: Ctx, who: string, method: string, path: string, body: unknown) =>
+  ctx.as(who).request(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const PUSH_SID = 'CR00000000000000000000000000000000'
+
+test('a phone gets a token that can ring only with Answer calls on and that kind of phone set up', async () => {
+  const ctx = await setup()
+  const voice = async (body: unknown) => claimsOf((await json(await send(ctx, 'tm-1', 'POST', '/token', body))).token).grants.voice
+  vi.stubEnv('DIALCO_TWILIO_PUSH_CREDENTIAL_ANDROID', PUSH_SID)
+  expect(await voice({ platform: 'android' })).toEqual({ outgoing: { application_sid: APP_SID } })
+  await setPhoneFeature(ctx.db, LOC, 'inbound_calls', true, 'own')
+  expect(await voice({ platform: 'android' })).toEqual({ outgoing: { application_sid: APP_SID }, incoming: { allow: true }, push_credential_sid: PUSH_SID })
+  expect(await voice({ platform: 'ios' })).toEqual({ outgoing: { application_sid: APP_SID } })
+  expect(await voice({})).toEqual({ outgoing: { application_sid: APP_SID } })
+})
+
+test('each person chooses whether calls ring their app, for themselves only', async () => {
+  const ctx = await setup()
+  const ringing = async (who: string) => json(await ctx.as(who).request('/ringing'))
+  expect(await ringing('tm-1')).toEqual({ on: false })
+  expect((await send(ctx, 'tm-1', 'PUT', '/ringing', { on: true })).status).toBe(200)
+  expect(await ringing('tm-1')).toEqual({ on: true })
+  expect(await ringing('own')).toEqual({ on: false })
+  await send(ctx, 'tm-1', 'PUT', '/ringing', { on: false })
+  expect(await ringing('tm-1')).toEqual({ on: false })
+})
+
+test('an outsider and the agents login can never have calls ring them, but anyone may turn it off with the dialer off', async () => {
+  const ctx = await setup()
+  await setPhoneFeature(ctx.db, LOC, 'agent_may_call', true, 'own')
+  expect((await send(ctx, 'out', 'PUT', '/ringing', { on: true })).status).toBe(403)
+  expect((await send(ctx, 'agt', 'PUT', '/ringing', { on: true })).status).toBe(403)
+  await send(ctx, 'tm-1', 'PUT', '/ringing', { on: true })
+  await setPhoneFeature(ctx.db, LOC, 'dialer', false, 'own')
+  expect((await send(ctx, 'own', 'PUT', '/ringing', { on: true })).status).toBe(403)
+  expect((await send(ctx, 'tm-1', 'PUT', '/ringing', { on: false })).status).toBe(200)
+})
+
 // ---- The voice URL Twilio calls when someone dials ----
 
 const sign = (url: string, p: Record<string, string>) => createHmac('sha1', TOKEN).update(url + Object.keys(p).sort().map((k) => k + p[k]).join('')).digest('base64')
@@ -147,7 +188,7 @@ test('a dial rings the customer from the person\'s number into a room, saves the
   const ctx = await setup()
   const r = await dial(ctx)
   expect(r.text).toContain(`<Conference startConferenceOnEnter="true" endConferenceOnExit="true" beep="false">ol-${LOC}-${REF}</Conference>`)
-  expect(ctx.tw.startCustomerLeg).toHaveBeenCalledWith({ to: CUSTOMER, from: MINE, room: `ol-${LOC}-${REF}`, statusCallback: `${ORIGIN}/api/public/voice/webhook/twilio/${LOC}` })
+  expect(ctx.tw.startCustomerLeg).toHaveBeenCalledWith({ to: CUSTOMER, from: MINE, room: `ol-${LOC}-${REF}`, statusCallback: `${ORIGIN}${HOOK}/status` })
   expect((await calls(ctx.db))[0]).toMatchObject({ id: REF, direction: 'outbound', from_number: MINE, to_number: CUSTOMER, contact_id: 'c1', placed_by: 'tm-1', external_id: 'CA_customer', status: 'ringing' })
 })
 
@@ -219,6 +260,19 @@ test('a transfer brings in a valid number from the same caller id, and a bad num
   expect(ctx.tw.transfer).toHaveBeenCalledTimes(1)
 })
 
+test('the person who placed a call can see when the customer answers, and nobody else can', async () => {
+  const ctx = await setup()
+  await placed(ctx)
+  const look = async (op: string) => { const r = await ctx.as(op).request(`/calls/${REF}`); return { status: r.status, body: await json(r) } }
+  expect(await look('tm-1')).toEqual({ status: 200, body: { status: 'ringing', answered: false } })
+  ctx.tw.callStatus.mockResolvedValueOnce('in-progress')
+  expect((await look('tm-1')).body).toEqual({ status: 'in-progress', answered: true })
+  expect(ctx.tw.callStatus).toHaveBeenLastCalledWith('CA_customer')
+  expect((await look('own')).status).toBe(404)
+  ctx.tw.callStatus.mockRejectedValueOnce(new ProviderError('twilio', 500))
+  expect((await look('tm-1')).status).toBe(502)
+})
+
 test('a Twilio failure on hold says so plainly, with no secret', async () => {
   const ctx = await setup()
   await placed(ctx)
@@ -234,6 +288,7 @@ test('the conference client sends the documented requests and never leaks the to
   const seen: { url: string; init: RequestInit }[] = []
   const fetchImpl = (async (url: string, init: RequestInit) => {
     seen.push({ url: String(url), init })
+    if (String(url).endsWith('/Calls/CA9.json')) return new Response('{"sid":"CA9","status":"in-progress"}', { status: 200 })
     if (String(url).endsWith('/Calls.json')) return new Response('{"sid":"CA9"}', { status: 201 })
     if (String(url).includes('Conferences.json?')) return new Response('{"conferences":[{"sid":"CF1"}]}', { status: 200 })
     if (String(url).endsWith('/Participants.json') && init.method === 'GET') return new Response('{"participants":[{"call_sid":"CA_customer"},{"call_sid":"CA_agent"}]}', { status: 200 })
@@ -245,6 +300,7 @@ test('the conference client sends the documented requests and never leaks the to
   const body = new URLSearchParams(String(seen[0]!.init.body))
   expect(body.get('Twiml')).toContain('<Conference startConferenceOnEnter="true" endConferenceOnExit="true" beep="false">ol-x</Conference>')
   expect(body.get('StatusCallback')).toBe('https://s.test/cb')
+  expect(await dc.callStatus('CA9')).toBe('in-progress')
   await dc.hold('ol-x', 'CA_customer', true)
   const holdCall = seen.find((s) => s.url.endsWith('/Participants/CA_customer.json'))!
   expect(String(holdCall.init.body)).toBe('Hold=true')

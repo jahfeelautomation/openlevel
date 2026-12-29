@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS operator_locations (
   location_id text REFERENCES locations(id) ON DELETE CASCADE,
   PRIMARY KEY (operator_id, location_id)
 );
+-- Calls to this location ring this person's phone app. Each person turns it on for themselves (workflows/inbound-calls).
+ALTER TABLE operator_locations ADD COLUMN IF NOT EXISTS rings_app boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS contacts (
   id            text PRIMARY KEY,
@@ -200,6 +202,7 @@ ALTER TABLE messages ADD COLUMN IF NOT EXISTS send_key text;
 CREATE UNIQUE INDEX IF NOT EXISTS messages_send_key ON messages(location_id, send_key);
 -- The inbox looks up the newest message of every conversation.
 CREATE INDEX IF NOT EXISTS messages_by_conversation ON messages(location_id, conversation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS messages_by_contact ON messages(location_id, contact_id, created_at DESC);
 
 -- Who recorded what happened to an unconfirmed send, and when.
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS resolved_by text;
@@ -280,6 +283,17 @@ CREATE INDEX IF NOT EXISTS contact_tasks_by_contact
   ON contact_tasks(location_id, contact_id, completed_at, due_at);
 CREATE INDEX IF NOT EXISTS contact_tasks_by_location
   ON contact_tasks(location_id, completed_at, due_at);
+
+-- The recap of a contact: who they are, what happened, what is next. Each line keeps the records it came from.
+-- `read_hash` is a fingerprint of what was read, so the page can say when something changed since.
+-- See workflows/contact-recap/CONTEXT.md.
+CREATE TABLE IF NOT EXISTS contact_recaps (
+  contact_id  text PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  lines       jsonb NOT NULL,
+  read_hash   text NOT NULL,
+  written_at  timestamptz NOT NULL DEFAULT now()
+);
 
 -- Opportunities (slice 2): pipelines -> ordered stages -> opportunity cards.
 
@@ -371,6 +385,8 @@ CREATE TABLE IF NOT EXISTS appointments (
 );
 CREATE INDEX IF NOT EXISTS appointments_by_time
   ON appointments(location_id, starts_at);
+CREATE INDEX IF NOT EXISTS appointments_by_contact
+  ON appointments(location_id, contact_id, starts_at);
 -- One LIVE appointment per calendar per exact start instant. This is the
 -- database-level guarantee behind the public booking widget's double-book guard:
 -- two visitors who race for the same time both pass the in-request slot snapshot
@@ -391,6 +407,8 @@ ALTER TABLE appointments ADD COLUMN IF NOT EXISTS left_at timestamptz;
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS assignee text REFERENCES operators(id) ON DELETE SET NULL;
 -- The visits of one repeat share an id. A single visit has none.
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS series_id text;
+-- The start time its recap was last prepared for. A visit moved to another time is prepared again.
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS prepared_for timestamptz;
 CREATE INDEX IF NOT EXISTS appointments_by_series
   ON appointments(location_id, series_id) WHERE series_id IS NOT NULL;
 
@@ -478,7 +496,8 @@ CREATE INDEX IF NOT EXISTS actions_by_workflow
 
 -- One row per workflow enrollment (workflow x contact x trigger occurrence).
 -- The runner writes this: it is the honest execution record the UI shows. status
--- moves running -> waiting (paused on a wait step) -> completed | failed. steps is
+-- moves running -> waiting (paused on a wait step) -> completed | failed | stopped (they
+-- replied, someone took them out, or a merge). steps is
 -- an append-only log of per-action results: [{position,type,status,detail}].
 CREATE TABLE IF NOT EXISTS workflow_runs (
   id           text PRIMARY KEY,
@@ -513,6 +532,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_by_event
 CREATE INDEX IF NOT EXISTS runs_due
   ON workflow_runs((COALESCE(resume_at, claim_expires_at)))
   WHERE next_position IS NOT NULL AND status IN ('waiting', 'running');
+-- Who put this contact in by hand. Empty when something that happened started the run.
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS added_by text REFERENCES operators(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS runs_active_by_contact
+  ON workflow_runs(location_id, contact_id) WHERE status IN ('waiting', 'running');
 
 -- Sites & Funnels (slice 8): a funnel is an ordered set of hosted pages (steps).
 -- The opt_in step's public form captures a lead -> contact -> contact_created.
@@ -1026,6 +1049,8 @@ CREATE INDEX IF NOT EXISTS social_posts_by_schedule
   ON social_posts(location_id, status, scheduled_at);
 -- Hosted image attached to the post (IG requires one; FB posts it as a photo).
 ALTER TABLE social_posts ADD COLUMN IF NOT EXISTS media_url text;
+-- Why a scheduled post did not go out. Set only while status is 'failed'.
+ALTER TABLE social_posts ADD COLUMN IF NOT EXISTS problem text;
 
 CREATE TABLE IF NOT EXISTS social_post_targets (
   id          text PRIMARY KEY,
@@ -1236,8 +1261,19 @@ CREATE TABLE IF NOT EXISTS calls (
 );
 CREATE INDEX IF NOT EXISTS calls_by_location
   ON calls(location_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS calls_by_contact
+  ON calls(location_id, contact_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS calls_external_dedup
   ON calls(location_id, provider, external_id) WHERE external_id IS NOT NULL;
+-- What was said on a call, a sentence at a time, until the call is over and it becomes calls.transcript
+-- (workflows/call-words/CONTEXT.md). `place` is the provider's own order.
+CREATE TABLE IF NOT EXISTS call_lines (
+  call_id text NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
+  place   int NOT NULL,
+  who     text NOT NULL CHECK (who IN ('customer','business')),
+  words   text NOT NULL,
+  PRIMARY KEY (call_id, place)
+);
 
 -- Mobile App Push Tokens (slice 53): Stores device push tokens for Expo notifications
 CREATE TABLE IF NOT EXISTS push_tokens (
@@ -1550,3 +1586,21 @@ CREATE TABLE IF NOT EXISTS call_follow_ups (
 );
 CREATE INDEX IF NOT EXISTS call_follow_ups_waiting
   ON call_follow_ups(location_id, created_at DESC) WHERE status = 'waiting';
+-- A suggestion can also come from a conversation: the messages from read_from to read_to, where last_message_id is the
+-- customer's latest one. If the customer writes again before a person decides, a new suggestion replaces this one.
+ALTER TABLE call_follow_ups ALTER COLUMN call_id DROP NOT NULL;
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS conversation_id text REFERENCES conversations(id) ON DELETE CASCADE;
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS last_message_id text REFERENCES messages(id) ON DELETE CASCADE;
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS read_from timestamptz;
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS read_to timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS call_follow_ups_last_message ON call_follow_ups(last_message_id);
+CREATE INDEX IF NOT EXISTS call_follow_ups_conversation ON call_follow_ups(conversation_id);
+ALTER TABLE call_follow_ups DROP CONSTRAINT IF EXISTS call_follow_ups_one_source;
+ALTER TABLE call_follow_ups ADD CONSTRAINT call_follow_ups_one_source
+  CHECK ((call_id IS NULL) <> (conversation_id IS NULL) AND (conversation_id IS NULL) = (last_message_id IS NULL));
+ALTER TABLE call_follow_ups DROP CONSTRAINT IF EXISTS call_follow_ups_status_check;
+ALTER TABLE call_follow_ups ADD CONSTRAINT call_follow_ups_status_check
+  CHECK (status IN ('waiting','approved','dismissed','nothing','replaced'));
+-- Values for the location's own fields: suggested as [{key, value, quote}], approved as {key: value}.
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS fields jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE call_follow_ups ADD COLUMN IF NOT EXISTS approved_fields jsonb;

@@ -12,6 +12,7 @@ const digits = (text: string) => text.replace(/\D/g, '')
 
 /** +16025550100 as (602) 555-0100; anything that is not a US number as it is. */
 export function phoneLabel(phone: string): string {
+  if (/^\s*\+(?!1)/.test(phone)) return phone
   const us = digits(phone).replace(/^1(?=\d{10}$)/, '')
   return us.length === 10 ? `(${us.slice(0, 3)}) ${us.slice(3, 6)}-${us.slice(6)}` : phone
 }

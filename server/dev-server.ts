@@ -7,6 +7,7 @@ import type { SiteStatsSource } from './lib/site-stats'
 import { PgliteDatabase } from './db/pglite-database'
 import { type AppDeps, createApp } from './index'
 import { type ClaudeClient, handleAgentReply } from './jobs/agent-reply'
+import type { AnthropicResponse } from './lib/anthropic'
 import { suggestFollowUp } from './jobs/call-follow-up'
 import { handleNotify } from './jobs/notify'
 import { dispatchWorkflowEvent } from './jobs/workflow-dispatcher'
@@ -15,6 +16,8 @@ import { type PushSender, sendExpoPush } from './notifications/expo-push'
 import type { Notify } from './notifications/people-alerts'
 import { runWorkflow } from './jobs/workflow-runner'
 import { startNotifySweeper } from './jobs/notify-sweeper'
+import { publishDuePosts } from './lib/social/post-due'
+import { prepareMeetings } from './jobs/meeting-prep'
 import { sendReminders } from './notifications/reminders'
 import { sendSnoozed } from './notifications/snooze'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
@@ -40,17 +43,67 @@ import { ProviderError } from './lib/provider-call'
 
 const SCHEMA = readFileSync(fileURLToPath(new URL('../db/schema.sql', import.meta.url)), 'utf8')
 
+/** The Assistant's stand-in: picks one look-up by the words in the question, then repeats what it found with its source tags. */
+const demoAssistant = (messages: { role: string; content: unknown }[]): AnthropicResponse => {
+  const use = (name: string, input: Record<string, unknown>): AnthropicResponse => ({ stopReason: 'tool_use', content: [{ type: 'tool_use', id: `dev-${name}`, name, input }] })
+  const say = (text: string): AnthropicResponse => ({ stopReason: 'end_turn', content: [{ type: 'text', text: `Demo: ${text}` }] })
+  const at = messages.findLastIndex((m) => typeof m.content === 'string')
+  const ask = String(messages[at]?.content ?? '')
+  const found = messages.slice(at + 1).flatMap((m) => (m.role === 'user' && Array.isArray(m.content) ? m.content : [])).map((b) => String((b as { content?: unknown }).content ?? ''))
+  const text = /^text (\w+)[:,]? (.+)$/i.exec(ask)
+  if (!found.length) {
+    if (text) return use('search_contacts', { query: text[1] })
+    if (/waiting|reply/i.test(ask)) return use('list_waiting_replies', {})
+    if (/quiet/i.test(ask)) return use('list_quiet_deals', {})
+    if (/owe|invoice|paid/i.test(ask)) return use('list_invoices', {})
+    if (/call/i.test(ask)) return use('list_calls', {})
+    return use('search_contacts', { query: 'Sam' })
+  }
+  const id = /\[id=([^\]]+)\]/.exec(found[0]!)?.[1]
+  if (text) return found.length === 1 && id ? use('send_text', { contactId: id, body: text[2] }) : say('I prepared that text. Confirm it to send.')
+  if (/ match(es)? for /.test(found[0]!) && found.length === 1 && id) return use('get_contact_history', { contactId: id })
+  const lines = found.at(-1)!.split('\n').filter((l) => /\[r\d+\]/.test(l)).slice(0, 3)
+  return say(lines.length ? `here is what I found.\n${lines.map((l) => l.replace(/ ?\[id=[^\]]*\]/g, '')).join('\n')}` : 'I found nothing for that.')
+}
+
+/** One made-up value per field, each quoting the same real words, so the demo shows every kind of field. */
+function demoFields(tools: Parameters<ClaudeClient['createMessage']>[0]['tools'], quote: string) {
+  const asked = tools?.[0]?.input_schema.properties.fields as { description?: string } | undefined
+  return [...(asked?.description ?? '').matchAll(/^(\S+) = .* \((one of: ([^/)]*)[^)]*|[^)]*)\)$/gm)].map(([, key, kind, first]) => ({
+    key,
+    value: first?.trim() || { 'yes or no': 'yes', 'a number': '2', 'YYYY-MM-DD': new Date().toISOString().slice(0, 10) }[kind!] || `Demo: ${quote.slice(0, 40)}`,
+    quote,
+  }))
+}
+
 const devClaude: ClaudeClient = {
-  // The engine speaks createMessage now. Apart from the call suggestion, this stub never emits tool_use, so the
-  // tool loop returns its single text block — a canned, clearly-marked reply that
-  // echoes the customer's latest message. Real Anthropic + tools run in prod.
-  createMessage: async ({ messages, toolChoice }) => {
+  // Stands in for the call suggestion, the recap and the Assistant, which really look things up here. Anything else gets
+  // a canned reply that echoes the customer's latest message. Real Anthropic + tools run in prod.
+  createMessage: async ({ messages, toolChoice, tools }) => {
+    if (tools?.some((t) => t.name === 'get_contact_history')) return demoAssistant(messages)
     if (toolChoice === 'suggest_follow_up') {
-      const words = /<call>\s*([\s\S]*?)\s*<\/call>/.exec(String(messages[0]?.content))?.[1] ?? ''
+      const shown = String(messages[0]?.content)
+      const words = [...shown.matchAll(/^(?:Customer|User): (.*)$/gm)].at(-1)?.[1] ?? /<call>\s*([\s\S]*?)\s*<\/call>/.exec(shown)?.[1] ?? ''
       const first = words.split(/(?<=[.?!])\s/)[0] ?? ''
       const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-      const input = { note: `Demo note: ${first}`, next_step: 'Call them back', due_on: tomorrow, quote: first }
+      const input = { note: `Demo note: ${first}`, next_step: 'Call them back', due_on: tomorrow, quote: first, fields: demoFields(tools, first) }
       return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input }] }
+    }
+    if (toolChoice === 'fill_fields') {
+      const said = [...String(messages[0]?.content).matchAll(/^(?:Note|\w+ from the customer), [^:]*: (.*)$/gm)].at(-1)?.[1] ?? ''
+      return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input: { fields: demoFields(tools, said) } }] }
+    }
+    if (toolChoice === 'read_card') {
+      const input = { name: 'Dana Cole', phone: '(404) 555-0190', email: 'dana@coleroofing.example', company: 'Cole Roofing', other: ['Cole Roofing (demo, not read from your photo)', 'Owner'] }
+      return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input }] }
+    }
+    if (toolChoice === 'write_recap') {
+      // Repeats records word for word, so every line on the demo page really is in its source.
+      const records = [...String(messages[0]?.content).matchAll(/^\[(\d+)\] (.*)$/gm)].map((m) => ({ n: Number(m[1]), words: m[2]! }))
+      const pick = (part: string, like: RegExp, most: number) =>
+        records.filter((r) => like.test(r.words)).slice(0, most).map((r) => ({ part, text: `Demo: ${r.words.slice(0, 140)}`, sources: [r.n] }))
+      const lines = [...pick('who', /^Customer:/, 1), ...pick('happened', /^(Text|Email|Message|Note|The customer called)/, 3), ...pick('next', /^(Open task|Upcoming)/, 2)]
+      return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input: { lines } }] }
     }
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')
     const ask = typeof lastUser?.content === 'string' ? lastUser.content.trim() : ''
@@ -158,6 +211,28 @@ async function prerunWelcomeWorkflow(db: PgliteDatabase): Promise<void> {
   }
 }
 
+/** An open deal nobody has been in touch about, so Today and the board have one to show. */
+async function addQuietDeal(db: PgliteDatabase): Promise<void> {
+  await db.query(
+    `INSERT INTO contacts (id, location_id, name, phones, created_at)
+     VALUES ('dev_quiet','loc_alex','Morgan Bell','{+14045550161}', now() - interval '12 days')`,
+  )
+  await db.query(
+    `INSERT INTO opportunities (id, location_id, pipeline_id, stage_id, contact_id, name, value_cents, created_at)
+     SELECT 'dev_quiet','loc_alex', s.pipeline_id, s.id, 'dev_quiet', '17 Linden St', 1850000, now() - interval '12 days'
+       FROM pipeline_stages s WHERE s.location_id = 'loc_alex' ORDER BY s.position LIMIT 1`,
+  )
+}
+
+/** A teammate who looks after the quiet deal's contact, so Just me and My team show different work. No one can sign in as them. */
+async function addTeammate(db: PgliteDatabase): Promise<void> {
+  await db.query(
+    "INSERT INTO operators (id, email, name, role, password_hash) VALUES ('dev_al','al@example.test','Al Rivera','member','no sign-in')",
+  )
+  await db.query("INSERT INTO operator_locations (operator_id, location_id) VALUES ('dev_al','loc_alex')")
+  await db.query("UPDATE contacts SET owner_id = 'dev_al' WHERE id = 'dev_quiet'")
+}
+
 /** Alerts fill the bell here but never leave this machine, unless DEV_REAL_ALERTS=1 sends them to phones signed in here. */
 const phones: PushSender =
   process.env.DEV_REAL_ALERTS === '1'
@@ -175,12 +250,16 @@ async function main() {
 
   await seedDatabase(db)
   await prerunWelcomeWorkflow(db)
+  await addQuietDeal(db)
+  await addTeammate(db)
   for (const call of await db.query<{ id: string }>("SELECT id FROM calls WHERE location_id = 'loc_alex' AND transcript <> ''")) {
     await suggestFollowUp({ db, claude: devClaude }, { locationId: 'loc_alex', callId: call.id })
   }
   const notify: Notify = (alert) => handleNotify({ db, push: phones }, { alert })
   startWorkflowSweeper({ db, notify })
   startNotifySweeper([() => sendReminders({ db, push: phones }), () => sendSnoozed({ db, push: phones })])
+  startNotifySweeper([() => publishDuePosts({ db, notify })])
+  startNotifySweeper([() => prepareMeetings({ db, claude: devClaude })])
 
   const app = createApp({
     db,
@@ -204,6 +283,7 @@ async function main() {
     onInbound: async (e) => {
       await handleAgentReply({ db, claude: devClaude, sendMessage: devSendMessage, notify }, e)
       await handleNotify({ db, push: phones }, { event: inboundMessageEvent(e) })
+      await suggestFollowUp({ db, claude: devClaude }, { locationId: e.locationId, conversationId: e.conversationId, messageId: e.messageId })
     },
   })
 

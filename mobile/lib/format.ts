@@ -14,6 +14,16 @@ export function ago(iso: string, now = new Date()): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
+/** How long ago, in the website's words, for use inside a sentence (src/lib/utils.ts). */
+export function sinceText(at: string, now = new Date()): string {
+  const mins = Math.max(0, Math.round((+now - Date.parse(at)) / 60_000))
+  if (mins < 60) return mins <= 1 ? 'just now' : `${mins} minutes ago`
+  const hours = Math.round(mins / 60)
+  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`
+  const days = Math.round(hours / 24)
+  return days === 1 ? 'yesterday' : `${days} days ago`
+}
+
 export function dayLabel(iso: string, now = new Date()): string {
   const date = new Date(iso)
   const near = { '0': 'Today', '1': 'Tomorrow', '-1': 'Yesterday' }[String(daysFrom(date, now))]
@@ -37,7 +47,7 @@ export function money(cents: number | string | null | undefined): string {
 
 /** 21:00 as 9:00 PM. */
 export function clockLabel(clock: string): string {
-  const [hour, minute] = clock.split(':').map(Number)
+  const [hour = 0, minute = 0] = clock.split(':').map(Number)
   return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`
 }
 
@@ -46,3 +56,6 @@ export function leadLabel(minutes: number): string {
   const count = minutes / (size as number)
   return `${count} ${unit}${count === 1 ? '' : 's'}`
 }
+
+/** "1 like", "2 likes"; give the plural when it is not just an s. */
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`

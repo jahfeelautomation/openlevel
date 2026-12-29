@@ -15,12 +15,15 @@ const contactLabel = (c: Contact): string =>
 type Plan =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'ready'; steps: WorkflowPreviewStep[]; listNotice: string | null }
+  | { status: 'ready'; steps: WorkflowPreviewStep[]; listNotice: string | null; sending: boolean }
 
 /**
  * Pick a contact to see what the saved steps would do for them. Picking one only
  * starts a dry run, which changes nothing. A real run needs its own click on Run
  * for real, after the dry run. It works on drafts too.
+ *
+ * With `adding`, the same steps are shown first and the button puts them in the live automation instead. The
+ * server lets nobody in twice, so after a lost answer it is safe to press again.
  */
 export function TestRunDialog({
   contacts,
@@ -28,17 +31,23 @@ export function TestRunDialog({
   onClose,
   onPreview,
   onRun,
+  adding = false,
+  person,
 }: {
+  adding?: boolean
+  /** Already chosen, as on a contact's own page. */
+  person?: Contact
   contacts: Contact[]
   workflowName: string
   onClose: () => void
   /** The steps, and whether the automation's saved list would let it start for them. */
-  onPreview: (contactId: string) => Promise<{ steps: WorkflowPreviewStep[]; listNotice: string | null }>
+  onPreview: (contactId: string) => Promise<{ steps: WorkflowPreviewStep[]; listNotice: string | null; sending: boolean }>
   /** Rejects if the run can't be confirmed. It may still have happened. */
   onRun: (contactId: string) => Promise<void>
 }) {
   const [q, setQ] = useState('')
   const [picked, setPicked] = useState<Contact | null>(null)
+  const [refused, setRefused] = useState<string | null>(null)
   const [plan, setPlan] = useState<Plan>({ status: 'loading' })
   const [real, setReal] = useState<'idle' | 'running' | 'unconfirmed'>('idle')
 
@@ -59,16 +68,22 @@ export function TestRunDialog({
     setPicked(contact)
     setPlan({ status: 'loading' })
     try {
-      const { steps, listNotice } = await onPreview(contact.id)
-      if (mine === request.current) setPlan({ status: 'ready', steps, listNotice })
+      const { steps, listNotice, sending } = await onPreview(contact.id)
+      if (mine === request.current) setPlan({ status: 'ready', steps, listNotice, sending })
     } catch {
       if (mine === request.current) setPlan({ status: 'failed' })
     }
   }
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it opens
+  useEffect(() => {
+    if (person) void dryRun(person)
+  }, [])
+
   function back() {
     request.current++
     setPicked(null)
+    setRefused(null)
   }
 
   async function runForReal() {
@@ -76,11 +91,16 @@ export function TestRunDialog({
     started.current = true
     const mine = request.current
     setReal('running')
+    setRefused(null)
     try {
       await onRun(picked.id)
       if (mine === request.current) onClose()
-    } catch {
-      if (mine === request.current) setReal('unconfirmed')
+    } catch (e) {
+      if (mine !== request.current) return
+      if (!adding) return setReal('unconfirmed')
+      started.current = false
+      setReal('idle')
+      setRefused(e instanceof Error && e.message ? e.message : 'They were not added. Try again.')
     }
   }
 
@@ -104,7 +124,7 @@ export function TestRunDialog({
         className="flex max-h-[80vh] w-full max-w-md flex-col rounded-xl border border-slate-200 bg-white shadow-xl"
       >
         <div className="border-b border-slate-100 px-5 py-4">
-          <h2 className="text-base font-semibold text-slate-900">Dry run</h2>
+          <h2 className="text-base font-semibold text-slate-900">{adding ? 'Add someone' : 'Dry run'}</h2>
           <p className="mt-0.5 text-xs text-slate-500">
             {picked ? 'What ' : 'Pick a contact to see what '}
             <span className="font-medium text-slate-700">{workflowName}</span> would do
@@ -114,7 +134,7 @@ export function TestRunDialog({
                 for <span className="font-medium text-slate-700">{contactLabel(picked)}</span>
               </>
             )}
-            . A dry run changes nothing and sends nothing.
+            {adding ? '. Nothing happens until you press Add.' : '. A dry run changes nothing and sends nothing.'}
           </p>
         </div>
 
@@ -133,7 +153,7 @@ export function TestRunDialog({
                 </Button>
               </div>
             )}
-            {plan.status === 'ready' && plan.listNotice && (
+            {plan.status === 'ready' && plan.listNotice && !adding && (
               <p data-testid="list-notice" className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
                 {plan.listNotice}
               </p>
@@ -189,16 +209,27 @@ export function TestRunDialog({
             {"We couldn't confirm the run. It may have started. Check Recent runs before you run it again. If it isn't there, refresh the page and look again."}
           </p>
         )}
-        {picked && plan.status === 'ready' && plan.steps.length > 0 && real !== 'unconfirmed' && (
+        {refused && <p role="alert" className="border-t border-rose-100 bg-rose-50 px-5 py-3 text-xs text-rose-700">{refused}</p>}
+        {adding && picked && plan.status === 'ready' && (
           <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-            <span className="font-medium text-slate-700">Run for real</span> uses the saved steps. It
-            adds tags and logs messages on the timeline, without sending them. After a wait, it
-            keeps going, even if the automation is a draft.
+            It starts at step 1 right away.{' '}
+            {plan.sending
+              ? 'Its texts and emails really go to this person.'
+              : 'Automation sending is off, so its texts and emails are written on the timeline, not sent.'}
+          </p>
+        )}
+        {!adding && picked && plan.status === 'ready' && plan.steps.length > 0 && real !== 'unconfirmed' && (
+          <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+            <span className="font-medium text-slate-700">Run for real</span> uses the saved steps.{' '}
+            {plan.sending
+              ? 'Sending is on, so its texts and emails really go to this person.'
+              : 'It adds tags and logs messages on the timeline, without sending them.'}{' '}
+            After a wait, it keeps going, even if the automation is a draft.
           </p>
         )}
 
         <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3.5">
-          {picked && real === 'idle' && (
+          {picked && !person && real === 'idle' && (
             <Button type="button" variant="ghost" size="sm" onClick={back}>
               Back
             </Button>
@@ -207,8 +238,8 @@ export function TestRunDialog({
             Close
           </Button>
           {picked && plan.status === 'ready' && plan.steps.length > 0 && real !== 'unconfirmed' && (
-            <Button type="button" variant="danger" size="sm" onClick={runForReal} disabled={real === 'running'}>
-              {real === 'running' ? 'Running…' : 'Run for real'}
+            <Button type="button" variant={adding ? 'brand' : 'danger'} size="sm" onClick={runForReal} disabled={real === 'running'}>
+              {adding ? (real === 'running' ? 'Adding…' : 'Add') : real === 'running' ? 'Running…' : 'Run for real'}
             </Button>
           )}
         </div>

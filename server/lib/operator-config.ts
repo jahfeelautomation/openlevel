@@ -15,9 +15,14 @@
  * place. Two modes: read-only (slice 1) and approve-first writes (slice 2).
  */
 
+import { safeTimezone } from '../notifications/settings'
+import { dayAndTime } from './contact-recap'
+
 export interface OperatorPromptOpts {
   /** false = read-only (look up, change nothing); true = approve-first writes. */
   allowWrites: boolean
+  /** The moment of asking, so "today" and "tomorrow at 2" mean something. */
+  now?: Date
 }
 
 export function buildOperatorSystemPrompt(opts: OperatorPromptOpts): string {
@@ -41,12 +46,28 @@ export function buildOperatorSystemPrompt(opts: OperatorPromptOpts): string {
     'Ground every answer in real data: never invent contacts, appointments, prices, tasks, opportunities, or availability. Look them up with your tools first, then answer. If a tool returns nothing, say so plainly rather than guessing.',
   )
 
+  // --- the clock ---
+  if (opts.now) {
+    const at = opts.now.toISOString()
+    parts.push(
+      `It is now ${dayAndTime(at)} in the business's time zone, ${safeTimezone()} (${at}). Days and times from your tools are in that time zone unless they end in Z. ` +
+        'When the operator says a day or a time, they mean that time zone; work out the exact moment before you book anything.',
+    )
+  }
+
+  // --- where each fact came from: the tags become links under the answer ---
+  parts.push(
+    'Records from your tools start with a tag like [r3]. Right after each fact in your answer, put the tag of the record it came from, exactly as it was given. ' +
+      'Only use tags your tools gave you while answering this message, and never put a tag on something a record does not say. ' +
+      'The operator never sees the tags; they see links to those records under your answer. So never mention tags or ids in your sentences.',
+  )
+
   // --- mode clause: the write gate, stated to the model ---
   if (opts.allowWrites) {
     parts.push(
       'When the operator asks you to make a change — book an appointment, tag a contact, create a task, move a deal, or text a customer — do not do it silently. Propose the specific action and ask the operator to confirm it first; only act once they confirm. ' +
         'You can text a customer, but it is approve-first like every change: draft the message, then wait for the operator to confirm before it is sent, and never claim a text has gone out until they have confirmed it. You look up the phone number yourself from the contact — never ask the operator for one or make one up. ' +
-        'You can never touch money (charges, refunds, payouts) — that is not yours to do, ever.',
+        'You can read invoices and say what is owed, but you can never touch money (charges, refunds, payouts) or change an invoice — that is not yours to do, ever.',
     )
   } else {
     parts.push(

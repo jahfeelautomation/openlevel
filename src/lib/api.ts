@@ -2,6 +2,7 @@
 // (Vite proxies to the backend in dev) and send the session cookie.
 
 import type { BulkChange, BulkCounts } from '../features/contacts/bulk-contacts'
+import type { Answering, SwitchId } from '../features/settings/phone-setup'
 import type { ImportRow } from './csv'
 
 export class ApiError extends Error {
@@ -110,6 +111,27 @@ export interface OptOut {
 }
 
 /** Someone with access to a location, as the owner picker sees them. */
+export type PhoneSwitches = { switches: Record<SwitchId, { on: boolean }> }
+export interface TextingRules { settings: { hours: { from: number; until: number }; helpMessage: string | null } }
+export interface PhoneNumber { id: string; e164: string; twilio_sid: string | null; label: string | null; operator_id: string | null; source: string }
+export interface FoundNumber { e164: string; locality: string | null; region: string | null }
+/** A request to move a number from another phone company to Twilio. */
+export interface NumberMove {
+  id: string
+  numbers: string[]
+  status: 'draft' | 'submitted' | 'in_review' | 'completed' | 'rejected' | 'canceled'
+  note: string | null
+}
+export interface NumberMoveDraft {
+  numbers: string[]
+  customerName: string
+  customerType: 'Business' | 'Individual'
+  notificationEmails: string[]
+  carrierName?: string
+  targetPortInDate?: string
+  note?: string
+}
+
 export interface TeamMember {
   id: string
   name: string | null
@@ -445,6 +467,8 @@ export interface Unanswered {
   contact_name: string | null
   last_message: string | null
   last_message_at: string
+  /** The teammate who has it, or null for nobody. */
+  in_charge?: string | null
 }
 
 /** One message found by its words (workflows/message-search). */
@@ -465,22 +489,47 @@ export interface WaitingDraft extends ReplyDraft {
   contact_id: string | null
   contact_name: string | null
   customer_message: string | null
+  /** The teammate who has it, or null for nobody. */
+  in_charge?: string | null
 }
 
-/** A note and next step suggested from a call, waiting on a person (Needs review). */
+/** A value for one of the business's own fields, with the customer's words behind it. */
+interface FieldSuggestion extends Pick<CustomField, 'key' | 'label' | 'type' | 'options'> {
+  value: string | number | boolean
+  quote: string
+}
+
+/** One on a suggestion in Needs review. `now` is what the field holds today. */
+export interface SuggestedField extends FieldSuggestion {
+  now: unknown
+}
+
+/** One found in what was said before, for a field that is empty. */
+export interface FoundField extends FieldSuggestion {
+  source: string
+  at: string
+}
+
+/** A note, next step and field values suggested from a call or a conversation, waiting on a person (Needs review). */
 export interface CallFollowUp {
   id: string
   contact_id: string
   contact_name: string | null
-  call_id: string
+  source: 'call' | 'messages'
+  call_id: string | null
+  conversation_id: string | null
   direction: string
+  /** When the call was, or the last message that was read. */
   called_at: string
   note: string | null
   next_step: string | null
   /** YYYY-MM-DD */
   due_on: string | null
   quote: string | null
+  fields: SuggestedField[]
   words: string
+  /** The teammate who has it, or null for nobody. */
+  in_charge?: string | null
 }
 
 /** One turn of the operator↔assistant chat (OpenLevel's "AI front door").
@@ -500,6 +549,30 @@ export interface ProposedAction {
   verb: string
   params: Record<string, unknown>
   summary: string
+}
+
+/** A record a recap line came from (workflows/contact-recap/CONTEXT.md). */
+export interface RecapSource {
+  kind: 'details' | 'message' | 'call' | 'note' | 'task' | 'deal' | 'appointment' | 'invoice'
+  id: string
+  conversation_id?: string
+  /** The contact it belongs to, when the source is shown away from that contact's page. */
+  contact_id?: string
+  label: string
+  at: string | null
+}
+
+export interface RecapLine {
+  part: 'who' | 'happened' | 'next'
+  text: string
+  sources: RecapSource[]
+}
+
+export interface Recap {
+  lines: RecapLine[]
+  written_at: string
+  /** False when something about the contact changed after it was written. */
+  fresh: boolean
 }
 
 export interface TimelineEvent {
@@ -596,8 +669,19 @@ export interface Opportunity {
   assignee: string | null
   /** Why it was lost, when a person gave a reason. Only set while the status is lost. */
   lost_reason?: string | null
+  /** The last contact, when an open deal has gone quiet. */
+  quiet_since?: string | null
   created_at: string
   updated_at: string
+}
+
+/** An open deal nobody has been in touch about. */
+export interface QuietDeal extends Opportunity {
+  contact_id: string
+  contact_name: string | null
+  quiet_since: string
+  /** The teammate who has it, or null for nobody. */
+  in_charge?: string | null
 }
 
 export interface NewOpportunity {
@@ -694,6 +778,8 @@ export interface Appointment {
   /** Who is doing the visit. */
   assignee: string | null
   assignee_name?: string | null
+  /** The teammate who has it, or null for nobody. */
+  in_charge?: string | null
 }
 
 export interface NewAppointment {
@@ -848,7 +934,7 @@ export interface WorkflowActionInput {
   config?: Record<string, unknown>
 }
 
-export type WorkflowRunStatus = 'running' | 'waiting' | 'completed' | 'failed'
+export type WorkflowRunStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'stopped'
 
 export interface WorkflowRunStep {
   position: number
@@ -876,6 +962,23 @@ export interface WorkflowRun {
   steps: WorkflowRunStep[]
   started_at: string
   finished_at: string | null
+}
+
+/** Someone in an automation now, or an automation someone is in now. */
+export interface ActiveRun {
+  id: string
+  workflow_id: string
+  workflow_name: string
+  contact_id: string | null
+  contact_name: string | null
+  status: WorkflowRunStatus
+  started_at: string
+  /** When its next step is due, while it waits. */
+  resume_at: string | null
+  /** The automation was turned off, so nothing happens until it is on again. */
+  paused: boolean
+  /** The teammate who added them; null when something that happened did. */
+  added_by_name: string | null
 }
 
 export interface SiteStatsRow {
@@ -1828,7 +1931,7 @@ export type SocialPlatform =
   | 'tiktok'
   | 'x'
   | 'youtube'
-export type SocialPostStatus = 'draft' | 'scheduled' | 'published'
+export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed'
 
 export interface SocialAccount {
   id: string
@@ -1861,6 +1964,8 @@ export interface SocialPostRow {
   status: SocialPostStatus
   scheduled_at: string | null
   published_at: string | null
+  /** Why it did not go out, while status is 'failed'. */
+  problem: string | null
   created_at: string
   updated_at: string
 }
@@ -2181,6 +2286,10 @@ export const api = {
     req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/merge`, { method: 'POST', body: JSON.stringify({ fromId }) }),
   contact: (loc: string, id: string) =>
     req<{ contact: Contact; timeline: TimelineEvent[]; opt_outs?: OptOut[]; referrals?: Referrals }>(`/loc/${loc}/contacts/${id}`),
+  contactRecap: (loc: string, id: string) =>
+    req<{ recap: Recap | null; canWrite: boolean }>(`/loc/${loc}/contacts/${id}/recap`),
+  writeContactRecap: (loc: string, id: string) =>
+    req<{ recap: Recap }>(`/loc/${loc}/contacts/${id}/recap`, { method: 'POST' }),
   // Archived (soft-deleted) contacts — the "Archived" view, newest-archived first.
   archivedContacts: (loc: string) =>
     req<{ contacts: Contact[] }>(`/loc/${loc}/contacts/archived`),
@@ -2352,6 +2461,9 @@ export const api = {
     req<{ ok: true }>(`/loc/${loc}/custom-fields/${id}`, { method: 'DELETE' }),
   /** Set (or, with null, clear) one custom-field value on a contact. The value is
    *  coerced server-side by the field's declared type. */
+  /** Looks for values of a contact's empty fields in past messages, calls and notes. Saves nothing. */
+  findContactFields: (loc: string, contactId: string) =>
+    req<{ fields: FoundField[] }>(`/loc/${loc}/contacts/${contactId}/find-fields`, { method: 'POST' }),
   setContactCustomField: (
     loc: string,
     contactId: string,
@@ -2414,6 +2526,35 @@ export const api = {
       body: JSON.stringify(patch),
     }),
   sendingSettings: (loc: string) => req<SendingSettings>(`/loc/${loc}/settings/sending`),
+  // The business phone: switches, texting rules, answering, numbers. Only an owner may change them.
+  phoneSwitches: (loc: string) => req<PhoneSwitches>(`/loc/${loc}/settings/phone`),
+  setPhoneSwitch: (loc: string, feature: SwitchId, on: boolean) =>
+    req<PhoneSwitches>(`/loc/${loc}/settings/phone`, { method: 'PUT', body: JSON.stringify({ feature, on }) }),
+  textingRules: (loc: string) => req<TextingRules>(`/loc/${loc}/settings/phone-compliance`),
+  updateTextingRules: (loc: string, changes: { quietFrom?: number; quietUntil?: number; helpMessage?: string }) =>
+    req<TextingRules>(`/loc/${loc}/settings/phone-compliance`, { method: 'PUT', body: JSON.stringify(changes) }),
+  textingRegistration: (loc: string) => req<{ summary: string; reason?: string }>(`/loc/${loc}/settings/phone-compliance/a2p`),
+  answering: (loc: string) => req<{ settings: Answering }>(`/loc/${loc}/settings/phone-inbound`),
+  updateAnswering: (loc: string, changes: Partial<Answering>) =>
+    req<{ settings: Answering }>(`/loc/${loc}/settings/phone-inbound`, { method: 'PUT', body: JSON.stringify(changes) }),
+  phoneNumbers: (loc: string) => req<{ numbers: PhoneNumber[] }>(`/loc/${loc}/phone-numbers`),
+  syncPhoneNumbers: (loc: string) => req<{ numbers: PhoneNumber[] }>(`/loc/${loc}/phone-numbers/sync`, { method: 'POST' }),
+  findPhoneNumbers: (loc: string, areaCode: string) =>
+    req<{ numbers: FoundNumber[] }>(`/loc/${loc}/phone-numbers/available?country=US&areaCode=${encodeURIComponent(areaCode)}`),
+  /** Spends money at Twilio. The server refuses it without the exact words. */
+  buyPhoneNumber: (loc: string, number: string, confirm: string) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/buy`, { method: 'POST', body: JSON.stringify({ number, confirm }) }),
+  updatePhoneNumber: (loc: string, id: string, patch: { label: string | null; operatorId: string | null }) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  connectPhoneNumber: (loc: string, id: string, confirm: string) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/${id}/connect`, { method: 'POST', body: JSON.stringify({ confirm }) }),
+  numberMoves: (loc: string) => req<{ ports: NumberMove[] }>(`/loc/${loc}/phone-numbers/ports`),
+  createNumberMove: (loc: string, draft: NumberMoveDraft) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/ports`, { method: 'POST', body: JSON.stringify(draft) }),
+  sendNumberMove: (loc: string, id: string, body: { confirm: string; losingCarrierAccountNumber: string; losingCarrierPin?: string }) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/ports/${id}/submit`, { method: 'POST', body: JSON.stringify(body) }),
+  updateNumberMove: (loc: string, id: string, status: string) =>
+    req<unknown>(`/loc/${loc}/phone-numbers/ports/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   automationSending: (loc: string) => req<AutomationSendingView>(`/loc/${loc}/settings/automation-sending`),
   setAutomationSending: (loc: string, on: boolean) =>
     req<{ ok: true; on: boolean; changedAt: string | null; changedBy: string | null }>(
@@ -2501,7 +2642,7 @@ export const api = {
   /** Every AI reply still waiting for a person, newest first. Contract: workflows/design/CONTEXT.md */
   waitingDrafts: (loc: string) => req<{ drafts: WaitingDraft[] }>(`/loc/${loc}/conversations/reply-drafts/waiting`),
   waitingFollowUps: (loc: string) => req<{ followUps: CallFollowUp[] }>(`/loc/${loc}/follow-ups/waiting`),
-  approveFollowUp: (loc: string, id: string, answer: { note: string; nextStep: string; dueAt: string | null }) =>
+  approveFollowUp: (loc: string, id: string, answer: { note: string; nextStep: string; dueAt: string | null; fields: Record<string, string> }) =>
     req<{ ok: true }>(`/loc/${loc}/follow-ups/${id}/approve`, { method: 'POST', body: JSON.stringify(answer) }),
   dismissFollowUp: (loc: string, id: string) => req<{ ok: true }>(`/loc/${loc}/follow-ups/${id}/dismiss`, { method: 'POST' }),
   replyDrafts: (loc: string, id: string) =>
@@ -2519,7 +2660,7 @@ export const api = {
   // operator to confirm (proposals). The send itself never mutates the CRM. 501
   // when no Claude client is configured server-side.
   assistantSend: (loc: string, history: AssistantTurn[], message: string) =>
-    req<{ reply: string; proposals: ProposedAction[] }>(`/loc/${loc}/assistant/messages`, {
+    req<{ reply: string; proposals: ProposedAction[]; sources: RecapSource[] }>(`/loc/${loc}/assistant/messages`, {
       method: 'POST',
       body: JSON.stringify({ history, message }),
     }),
@@ -2574,6 +2715,7 @@ export const api = {
   deleteStage: (loc: string, stageId: string) =>
     req<{ ok: true }>(`/loc/${loc}/pipelines/stages/${stageId}`, { method: 'DELETE' }),
 
+  quietDeals: (loc: string) => req<{ deals: QuietDeal[]; days: number }>(`/loc/${loc}/opportunities/quiet`),
   opportunities: (loc: string, pipelineId: string) =>
     req<{ opportunities: Opportunity[] }>(
       `/loc/${loc}/opportunities?pipelineId=${encodeURIComponent(pipelineId)}`,
@@ -2690,11 +2832,11 @@ export const api = {
     }),
   /** Dry run: what each saved step would do. Changes nothing. */
   previewWorkflow: (loc: string, id: string, contactId: string | null) =>
-    req<{ steps: WorkflowPreviewStep[]; listNotice: string | null }>(`/loc/${loc}/workflows/${id}/preview`, {
+    req<{ steps: WorkflowPreviewStep[]; listNotice: string | null; sending: boolean }>(`/loc/${loc}/workflows/${id}/preview`, {
       method: 'POST',
       body: JSON.stringify({ contactId }),
     }),
-  /** Real run: adds tags and logs messages, even on a draft. */
+  /** Real run, even on a draft. Texts and emails really go out when this location has automation sending on. */
   testRunWorkflow: (loc: string, id: string, contactId: string | null) =>
     req<{ ok: true; run: WorkflowRun }>(`/loc/${loc}/workflows/${id}/run`, {
       method: 'POST',
@@ -2702,6 +2844,21 @@ export const api = {
     }),
   workflowRuns: (loc: string, id: string) =>
     req<{ runs: WorkflowRun[] }>(`/loc/${loc}/workflows/${id}/runs`),
+
+  /** Who is in it now. */
+  workflowPeople: (loc: string, id: string) => req<{ people: ActiveRun[] }>(`/loc/${loc}/workflows/${id}/people`),
+  /** Put one person in for real, from the first step. The automation must be on; nobody can be in it twice. */
+  addToWorkflow: (loc: string, id: string, contactId: string) =>
+    req<{ ok: true; run: WorkflowRun }>(`/loc/${loc}/workflows/${id}/people`, {
+      method: 'POST',
+      body: JSON.stringify({ contactId }),
+    }),
+  /** Take one person out for good. */
+  stopWorkflowRun: (loc: string, id: string, runId: string) =>
+    req<{ ok: true; run: WorkflowRun }>(`/loc/${loc}/workflows/${id}/runs/${runId}/stop`, { method: 'POST' }),
+  /** The automations a contact is in now. */
+  contactAutomations: (loc: string, contactId: string) =>
+    req<{ automations: ActiveRun[] }>(`/loc/${loc}/contacts/${contactId}/automations`),
 
   reporting: (loc: string) => req<{ summary: ReportingSummary }>(`/loc/${loc}/reporting`),
 

@@ -87,7 +87,13 @@ export function PostComposer({
     if (!canSave) return
     void run(async () => {
       if (isEdit && post)
-        await api.updateSocialPost(loc, post.id, { body: body.trim(), mediaUrl: media(), accountIds: accountIds() })
+        await api.updateSocialPost(loc, post.id, {
+          body: body.trim(),
+          mediaUrl: media(),
+          accountIds: accountIds(),
+          // A scheduled post keeps the time shown here. An empty time takes it out of the queue.
+          ...(post.status === 'scheduled' || post.status === 'failed' ? { scheduledAt: localToIso(scheduledLocal) } : {}),
+        })
       else await api.createSocialPost(loc, { body: body.trim(), mediaUrl: media(), accountIds: accountIds() })
     })
   }
@@ -238,6 +244,7 @@ export function PostComposer({
             </div>
           )}
 
+          {post?.problem && !error && <p className="text-xs text-rose-600">Did not go out. {post.problem}</p>}
           {error && <p className="text-xs text-rose-500">{error}</p>}
         </div>
 

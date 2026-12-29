@@ -8,7 +8,7 @@ import { needsUnlock, noLockReason } from '@/lib/lock'
 import { LockContext } from '@/lib/lock-context'
 import { popUps } from './ask'
 import { icons } from './icons'
-import { Button, Icon, LIME } from './ui'
+import { Button, Icon, GREEN } from './ui'
 
 const ask = (promptMessage: string) => LocalAuthentication.authenticateAsync({ promptMessage })
 
@@ -84,10 +84,10 @@ export function AppLock({ children }: PropsWithChildren) {
 
   const panel = (
     <>
-      <Icon name={icons.lock} color={LIME} size={44} />
+      <Icon name={icons.lock} color={GREEN} size={44} />
       {locked && (
         <View className="w-full">
-          <Text className="text-white text-xl font-bold text-center mt-4 mb-8">OpenLevel is locked</Text>
+          <Text className="text-ink text-xl font-bold text-center mt-4 mb-8">OpenLevel is locked</Text>
           <Button title="Unlock" onPress={() => void unlock()} />
           <Button title="Sign out" tone="quiet" className="mt-3" onPress={() => void signOut()} />
         </View>
@@ -105,7 +105,7 @@ export function AppLock({ children }: PropsWithChildren) {
         {children}
       </View>
       {(covered || (hidden && !!on && !!session)) && (
-        <View className="absolute inset-0 bg-zinc-950 items-center justify-center px-8" accessibilityViewIsModal>
+        <View className="absolute inset-0 bg-canvas items-center justify-center px-8" accessibilityViewIsModal>
           {panel}
         </View>
       )}
@@ -117,7 +117,7 @@ export function AppLock({ children }: PropsWithChildren) {
         statusBarTranslucent
         navigationBarTranslucent
         onRequestClose={() => BackHandler.exitApp()}>
-        <View className="flex-1 bg-zinc-950 items-center justify-center px-8">{panel}</View>
+        <View className="flex-1 bg-canvas items-center justify-center px-8">{panel}</View>
       </Modal>
     </LockContext.Provider>
   )

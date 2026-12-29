@@ -116,6 +116,65 @@ test('in open hours the call rings the team number and is saved as ringing, with
   expect(c).toMatchObject({ direction: 'inbound', status: 'ringing', from_number: CALLER, to_number: OURS, external_id: 'CA1' })
 })
 
+/** Two people whose app rings for this location, and one who said no. */
+async function team(ctx: Ctx, dialer = true) {
+  await ctx.db.query("INSERT INTO operators (id,email,name,role,password_hash) VALUES ('tm-1','t@x.test','Teammate','member','x'),('tm-2','q@x.test','Quiet','member','x')")
+  await ctx.db.query("INSERT INTO operator_locations (operator_id,location_id,rings_app) VALUES ('own',$1,true),('tm-1',$1,true),('tm-2',$1,false),('agt',$1,true)", [LOC])
+  if (dialer) await setPhoneFeature(ctx.db, LOC, 'dialer', true, 'own')
+}
+
+test('in open hours the call also rings the app of everyone who asked for it, never the agents login', async () => {
+  const ctx = await setup()
+  await team(ctx)
+  const { text } = await post(ctx, BASE, ring())
+  expect(text.match(/<Identity>[^<]+/g)).toEqual(['<Identity>op_own', '<Identity>op_tm_1'])
+  expect(text).toContain(`<Number>${TEAM}</Number>`)
+})
+
+test('a ringing app is told who is calling and which business they called', async () => {
+  const ctx = await setup()
+  await team(ctx)
+  await ctx.db.query("INSERT INTO contacts (id,location_id,name,phones) VALUES ('c1',$1,'Dana & Co',ARRAY[$2])", [LOC, CALLER])
+  const { text } = await post(ctx, BASE, ring())
+  expect(text).toContain('<Parameter name="contactId" value="c1"/>')
+  expect(text).toContain('<Parameter name="name" value="Dana &amp; Co"/>')
+  expect(text).toContain(`<Parameter name="locationId" value="${LOC}"/>`)
+})
+
+test('a ringing app always gets words to show for the caller, even for a stranger or a hidden number', async () => {
+  const ctx = await setup()
+  await team(ctx)
+  expect((await post(ctx, BASE, ring())).text).toContain(`<Parameter name="name" value="${CALLER}"/>`)
+  expect((await post(ctx, BASE, ring({ From: 'anonymous', CallSid: 'CA' + 'e'.repeat(32) }))).text).toContain('<Parameter name="name" value="Hidden number"/>')
+})
+
+test('the app rings with no number set, and not at all after hours or with the dialer off', async () => {
+  const none = await setup()
+  await team(none)
+  await saveInboundSettings(none.db, LOC, { forwardTo: null })
+  const { text } = await post(none, BASE, ring())
+  expect(text).toContain('<Identity>op_own')
+  expect(text).not.toContain('<Number>')
+  const night = await setup({ now: NIGHT })
+  await team(night)
+  expect((await post(night, BASE, ring())).text).not.toContain('<Client>')
+  const off = await setup()
+  await team(off, false)
+  expect((await post(off, BASE, ring())).text).not.toContain('<Client>')
+})
+
+test('at most ten places ring at once, because Twilio refuses more', async () => {
+  const ctx = await setup()
+  await team(ctx)
+  for (let i = 0; i < 12; i++) {
+    await ctx.db.query("INSERT INTO operators (id,email,name,role,password_hash) VALUES ($1,$2,'More','member','x')", [`more-${i}`, `m${i}@x.test`])
+    await ctx.db.query('INSERT INTO operator_locations (operator_id,location_id,rings_app) VALUES ($1,$2,true)', [`more-${i}`, LOC])
+  }
+  const { text } = await post(ctx, BASE, ring())
+  expect(text.match(/<Client>|<Number>/g)).toHaveLength(10)
+  expect(text).toContain(`<Number>${TEAM}</Number>`)
+})
+
 test('after hours, on a closed day, or with no number to ring, the caller goes to voicemail with the greeting escaped', async () => {
   for (const now of [NIGHT, SUNDAY]) {
     const ctx = await setup({ now })

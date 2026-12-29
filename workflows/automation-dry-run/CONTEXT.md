@@ -71,8 +71,9 @@ checked in the web app with sample data. The app checks are not saved in this re
 
 ## Known limits
 
-- It shows what today's automation code would do. Automations log texts and emails but don't send them, so a dry run
-  can't check a phone number, email address, opt-out or delivery.
+- It shows what today's automation code would do. The answer's `sending` says whether this business has automation
+  sending on (workflows/automation-send). A dry run never sends, so it can't check a phone number, email address,
+  opt-out or delivery.
 - It doesn't check whether a contact is archived or already has a tag, because real runs don't either.
 - It uses the contact and custom values as they are now. A real run reads them again after each wait, so a later
   message can be different.

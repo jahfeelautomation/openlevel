@@ -47,3 +47,17 @@ export function nextSlot(now: Date, step: number): Date {
   const minutes = now.getHours() * 60 + now.getMinutes()
   return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, (Math.floor(minutes / step) + 1) * step)
 }
+
+/** The days of a month such as 2026-06 in weeks from Sunday, with '' before the first and after the last. */
+export function monthDays(month: string): string[] {
+  const [y, m] = month.split('-').map(Number)
+  const before = new Date(y!, m! - 1, 1).getDay()
+  const count = new Date(y!, m!, 0).getDate()
+  const cells = Math.ceil((before + count) / 7) * 7
+  return Array.from({ length: cells }, (_, n) => (n < before || n >= before + count ? '' : `${month}-${two(n - before + 1)}`))
+}
+
+export const nextMonth = (month: string, by: 1 | -1): string => {
+  const [y, m] = month.split('-').map(Number)
+  return dayId(new Date(y!, m! - 1 + by, 1)).slice(0, 7)
+}

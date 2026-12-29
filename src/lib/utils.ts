@@ -112,6 +112,7 @@ export function formatMoneyExact(cents?: number | null): string {
 /** Format a phone number for display; falls back to the raw string. */
 export function formatPhone(raw?: string | null): string {
   if (!raw) return ''
+  if (/^\+(?!1)/.test(raw.trim())) return raw
   const digits = raw.replace(/[^\d]/g, '')
   const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits
   if (ten.length === 10) return `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}`

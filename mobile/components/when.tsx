@@ -19,7 +19,7 @@ export function When({
   const dayOptions = dayChoices(now, days, value)
   return (
     <View className="mb-1">
-      <Text className="text-zinc-300 text-sm mb-1.5">{label}</Text>
+      <Text className="text-slate-600 text-sm mb-1.5">{label}</Text>
       <Choices
         options={none ? [{ id: '', label: none }, ...dayOptions] : dayOptions}
         value={value ? dayId(value) : ''}

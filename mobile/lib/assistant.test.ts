@@ -4,7 +4,7 @@ const turn = (role: Turn['role'], content: string, extra: Partial<Turn> = {}): T
 
 describe('chatHistory', () => {
   it('sends only who said what', () => {
-    expect(chatHistory([turn('operator', 'Who owes me?'), turn('assistant', 'Dana.', { proposals: [] })])).toEqual([
+    expect(chatHistory([turn('operator', 'Who owes me?'), turn('assistant', 'Dana.', { proposals: [], sources: [{ kind: 'invoice', id: 'i1', label: 'Dana: Invoice', at: null }] })])).toEqual([
       { role: 'operator', content: 'Who owes me?' },
       { role: 'assistant', content: 'Dana.' },
     ])

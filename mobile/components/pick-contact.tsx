@@ -7,7 +7,7 @@ import { contactLine } from '@/lib/merge'
 import { personName, phoneLabel, searchPeople } from '@/lib/people'
 import { ContactSheet, type Contact } from './contact-form'
 import { icons } from './icons'
-import { Button, errorText, Field, LIME, Problem, Row, Sheet } from './ui'
+import { Button, errorText, Field, GREEN, Problem, Row, Sheet } from './ui'
 
 const SHOWN = 30
 
@@ -46,11 +46,11 @@ export function PickContact({ open, title = 'Who is it for?', locationId, mergeI
       <Sheet open={open && !adding} title={title} onClose={onClose}>
         <Field label="Search by name, phone or email" value={search} onChangeText={setSearch} autoCorrect={false} />
         <Problem text={error} />
-        {!people && !error && <ActivityIndicator color={LIME} />}
+        {!people && !error && <ActivityIndicator color={GREEN} />}
         {found.slice(0, SHOWN).map((person) => (
           <Row key={person.id} title={personName(person)} detail={mergeInto ? contactLine(person) : phoneLabel(person.phones?.[0] ?? '') || person.emails?.[0]} icon={icons.person} onPress={() => onPick(person)} />
         ))}
-        {found.length > SHOWN && <Text className="text-zinc-400 text-sm py-3">Keep typing to narrow down {found.length} people.</Text>}
+        {found.length > SHOWN && <Text className="text-slate-500 text-sm py-3">Keep typing to narrow down {found.length} people.</Text>}
         {!mergeInto && <Button title="Add someone new" tone="quiet" className="mt-4" onPress={() => setAdding(true)} />}
       </Sheet>
       <ContactSheet

@@ -17,6 +17,7 @@ import {
 import { raiseAlert, raiseEvent, registerNotifyWorker } from './jobs/notify'
 import { startNotifySweeper } from './jobs/notify-sweeper'
 import { checkReceipts } from './notifications/receipts'
+import { prepareMeetings } from './jobs/meeting-prep'
 import { sendReminders } from './notifications/reminders'
 import { sendSnoozed } from './notifications/snooze'
 import type { Notify } from './notifications/people-alerts'
@@ -28,6 +29,7 @@ import type { sendChatwootMessage } from './lib/chatwoot-client'
 import { loadConfig } from './lib/config'
 import { inboundMessageEvent } from './lib/event-key'
 import { startMetaSweeper } from './lib/meta-inbox'
+import { publishDuePosts } from './lib/social/post-due'
 import type { OnCallWords } from './lib/call-triggers'
 import { notifyPush } from './lib/notify-push'
 import type { SendTextFn } from './lib/operator-tools'
@@ -37,6 +39,9 @@ import { operatorAuth } from './middleware/auth'
 import { locationAccess } from './middleware/location-access'
 import { affiliatesRoute } from './routes/affiliates'
 import { assistantRoute } from './routes/assistant'
+import { contactCardRoute } from './routes/contact-card'
+import { contactFindFieldsRoute } from './routes/contact-find-fields'
+import { contactRecapRoute } from './routes/contact-recap'
 import { authRoute } from './routes/auth'
 import { mobileAuthRoute } from './routes/auth-mobile'
 import { mcpRoute } from './routes/mcp'
@@ -102,6 +107,7 @@ import { dialerWebhookRoute } from './routes/webhooks-voice-dialer'
 import { phoneNumbersRoute } from './routes/phone-numbers'
 import { metaWebhookRoute } from './routes/webhooks-meta'
 import { smsWebhookRoute } from './routes/webhooks-sms'
+import { callWordsRoute } from './routes/webhooks-call-words'
 import { voiceWebhookRoute } from './routes/webhooks-voice'
 import { workflowsRoute } from './routes/workflows'
 
@@ -202,7 +208,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/public/pay', paymentsWebhookRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Voice-provider webhooks (Twilio status callbacks / Vapi call reports).
   // Signature-verified per location; events keep the call log honest.
-  app.route('/api/public/voice/dialer', dialerWebhookRoute({ db: deps.db }))
+  app.route('/api/public/voice/dialer', dialerWebhookRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, onCallWords: deps.onCallWords }))
+  app.route('/api/public/voice/words', callWordsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, onCallWords: deps.onCallWords }))
   app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, onCallWords: deps.onCallWords }))
   app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, onCallWords: deps.onCallWords }))
   // Twilio text webhooks (a customer's text, and the carrier's delivery word). Signature-verified per location,
@@ -241,6 +248,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.use('/api/loc/:loc/*', operatorAuth(deps.sessionSecret))
   app.use('/api/loc/:loc/*', locationAccess(deps.db))
+  app.route('/api/loc/:loc/contacts', contactCardRoute({ db: deps.db, claude: deps.claude }))
+  app.route('/api/loc/:loc/contacts', contactFindFieldsRoute({ db: deps.db, claude: deps.claude }))
+  app.route('/api/loc/:loc/contacts', contactRecapRoute({ db: deps.db, claude: deps.claude }))
   app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, push: deps.push }))
   app.route('/api/loc/:loc/team', teamRoute({ db: deps.db }))
   app.route(
@@ -270,7 +280,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/pipelines', pipelinesRoute({ db: deps.db }))
   app.route('/api/loc/:loc/calendars', calendarsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify }))
   app.route('/api/loc/:loc/campaigns', campaignsRoute({ ...deps.campaignSenders, db: deps.db, sendTimeoutMs: deps.sendTimeoutMs }))
-  app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db }))
+  app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db, notify: deps.notify }))
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
   app.route('/api/loc/:loc/site-stats', siteStatsRoute({ db: deps.db, siteStats: deps.siteStats }))
   app.route('/api/loc/:loc/funnels', funnelsRoute({ db: deps.db }))
@@ -359,6 +369,10 @@ async function bootstrap() {
     () => sendSnoozed({ db, push: sendExpoPush }),
     () => checkReceipts({ db }),
   ])
+  // On its own timer: a slow answer from a social network must not make a reminder late.
+  startNotifySweeper([() => publishDuePosts({ db, notify })])
+  // Also on its own timer: the AI can take a while.
+  startNotifySweeper([() => prepareMeetings({ db, claude: createAnthropicClient() })])
   // Instagram and Messenger: does nothing for a location until an owner connects it and turns it on.
   startMetaSweeper({ db })
 
@@ -400,6 +414,10 @@ async function bootstrap() {
         messageId: e.messageId,
       })
       await raiseEvent(boss, inboundMessageEvent(e))
+      // The message is already saved, so a suggestion that cannot be queued must not make the sender retry.
+      await enqueueCallFollowUp(boss, { locationId: e.locationId, conversationId: e.conversationId, messageId: e.messageId }).catch((err) =>
+        console.error('message follow-up enqueue failed', err instanceof Error ? err.message : 'unknown error'),
+      )
       // Nudge the Hub Android app out-of-process: a fresh inbound just landed.
       // Fire-and-forget — a down/unconfigured gateway must never block ingestion.
       void notifyPush(

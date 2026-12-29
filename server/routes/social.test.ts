@@ -372,3 +372,38 @@ test('unknown post and account ids 404 on their actions', async () => {
   expect((await jsonReq(app, '/accounts/nope', 'PATCH', { handle: 'x' })).status).toBe(404)
 })
 
+test('two taps on publish send the post once', async () => {
+  const calls: Array<{ text: string }> = []
+  const { app } = await setup({ resolvePublisher: resolverFor({ facebook: workingChannel('facebook', 'fb_1', calls) }) })
+  const fb = await createAccount(app, { platform: 'facebook', handle: 'Shop' })
+  const { post } = await createPost(app, { body: 'once only', accountIds: [fb.account.id] })
+  const both = await Promise.all([1, 2].map(() => jsonReq(app, `/posts/${post.id}/publish`, 'POST')))
+  expect(both.map((r) => r.status).sort()).toEqual([200, 409])
+  expect(calls).toHaveLength(1)
+})
+
+test('a published post cannot be scheduled to go out a second time', async () => {
+  const { app } = await setup({ resolvePublisher: resolverFor({ facebook: workingChannel('facebook', 'fb_1') }) })
+  const fb = await createAccount(app, { platform: 'facebook', handle: 'Shop' })
+  const { post } = await createPost(app, { body: 'once only', accountIds: [fb.account.id] })
+  await jsonReq(app, `/posts/${post.id}/publish`, 'POST')
+  expect((await jsonReq(app, `/posts/${post.id}/schedule`, 'POST', { scheduledAt: '2099-01-01T00:00:00Z' })).status).toBe(409)
+})
+
+test('a post that did not go out can be given a new time', async () => {
+  const { app, db } = await setup()
+  const { post } = await createPost(app, { body: 'try again' })
+  await db.query("UPDATE social_posts SET status='failed', problem='it broke' WHERE id=$1", [post.id])
+  const res = await jsonReq(app, `/posts/${post.id}/schedule`, 'POST', { scheduledAt: '2099-01-01T00:00:00Z' })
+  expect(((await res.json()) as { post: object }).post).toMatchObject({ status: 'scheduled', problem: null })
+})
+
+test('taking the time off a scheduled post makes it a draft, so it does not go out', async () => {
+  const { app } = await setup({ resolvePublisher: resolverFor({ facebook: workingChannel('facebook', 'fb_1') }) })
+  const fb = await createAccount(app, { platform: 'facebook', handle: 'Shop' })
+  const { post } = await createPost(app, { body: 'wait', scheduledAt: inDays(2), accountIds: [fb.account.id] })
+  const clear = async () => ((await (await jsonReq(app, `/posts/${post.id}`, 'PATCH', { scheduledAt: null })).json()) as { post: object }).post
+  expect(await clear()).toMatchObject({ status: 'draft', scheduled_at: null })
+  await jsonReq(app, `/posts/${post.id}/publish`, 'POST')
+  expect(await clear()).toMatchObject({ status: 'published' })
+})

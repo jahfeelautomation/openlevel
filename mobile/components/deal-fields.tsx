@@ -22,7 +22,7 @@ export function DealFields({ form, contactName, locationId, team, onChange }: {
     <View>
       <Field label="Deal" value={form.name} onChangeText={(name) => onChange({ name })} placeholder="Back fence replacement" maxLength={200} />
       <Field label="Amount" value={form.amount} onChangeText={(amount) => onChange({ amount })} placeholder="$0" keyboardType="decimal-pad" />
-      {dollars(form.amount) === null && <Text className="text-red-400 px-1 pb-2">Type a dollar amount, like 1250 or 99.50.</Text>}
+      {dollars(form.amount) === null && <Text className="text-rose-600 px-1 pb-2">Type a dollar amount, like 1250 or 99.50.</Text>}
       <Heading>Customer</Heading>
       <Row
         icon={icons.person}
@@ -30,7 +30,7 @@ export function DealFields({ form, contactName, locationId, team, onChange }: {
         onPress={() => setPicking(true)}
         right={form.contactId ? (
           <Pressable accessibilityRole="button" className="min-h-[44px] px-3 justify-center" onPress={() => onChange({ contactId: null, contactName: null })}>
-            <Text className="text-zinc-400">Remove</Text>
+            <Text className="text-slate-500">Remove</Text>
           </Pressable>
         ) : undefined}
       />

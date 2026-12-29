@@ -1919,11 +1919,11 @@ export async function seedDatabase(db: Database): Promise<void> {
       recordingUrl: 'https://storage.vapi.example/recordings/call_vapi_demo_tanya.wav',
       transcript:
         'AI: Hi Taylor, this is the assistant for Alex Cash Offers, following up on your request about the house on 7th Street. Is now still a good time?\n' +
-        'Taylor: Sure, I have a few minutes.\n' +
+        'User: Sure, I have a few minutes.\n' +
         'AI: Great. Alex reviewed the photos you sent and would like to walk the property before confirming an offer. Would Thursday afternoon or Friday morning work better?\n' +
-        'Taylor: Friday morning works.\n' +
+        'User: Friday morning works.\n' +
         'AI: Perfect — I have you down for Friday at 10am. Alex confirms every offer personally after the walkthrough, so there is nothing to sign before then.\n' +
-        'Taylor: Sounds good, thank you.',
+        'User: Sounds good, thank you.',
       summary:
         'Taylor confirmed a Friday 10am walkthrough for the 7th Street property. No offer amount was quoted; Alex confirms personally after the visit.',
       provider: 'vapi',

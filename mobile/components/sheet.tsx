@@ -18,8 +18,8 @@ function Panel({ title, onClose, children }: Omit<Props, 'open'>) {
   return (
     <KeyboardAvoidingView className="flex-1" behavior="padding">
       <Pressable className="flex-1 bg-black/60" accessibilityLabel="Close" onPress={onClose} />
-      <View className="bg-zinc-950 border-t border-zinc-800 max-h-[80%]">
-        <Text className="text-white text-lg font-bold px-4 pt-4 pb-2" accessibilityRole="header">{title}</Text>
+      <View className="bg-canvas border-t border-slate-200 max-h-[80%]">
+        <Text className="text-ink text-lg font-bold px-4 pt-4 pb-2" accessibilityRole="header">{title}</Text>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 16 }}

@@ -29,9 +29,11 @@ import {
 import { formatPhone, relativeTime } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { ConfirmDeleteContactDialog } from './ConfirmDeleteContactDialog'
+import { ContactAutomations } from './ContactAutomations'
 import { ContactCustomFields } from './ContactCustomFields'
 import { ContactOptOuts } from './ContactOptOuts'
 import { ContactOwner } from './ContactOwner'
+import { ContactRecap } from './ContactRecap'
 import { ContactReferrer } from './ContactReferrer'
 import { ContactState } from './ContactState'
 import { ContactTags } from './ContactTags'
@@ -109,7 +111,8 @@ export function ContactWorkspace() {
   const [merging, setMerging] = useState(false)
   /** Goes up after a merge, to load the page again with everything that moved over. */
   const [merges, setMerges] = useState(0)
-  const already = (useLocation().state as { already?: boolean } | null)?.already === true
+  const { state, hash } = useLocation()
+  const already = (state as { already?: boolean } | null)?.already === true
 
   useEffect(() => {
     if (!loc || !id) return
@@ -131,6 +134,11 @@ export function ContactWorkspace() {
       active = false
     }
   }, [loc, id, merges, navigate])
+
+  // A link from another page can name a part of this one (#contact-tasks). It only exists once the contact has loaded.
+  useEffect(() => {
+    if (status === 'ready' && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+  }, [status, hash])
 
   if (!loc || !id || status === 'loading') return <PageSpinner label="Loading contact" />
   if (status === 'error' || !data) {
@@ -234,6 +242,12 @@ export function ContactWorkspace() {
         <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <main className="min-w-0 space-y-8">
             <NextAction task={next} tasksLoaded={tasks !== null} onGo={toTasks} />
+            <ContactRecap
+              locationId={loc}
+              contactId={contact.id}
+              onPage={new Set(rows.map((r) => r.about))}
+              changed={`${contact.updated_at} ${rows.length} ${JSON.stringify(notes?.map((n) => n.updated_at))} ${JSON.stringify(tasks?.map((t) => t.updated_at))}`}
+            />
             <section aria-labelledby="activity-heading">
               <div className="flex items-baseline justify-between">
                 <h2 id="activity-heading" className="text-xl font-semibold text-slate-900 sm:text-2xl">
@@ -257,13 +271,14 @@ export function ContactWorkspace() {
             <section id="contact-tasks" className="scroll-mt-4" data-testid="tasks">
               <Tasks locationId={loc} contactId={contact.id} onChange={setTasks} />
             </section>
-            <section data-testid="notes">
+            <section id="contact-notes" className="scroll-mt-4" data-testid="notes">
               <Notes locationId={loc} contactId={contact.id} onChange={setNotes} />
             </section>
           </main>
 
           <aside
-            className="h-fit rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5"
+            id="contact-details"
+            className="h-fit scroll-mt-4 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5"
             aria-labelledby="details-heading"
             data-testid="details"
           >
@@ -313,6 +328,7 @@ export function ContactWorkspace() {
               <ContactState locationId={loc} contactId={contact.id} initialState={contact.state} />
               <ContactOwner locationId={loc} contactId={contact.id} initialOwnerId={contact.owner_id} />
 
+              <ContactAutomations key={`automations-${contact.id}`} locationId={loc} contact={contact} onChanged={() => contactChanged(contact)} />
               <ContactReferrer
                 key={contact.id}
                 locationId={loc}
@@ -457,7 +473,7 @@ function ActivityItem({ row }: { row: ActivityRow }) {
   const Icon = icons[row.kind]
   const quoted = row.kind === 'inbound' || row.kind === 'outbound'
   return (
-    <li className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4">
+    <li id={`activity-${row.about}`} className="flex scroll-mt-4 gap-3 rounded-xl border border-slate-200 bg-white p-4 target:border-brand-600">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
         <Icon className="h-4 w-4" />
       </span>

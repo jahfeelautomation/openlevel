@@ -1,6 +1,7 @@
 import type { Database } from '../db/database'
 import { LocationsRepo } from '../repos/locations-repo'
 import { runToolConversation } from './agent-runner'
+import type { RecapSource } from '../repos/contact-recaps-repo'
 import { type ClaudeClient, type MessageParam } from './anthropic'
 import { buildOperatorSystemPrompt } from './operator-config'
 import { buildOperatorTools, type ProposedAction } from './operator-tools'
@@ -46,6 +47,9 @@ export interface AssistantResult {
    *  the turn only answered. The UI renders one confirm card per proposal; POST
    *  /confirm performs a chosen one. Always present (possibly empty) on success. */
   proposals?: ProposedAction[]
+  /** The records the answer points at, only ones that were really read this turn.
+   *  Always present (possibly empty) on success. */
+  sources?: RecapSource[]
   error?: string
 }
 
@@ -97,10 +101,10 @@ export async function runOperatorAssistant(
   if (!apiKey) return { ok: false, status: 400, error: 'no anthropic key configured for this client' }
 
   const messages = buildOperatorMessages(history, message)
-  const system = buildOperatorSystemPrompt({ allowWrites: true })
+  const system = buildOperatorSystemPrompt({ allowWrites: true, now: now() })
   const tools = buildOperatorTools({ db, locationId, allowWrites: true, now })
 
-  const reply = await runToolConversation({
+  const answer = await runToolConversation({
     client: claude,
     apiKey,
     model: OPERATOR_MODEL,
@@ -111,5 +115,5 @@ export async function runOperatorAssistant(
   })
   // tools.proposals holds anything the chat loop PREPARED (never performed). Hand it
   // back so the route can surface confirm cards; performing one is POST /confirm.
-  return { ok: true, status: 200, reply, proposals: tools.proposals }
+  return { ok: true, status: 200, ...tools.cite(answer), proposals: tools.proposals }
 }

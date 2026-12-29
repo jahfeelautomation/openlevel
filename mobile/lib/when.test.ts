@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { at, dayChoices, nextSlot, timeChoices } from './when'
+import { at, dayChoices, monthDays, nextMonth, nextSlot, timeChoices } from './when'
 
 const now = new Date(2026, 11, 30, 14, 7)
 
@@ -35,4 +35,17 @@ it('puts a day and a time together in the phone\'s own time zone', () => {
 it('suggests the next free half hour', () => {
   expect(nextSlot(now, 30)).toEqual(new Date(2026, 11, 30, 14, 30))
   expect(nextSlot(new Date(2026, 11, 31, 23, 45), 30)).toEqual(new Date(2027, 0, 1, 0, 0))
+})
+
+describe('a month to pick a day from', () => {
+  it('starts on Sunday and leaves the days before the first empty', () => {
+    const june = monthDays('2026-06')
+    expect(june.slice(0, 3)).toEqual(['', '2026-06-01', '2026-06-02'])
+    expect(june.length % 7).toBe(0)
+    expect(june.filter(Boolean)).toHaveLength(30)
+  })
+  it('moves across a year', () => {
+    expect(nextMonth('2026-12', 1)).toBe('2027-01')
+    expect(nextMonth('2027-01', -1)).toBe('2026-12')
+  })
 })

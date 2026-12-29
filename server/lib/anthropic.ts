@@ -12,13 +12,14 @@ export interface AnthropicTool {
 }
 
 /**
- * One content block in a message. `text`/`tool_use` appear in model RESPONSES;
+ * One content block in a message. `image` is a picture for the model to look at. `text`/`tool_use` appear in model RESPONSES;
  * `tool_result` is what the runner sends back in the next user turn. Keeping the
  * three in one union lets the tool-use loop build request turns and read response
  * turns with the same type.
  */
 export type ContentBlock =
   | { type: 'text'; text: string }
+  | { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png'; data: string } }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
 

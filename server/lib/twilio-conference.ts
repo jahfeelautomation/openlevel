@@ -17,9 +17,9 @@ const esc = (v: string) => v.replaceAll('&', '&amp;').replaceAll('<', '&lt;').re
 export function agentLegTwiml(room: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><Response><Dial><Conference startConferenceOnEnter="true" endConferenceOnExit="true" beep="false">${esc(room)}</Conference></Dial></Response>`
 }
-/** What the customer's leg runs: join the same room; if they hang up the call ends. */
-export function customerLegTwiml(room: string): string {
-  return `<?xml version="1.0" encoding="UTF-8"?><Response><Dial><Conference startConferenceOnEnter="true" endConferenceOnExit="true" beep="false">${esc(room)}</Conference></Dial></Response>`
+/** What the customer's leg runs: `first` if there is any, then join the same room; if they hang up the call ends. */
+export function customerLegTwiml(room: string, first = ''): string {
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${first}<Dial><Conference startConferenceOnEnter="true" endConferenceOnExit="true" beep="false">${esc(room)}</Conference></Dial></Response>`
 }
 
 export function createDialerClient(config: DialerClientConfig) {
@@ -45,8 +45,8 @@ export function createDialerClient(config: DialerClientConfig) {
 
   return {
     /** Rings the customer from the location's number into the room. Spends call minutes, by design, when a person dials. */
-    async startCustomerLeg(req: { to: string; from: string; room: string; statusCallback?: string }): Promise<{ sid: string }> {
-      const body: Record<string, string> = { To: req.to, From: req.from, Twiml: customerLegTwiml(req.room) }
+    async startCustomerLeg(req: { to: string; from: string; room: string; statusCallback?: string; first?: string }): Promise<{ sid: string }> {
+      const body: Record<string, string> = { To: req.to, From: req.from, Twiml: customerLegTwiml(req.room, req.first) }
       if (req.statusCallback) {
         body.StatusCallback = req.statusCallback
         body.StatusCallbackMethod = 'POST'
@@ -54,6 +54,11 @@ export function createDialerClient(config: DialerClientConfig) {
       const r = await call<{ sid?: string }>(`${base}/Calls.json`, body)
       if (!r.sid) throw new Error('twilio call response missing sid')
       return { sid: r.sid }
+    },
+
+    /** Where the customer's leg is now, in Twilio's words: queued, ringing, in-progress, completed, busy, no-answer... */
+    async callStatus(callSid: string): Promise<string> {
+      return (await call<{ status?: string }>(`${base}/Calls/${encodeURIComponent(callSid)}.json`)).status ?? 'unknown'
     },
 
     /** Puts the customer on hold, or takes them off. The team member keeps hearing the room. */

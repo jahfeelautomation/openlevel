@@ -226,6 +226,9 @@ Broken on purpose, one change at a time, for rules 29 to 32: the route tests cau
   The same goes for status: a new way to change it has to use `setStatusReporting`.
 - Every task marked done starts the "Task completed" automations. One can't be limited to some tasks.
 - Tasks aren't marked done any other way today. A new way has to send the same event.
-- Automation text and email steps are only logged on the timeline, never delivered, whatever starts them.
+- Automation text and email steps are only logged on the timeline unless an owner turns automation sending on for the
+  location (workflows/automation-send), whatever starts them.
+- A person can also put one contact into an automation by hand. That start has no event and no key, and is in
+  [automation-run](../automation-run/CONTEXT.md), rules 15 to 17.
 - What happens after a run is saved, including waits, step retries and pausing, is in
   [automation-steps](../automation-steps/CONTEXT.md). Dry runs, which change nothing, have [their own](../automation-dry-run/CONTEXT.md).
