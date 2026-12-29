@@ -202,6 +202,7 @@ ALTER TABLE messages ADD COLUMN IF NOT EXISTS send_key text;
 CREATE UNIQUE INDEX IF NOT EXISTS messages_send_key ON messages(location_id, send_key);
 -- The inbox looks up the newest message of every conversation.
 CREATE INDEX IF NOT EXISTS messages_by_conversation ON messages(location_id, conversation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS messages_by_contact ON messages(location_id, contact_id, created_at DESC);
 
 -- Who recorded what happened to an unconfirmed send, and when.
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS resolved_by text;
@@ -384,6 +385,8 @@ CREATE TABLE IF NOT EXISTS appointments (
 );
 CREATE INDEX IF NOT EXISTS appointments_by_time
   ON appointments(location_id, starts_at);
+CREATE INDEX IF NOT EXISTS appointments_by_contact
+  ON appointments(location_id, contact_id, starts_at);
 -- One LIVE appointment per calendar per exact start instant. This is the
 -- database-level guarantee behind the public booking widget's double-book guard:
 -- two visitors who race for the same time both pass the in-request slot snapshot
@@ -1251,6 +1254,8 @@ CREATE TABLE IF NOT EXISTS calls (
 );
 CREATE INDEX IF NOT EXISTS calls_by_location
   ON calls(location_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS calls_by_contact
+  ON calls(location_id, contact_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS calls_external_dedup
   ON calls(location_id, provider, external_id) WHERE external_id IS NOT NULL;
 

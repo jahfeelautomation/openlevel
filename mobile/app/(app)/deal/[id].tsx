@@ -10,7 +10,7 @@ import type { Member } from '@/components/tasks'
 import { Button, Card, Choices, errorText, Field, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { useSeen } from '@/components/use-seen'
 import { api } from '@/lib/api'
-import { amountText, dealEdits, dollars, type Deal, type DealForm, type Pipeline } from '@/lib/deals'
+import { amountText, dealEdits, dollars, quietText, type Deal, type DealForm, type Pipeline } from '@/lib/deals'
 import { money } from '@/lib/format'
 import { useSession } from '@/app/ctx'
 
@@ -83,6 +83,7 @@ export default function DealScreen() {
               {STATUS[deal.status] ?? deal.status}
               {deal.lost_reason ? `: ${deal.lost_reason}` : ''}
             </Text>
+            {deal.status === 'open' && !!deal.quiet_since && <Text className="mt-1 text-sm font-bold text-amber-700">{quietText(deal.quiet_since, new Date())}</Text>}
           </Card>
           <Row
             icon={icons.person}

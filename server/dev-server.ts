@@ -167,6 +167,19 @@ async function prerunWelcomeWorkflow(db: PgliteDatabase): Promise<void> {
   }
 }
 
+/** An open deal nobody has been in touch about, so Today and the board have one to show. */
+async function addQuietDeal(db: PgliteDatabase): Promise<void> {
+  await db.query(
+    `INSERT INTO contacts (id, location_id, name, phones, created_at)
+     VALUES ('dev_quiet','loc_alex','Morgan Bell','{+14045550161}', now() - interval '12 days')`,
+  )
+  await db.query(
+    `INSERT INTO opportunities (id, location_id, pipeline_id, stage_id, contact_id, name, value_cents, created_at)
+     SELECT 'dev_quiet','loc_alex', s.pipeline_id, s.id, 'dev_quiet', '17 Linden St', 1850000, now() - interval '12 days'
+       FROM pipeline_stages s WHERE s.location_id = 'loc_alex' ORDER BY s.position LIMIT 1`,
+  )
+}
+
 /** Alerts fill the bell here but never leave this machine, unless DEV_REAL_ALERTS=1 sends them to phones signed in here. */
 const phones: PushSender =
   process.env.DEV_REAL_ALERTS === '1'
@@ -184,6 +197,7 @@ async function main() {
 
   await seedDatabase(db)
   await prerunWelcomeWorkflow(db)
+  await addQuietDeal(db)
   for (const call of await db.query<{ id: string }>("SELECT id FROM calls WHERE location_id = 'loc_alex' AND transcript <> ''")) {
     await suggestFollowUp({ db, claude: devClaude }, { locationId: 'loc_alex', callId: call.id })
   }

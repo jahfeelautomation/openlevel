@@ -6,9 +6,11 @@ import { sinceText } from './format'
 import * as webReview from '../../src/features/review/call-follow-up'
 import { activityOf, nextActionOf } from '../../src/features/contacts/contact-workspace'
 import * as webRecap from '../../src/features/contacts/recap'
+import { quietText as webQuiet } from '../../src/features/opportunities/quiet'
 import * as webToday from '../../src/features/today/next-step'
 import { MAIN, MORE, SETTINGS } from './menu'
 import { recapNote, recapParts, sourceName, sourcePath } from './recap'
+import { quietText } from './deals'
 import { activity } from './timeline'
 import { comingUp, dueToday, nextForContact, nextStep, sourceLine, waitingLine } from './next-step'
 
@@ -88,6 +90,11 @@ it('a recap source opens its own screen, or nothing when it is already on the pa
   expect(path('message', 'm1', { conversation_id: 'v1' })).toBe('/conversation/v1')
   expect([path('deal', 'd1'), path('appointment', 'a1'), path('invoice', 'i1'), path('call', 'k1')]).toEqual(['/deal/d1', '/appointment/a1', '/payments/i1', '/calls'])
   expect([path('note', 'n1'), path('task', 't1'), path('details', 'details')]).toEqual([null, null, null])
+})
+
+it('says how long a deal has been quiet in the website words', () => {
+  for (const at of [null, day(-7, 9), day(-8, 20), day(-40)]) expect(quietText(at, now)).toBe(webQuiet(at, now))
+  expect(quietText(day(-40), now)).toBe('No contact for 40 days')
 })
 
 it('says how long ago in the website words', () => {

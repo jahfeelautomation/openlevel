@@ -6,6 +6,7 @@ import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { dealStageEvent, dealStatusEvent, eventKey } from '../lib/event-key'
 import { OpportunitiesRepo } from '../repos/opportunities-repo'
+import { QUIET_DAYS } from '../repos/quiet-since'
 import { PipelinesRepo } from '../repos/pipelines-repo'
 import { assigneeBefore, type Notify, tellAssigned } from '../notifications/people-alerts'
 
@@ -169,6 +170,12 @@ export function opportunitiesRoute(deps: {
   app.get('/lost-reasons', async (c) => {
     const reasons = await new OpportunitiesRepo(deps.db, c.get('locationId')).lostReasons()
     return c.json({ reasons })
+  })
+
+  // Open deals nobody has been in touch about. Contract: workflows/quiet-deals/CONTEXT.md
+  app.get('/quiet', async (c) => {
+    const deals = await new OpportunitiesRepo(deps.db, c.get('locationId')).quiet()
+    return c.json({ deals, days: QUIET_DAYS })
   })
 
   app.get('/:id', async (c) => {

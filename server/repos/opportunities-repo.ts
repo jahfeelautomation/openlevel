@@ -1,6 +1,7 @@
 import { CONTACT_NAME } from './contact-name'
 import { nanoid } from 'nanoid'
 import { LocationScopedRepo } from './base-repo'
+import { QUIET_SINCE } from './quiet-since'
 
 export interface Opportunity {
   id: string
@@ -20,6 +21,8 @@ export interface Opportunity {
 
 export interface NamedOpportunity extends Opportunity {
   contact_name: string | null
+  /** The last contact, when an open deal has gone quiet. Null when it has not. */
+  quiet_since: string | null
 }
 
 export interface OpportunityInput {
@@ -43,15 +46,25 @@ export interface OpportunityPatch {
 export class OpportunitiesRepo extends LocationScopedRepo {
   listByPipeline(pipelineId: string): Promise<NamedOpportunity[]> {
     return this.db.query<NamedOpportunity>(
-      `SELECT t.*, ${CONTACT_NAME} FROM opportunities t
+      `SELECT t.*, ${CONTACT_NAME}, ${QUIET_SINCE} AS quiet_since FROM opportunities t
        WHERE t.location_id=$1 AND t.pipeline_id=$2 ORDER BY t.position, t.created_at DESC`,
       [this.locationId, pipelineId],
     )
   }
 
+  /** Open deals in every pipeline that nobody has been in touch about, the biggest first. */
+  quiet(): Promise<NamedOpportunity[]> {
+    return this.db.query<NamedOpportunity>(
+      `SELECT * FROM (SELECT t.*, ${CONTACT_NAME}, ${QUIET_SINCE} AS quiet_since
+         FROM opportunities t WHERE t.location_id=$1 AND t.status='open') q
+        WHERE quiet_since IS NOT NULL ORDER BY value_cents DESC, quiet_since, id`,
+      [this.locationId],
+    )
+  }
+
   async get(id: string): Promise<NamedOpportunity | undefined> {
     const rows = await this.db.query<NamedOpportunity>(
-      `SELECT t.*, ${CONTACT_NAME} FROM opportunities t WHERE t.location_id=$1 AND t.id=$2`,
+      `SELECT t.*, ${CONTACT_NAME}, ${QUIET_SINCE} AS quiet_since FROM opportunities t WHERE t.location_id=$1 AND t.id=$2`,
       [this.locationId, id],
     )
     return rows[0]

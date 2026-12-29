@@ -8,7 +8,8 @@ import { icons } from '@/components/icons'
 import { PickContact } from '@/components/pick-contact'
 import { Icon, type IconName, Screen, useLoad } from '@/components/ui'
 import { api } from '@/lib/api'
-import { sinceText } from '@/lib/format'
+import { type Deal, quietText } from '@/lib/deals'
+import { money, sinceText } from '@/lib/format'
 import { showOnHomeScreen } from '@/lib/home-widget'
 import { type Chat, inboxList } from '@/lib/inbox'
 import { useAppLock } from '@/lib/lock-context'
@@ -29,9 +30,10 @@ export default function TodayScreen() {
   const loc = location?.id ?? ''
   const [pick, setPick] = useState<'text' | 'call' | null>(null)
   const [adding, setAdding] = useState(false)
+  const [allQuiet, setAllQuiet] = useState(false)
 
   const on = useLoad(async () => {
-    const [inbox, ready, calls, tasks, visits, deals, unanswered] = await Promise.all([
+    const [inbox, ready, calls, tasks, visits, deals, unanswered, quiet] = await Promise.all([
       api.getConversations(loc),
       api.get(loc, 'conversations/reply-drafts/waiting'),
       api.get(loc, 'follow-ups/waiting'),
@@ -39,6 +41,7 @@ export default function TodayScreen() {
       api.getAppointments(loc),
       api.getDeals(loc),
       api.get(loc, 'conversations/unanswered'),
+      api.get(loc, 'opportunities/quiet'),
     ])
     return {
       business: location?.name ?? '',
@@ -49,6 +52,7 @@ export default function TodayScreen() {
       tasks: tasks.tasks as Task[],
       visits: visits.appointments as Visit[],
       deals,
+      quiet: quiet as { deals: Deal[]; days: number },
     }
   }, [loc])
 
@@ -73,6 +77,7 @@ export default function TodayScreen() {
   const next = nextStep(today?.tasks ?? [], me, now)
   const due = dueToday(today?.tasks ?? [], me, now)
   const visits = comingUp(today?.visits ?? [], now)
+  const quiet = today?.quiet.deals ?? []
   const waits = waitingLine(today?.drafts.length ?? 0, today?.calls.length ?? 0)
 
   return (
@@ -157,6 +162,30 @@ export default function TodayScreen() {
             <Text className="text-sm text-ink">{task.title}</Text>
           </Line>
         ))}
+      </Section>
+
+      <Section title={`Deals going quiet (${quiet.length})`} more={{ text: 'All deals', go: () => router.push('/pipelines') }}>
+        <Text className="py-2 text-sm text-slate-500">
+          {quiet.length
+            ? `No message, call or visit in ${today?.quiet.days} days, and nothing planned. Adding a task with a date takes a deal off this list.`
+            : 'No open deal has gone quiet.'}
+        </Text>
+        {(allQuiet ? quiet : quiet.slice(0, 5)).map((deal, n) => (
+          <Line
+            key={deal.id}
+            first={!n}
+            icon={<Icon name={icons.deal} size={17} color={COLORS.slate[400]} />}
+            onPress={() => router.push(`/contact/${deal.contact_id}`)}
+            below={<Text className="text-xs text-amber-700">{quietText(deal.quiet_since, now)}{deal.contact_name ? ` · ${deal.contact_name}` : ''}</Text>}
+          >
+            <Text className="text-sm text-ink">{deal.name}{Number(deal.value_cents) > 0 ? ` · ${money(Number(deal.value_cents))}` : ''}</Text>
+          </Line>
+        ))}
+        {!allQuiet && quiet.length > 5 && (
+          <Pressable accessibilityRole="button" onPress={() => setAllQuiet(true)} className="min-h-[44px] justify-center self-start">
+            <Text className="text-xs font-bold text-slate-500">Show all {quiet.length}</Text>
+          </Pressable>
+        )}
       </Section>
 
       <PickContact

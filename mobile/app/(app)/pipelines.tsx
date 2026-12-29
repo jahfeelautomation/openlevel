@@ -7,7 +7,7 @@ import { INK } from '@/lib/colors'
 import { icons } from '@/components/icons'
 import { Choices, Empty, Icon, pull, Row, Screen, useLoad } from '@/components/ui'
 import { api } from '@/lib/api'
-import { board, startPipeline, type Deal, type Pipeline, type Show } from '@/lib/deals'
+import { board, quietText, startPipeline, type Deal, type Pipeline, type Show } from '@/lib/deals'
 import { money } from '@/lib/format'
 import { useSession } from '@/app/ctx'
 
@@ -76,7 +76,7 @@ export default function DealsScreen() {
           <View className="px-4">
             <Row
               title={item.name}
-              detail={item.contact_name ?? undefined}
+              detail={[item.contact_name, item.status === 'open' && quietText(item.quiet_since, new Date())].filter(Boolean).join(' · ') || undefined}
               right={Number(item.value_cents) > 0 ? <Text className="text-brand-500 font-semibold">{money(Number(item.value_cents))}</Text> : undefined}
               onPress={() => router.push(`/deal/${item.id}`)}
             />

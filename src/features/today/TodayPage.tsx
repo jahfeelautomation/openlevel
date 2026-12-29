@@ -1,20 +1,21 @@
-import { CalendarClock, CheckCircle2, MessageCircle, Sparkles } from 'lucide-react'
+import { CalendarClock, CheckCircle2, CircleDollarSign, MessageCircle, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { sinceText } from '../../lib/utils'
+import { formatMoney, sinceText } from '../../lib/utils'
 import { NextStepCard } from '../../components/ui/next-step-card'
 import { PageSpinner } from '../../components/ui/spinner'
-import { type Appointment, type ContactTaskWithContact, type Unanswered, api } from '../../lib/api'
+import { type Appointment, type ContactTaskWithContact, type QuietDeal, type Unanswered, api } from '../../lib/api'
 import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
 import { formatDueDate, taskDueStatus } from '../tasks/tasks-meta'
+import { quietText } from '../opportunities/quiet'
 import { waitingLine } from '../review/call-follow-up'
 import { comingUp, dueToday, nextStep } from './next-step'
 
 /**
  * Today: the one task to do next, what is due today or late, conversations
- * waiting for a reply, bookings coming up, and how many AI replies wait on a
- * person. Code picks the order; nothing here sends anything.
+ * waiting for a reply, bookings coming up, deals going quiet, and how many AI
+ * replies wait on a person. Code picks the order; nothing here sends anything.
  * Contract: workflows/design/CONTEXT.md.
  */
 export function TodayPage() {
@@ -26,6 +27,8 @@ export function TodayPage() {
   // null while loading; false when it could not load.
   const [unanswered, setUnanswered] = useState<Unanswered[] | null | false>(null)
   const [bookings, setBookings] = useState<Appointment[] | null | false>(null)
+  const [quiet, setQuiet] = useState<{ deals: QuietDeal[]; days: number } | null | false>(null)
+  const [allQuiet, setAllQuiet] = useState(false)
 
   useEffect(() => {
     if (!loc) return
@@ -43,6 +46,12 @@ export function TodayPage() {
       .unanswered(loc)
       .then((r) => active && setUnanswered(r.conversations))
       .catch(() => active && setUnanswered(false))
+    setQuiet(null)
+    setAllQuiet(false)
+    api
+      .quietDeals(loc)
+      .then((r) => active && setQuiet(r))
+      .catch(() => active && setQuiet(false))
     const from = new Date()
     api
       .appointments(loc, from.toISOString(), new Date(from.getTime() + 7 * 86_400_000).toISOString())
@@ -180,6 +189,50 @@ export function TodayPage() {
           )}
           <Link to="/tasks" className="mt-3 inline-block text-xs font-medium text-slate-500 hover:text-ink">
             All tasks
+          </Link>
+        </section>
+
+        <section aria-label="Deals going quiet" className="rounded-2xl bg-surface p-5 shadow-sm">
+          <h2 className="text-sm font-semibold text-ink">Deals going quiet{quiet ? ` (${quiet.deals.length})` : ''}</h2>
+          {quiet === null ? (
+            <p className="mt-2 text-sm text-slate-500">Loading…</p>
+          ) : quiet === false ? (
+            <p className="mt-2 text-sm text-rose-600">Could not load the deals. Reload the page to try again.</p>
+          ) : quiet.deals.length === 0 ? (
+            <p className="mt-2 text-sm text-slate-500">No open deal has gone quiet.</p>
+          ) : (
+            <>
+              <p className="mt-1 text-xs text-slate-500">
+                No message, call or visit in {quiet.days} days, and nothing planned. Adding a task with a date takes a deal off this list.
+              </p>
+              <ul className="mt-3 divide-y divide-slate-200" data-testid="today-quiet">
+                {(allQuiet ? quiet.deals : quiet.deals.slice(0, 5)).map((d) => (
+                  <li key={d.id} className="flex flex-col gap-1 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <CircleDollarSign className="h-4 w-4 shrink-0 text-slate-400" />
+                      <span className="text-ink sm:truncate">
+                        {d.name}
+                        {Number(d.value_cents) > 0 ? ` · ${formatMoney(d.value_cents)}` : ''}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-3 pl-6 text-xs sm:pl-0">
+                      <span className="text-amber-700">{quietText(d.quiet_since, now)}</span>
+                      <Link to={`/contacts/${d.contact_id}`} className="font-medium text-ink underline-offset-2 hover:underline">
+                        {d.contact_name ?? 'Contact'}
+                      </Link>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {!allQuiet && quiet.deals.length > 5 ? (
+                <button type="button" onClick={() => setAllQuiet(true)} className="mr-4 mt-3 text-xs font-medium text-slate-500 hover:text-ink">
+                  Show all {quiet.deals.length}
+                </button>
+              ) : null}
+            </>
+          )}
+          <Link to="/opportunities" className="mt-3 inline-block text-xs font-medium text-slate-500 hover:text-ink">
+            All deals
           </Link>
         </section>
       </div>

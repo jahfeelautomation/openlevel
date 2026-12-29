@@ -2,6 +2,7 @@ import { Badge } from '../../components/ui/badge'
 import type { Opportunity } from '../../lib/api'
 import { cn, formatMoney } from '../../lib/utils'
 import { lostText } from './lost-reason'
+import { quietText } from './quiet'
 
 /** One draggable deal card on the kanban board. */
 export function OpportunityCard({
@@ -18,6 +19,7 @@ export function OpportunityCard({
   onLost: (id: string) => void
 }) {
   const closed = opp.status === 'won' || opp.status === 'lost'
+  const quiet = opp.status === 'open' ? quietText(opp.quiet_since, new Date()) : null
   return (
     <div
       draggable
@@ -37,6 +39,11 @@ export function OpportunityCard({
         {opp.status === 'lost' && <Badge variant="slate">Lost</Badge>}
       </div>
       {contactName && <p className="mt-1 truncate text-xs text-slate-500">{contactName}</p>}
+      {quiet && (
+        <p className="mt-1 text-xs font-medium text-amber-700" data-testid="quiet">
+          {quiet}
+        </p>
+      )}
       {opp.lost_reason && (
         <p className="mt-1 break-words text-xs text-slate-600" data-testid="lost-reason">
           {lostText(opp)}

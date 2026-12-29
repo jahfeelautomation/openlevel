@@ -621,8 +621,17 @@ export interface Opportunity {
   assignee: string | null
   /** Why it was lost, when a person gave a reason. Only set while the status is lost. */
   lost_reason?: string | null
+  /** The last contact, when an open deal has gone quiet. */
+  quiet_since?: string | null
   created_at: string
   updated_at: string
+}
+
+/** An open deal nobody has been in touch about. */
+export interface QuietDeal extends Opportunity {
+  contact_id: string
+  contact_name: string | null
+  quiet_since: string
 }
 
 export interface NewOpportunity {
@@ -2605,6 +2614,7 @@ export const api = {
   deleteStage: (loc: string, stageId: string) =>
     req<{ ok: true }>(`/loc/${loc}/pipelines/stages/${stageId}`, { method: 'DELETE' }),
 
+  quietDeals: (loc: string) => req<{ deals: QuietDeal[]; days: number }>(`/loc/${loc}/opportunities/quiet`),
   opportunities: (loc: string, pipelineId: string) =>
     req<{ opportunities: Opportunity[] }>(
       `/loc/${loc}/opportunities?pipelineId=${encodeURIComponent(pipelineId)}`,
