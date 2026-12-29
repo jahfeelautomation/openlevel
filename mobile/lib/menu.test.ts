@@ -31,6 +31,7 @@ describe('the menu is the website menu', () => {
   })
   it('opens More by itself when the open screen lives there', () => {
     expect(inMore('/calls')).toBe(true)
+    expect(inMore('/dial')).toBe(true)
     expect(inMore('/contacts')).toBe(false)
   })
 })

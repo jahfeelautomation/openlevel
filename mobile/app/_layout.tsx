@@ -10,6 +10,7 @@ import 'react-native-reanimated';
 import './global.css';
 
 import { AppLock } from '@/components/app-lock';
+import { CallHost } from '@/components/call-screen';
 import { SheetHost } from '@/components/sheet';
 import { Shortcuts } from '@/components/shortcuts';
 import { useOpenAlert } from '@/components/use-open-alert';
@@ -94,9 +95,11 @@ function RootLayoutNav() {
       <StatusBar style="dark" />
       <AppLock>
         {/* Every screen draws its own header. */}
-        <SheetHost>
-          <Stack screenOptions={{ headerShown: false }} />
-        </SheetHost>
+        <CallHost>
+          <SheetHost>
+            <Stack screenOptions={{ headerShown: false }} />
+          </SheetHost>
+        </CallHost>
       </AppLock>
       {Platform.OS !== 'web' && <AlertTaps />}
       {Platform.OS !== 'web' && <Shortcuts />}

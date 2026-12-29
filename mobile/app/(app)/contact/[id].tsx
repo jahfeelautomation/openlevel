@@ -16,6 +16,7 @@ import { Button, Card, Choices, Empty, errorText, Field, Heading, Icon, GREEN, P
 import { useSeen } from '@/components/use-seen'
 import { type Member, type Task, TaskRow, TaskSheet, teamChoices } from '@/components/tasks'
 import { api } from '@/lib/api'
+import { callInApp } from '@/lib/this-phone'
 import { ago } from '@/lib/format'
 import { mergeWarning } from '@/lib/merge'
 import { addressLinks, personName, phoneLabel } from '@/lib/people'
@@ -146,6 +147,7 @@ export default function ContactScreen() {
     router.setParams({ then: undefined })
     if (params.then === 'text') void text()
     if (params.then === 'call') setOpen('call')
+    if (params.then === 'note') setOpen('note')
   }, [contact, params.then, router, text])
 
   const ringMe = () =>
@@ -154,6 +156,9 @@ export default function ContactScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
       popUp('Your phone is about to ring', `Answer it and we connect you to ${first}. They see the business number.`)
     })
+
+  const callHere = () =>
+    change(() => callInApp({ locationId: loc, phone: contact!.phones?.[0], name: personName(contact!), contactId: id }))
 
   const saveToPhone = async () => {
     setOpen(null)
@@ -321,8 +326,10 @@ export default function ContactScreen() {
 
           <Sheet open={open === 'call'} title={`Call ${first}`} onClose={() => setOpen(null)}>
             <Problem text={problem} />
-            <Button title="Call from the business number" onPress={ringMe} busy={busy} />
-            <Text className="text-slate-500 text-sm mt-2 mb-5">Your phone rings first. Answer it and we connect you.</Text>
+            <Button title="Call in the app" onPress={callHere} busy={busy} />
+            <Text className="text-slate-500 text-sm mt-2 mb-5">They see the business number.</Text>
+            <Button title="Ring my phone and connect us" tone="quiet" onPress={ringMe} disabled={busy} />
+            <Text className="text-slate-500 text-sm mt-2 mb-5">For a weak internet signal. They see the business number.</Text>
             <Button title="Call from my own number" tone="quiet" onPress={() => { setOpen(null); void Linking.openURL(links.call!) }} />
           </Sheet>
 

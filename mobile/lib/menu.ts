@@ -18,7 +18,7 @@ export const MORE: MenuRow[] = [
   { web: '/tasks', label: 'Tasks', path: '/tasks', icon: icon('list.bullet', 'checklist') },
   { web: '/assistant', label: 'Assistant', path: '/assistant', icon: icon('sparkles', 'auto_awesome') },
   { web: '/tags', label: 'Tags', path: '/tags', icon: icon('tag', 'sell') },
-  { web: '/calls', label: 'Calls', path: '/calls', icon: icon('phone', 'call') },
+  { web: '/calls', label: 'Calls', path: '/calls', icon: icon('phone', 'call'), under: ['/dial'] },
   { web: '/marketing', label: 'Marketing', path: '/marketing', icon: icon('megaphone', 'campaign') },
   { web: '/templates', label: 'Templates', path: '/templates', icon: icon('rectangle.3.group', 'dashboard_customize') },
   { web: '/social', label: 'Social Planner', path: '/social', icon: icon('square.and.arrow.up', 'share') },

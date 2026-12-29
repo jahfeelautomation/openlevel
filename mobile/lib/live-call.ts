@@ -99,3 +99,16 @@ const WHY: Record<number, string> = {
 
 /** Twilio's numbered reasons in plain words. */
 export const callProblem = (error: unknown) => WHY[(error as { code?: number } | null)?.code ?? 0] ?? 'The call could not go through. Try again in a moment.'
+
+/** What the speaker button does next: a way to listen, `ask` when there are more than two, or nothing. */
+export function nextSound<T extends { type: string }>(all: T[], now: { type: string } | undefined): T | 'ask' | null {
+  if (all.length < 2) return null
+  if (all.length > 2 || all.some((one) => one.type === 'bluetooth')) return 'ask'
+  return all.find((one) => one.type === (now?.type === 'speaker' ? 'earpiece' : 'speaker')) ?? null
+}
+
+/** The contact a typed number belongs to. */
+export function personWith<T extends { phones?: string[] | null }>(people: T[], typed: string): T | undefined {
+  const number = callNumber(typed)
+  return number ? people.find((person) => person.phones?.some((phone) => callNumber(phone) === number)) : undefined
+}

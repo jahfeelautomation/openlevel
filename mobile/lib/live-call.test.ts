@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { callEnded, callLine, callNumber, callProblem, callStep, dialled, incomingCall, newRef, outgoingCall, pressKey, type LiveCall } from './live-call'
+import { callEnded, callLine, callNumber, callProblem, callStep, dialled, incomingCall, newRef, nextSound, outgoingCall, personWith, pressKey, type LiveCall } from './live-call'
 
 const out = () => outgoingCall({ ref: 'abcdefghij12', locationId: 'loc', to: '+14045550173', name: 'Taylor Reed', contactId: 'c1' })
 const step = (call: LiveCall, ...events: Parameters<typeof callStep>[1][]) => events.reduce(callStep, call)
@@ -86,4 +86,28 @@ it('explains a failed call in plain words', () => {
   expect(callProblem({ code: 53405, message: 'x' })).toBe('No connection. Check your signal and call again.')
   expect(callProblem({ code: 20104, message: 'x' })).toBe('The call timed out before it started. Call again.')
   expect(callProblem(new Error('Something odd'))).toBe('The call could not go through. Try again in a moment.')
+})
+
+describe('the speaker button', () => {
+  const [ear, loud, car] = [{ type: 'earpiece' }, { type: 'speaker' }, { type: 'bluetooth' }]
+  it('switches between the phone and the speaker', () => {
+    expect(nextSound([ear, loud], ear)).toBe(loud)
+    expect(nextSound([ear, loud], loud)).toBe(ear)
+    expect(nextSound([ear, loud], undefined)).toBe(loud)
+  })
+  it('asks which one when a headset or car is connected too', () => {
+    expect(nextSound([ear, loud, car], ear)).toBe('ask')
+  })
+  it('does nothing on a phone with one way to listen', () => {
+    expect(nextSound([loud], loud)).toBeNull()
+    expect(nextSound([], undefined)).toBeNull()
+  })
+})
+
+it('knows whose number was typed, however either one is written', () => {
+  const people = [{ id: 'a', phones: ['+14045550188'] }, { id: 'b', phones: ['(770) 555-0100', '404-555-0173'] }, { id: 'c', phones: null }]
+  expect(personWith(people, '4045550173')?.id).toBe('b')
+  expect(personWith(people, '+14045550173')?.id).toBe('b')
+  expect(personWith(people, '404555')).toBeUndefined()
+  expect(personWith(people, '')).toBeUndefined()
 })

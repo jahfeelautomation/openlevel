@@ -5,12 +5,14 @@ import { createPhone, type PhoneDeps } from './phone'
 class FakeCall extends EventEmitter {
   told: Record<string, string> = {}
   state = 'connecting'
+  sid: string | undefined
   disconnect = vi.fn(async () => void this.emit('disconnected'))
   mute = vi.fn(async (on: boolean) => on)
   hold = vi.fn(async (on: boolean) => on)
   sendDigits = vi.fn(async () => {})
   getFrom = () => '+14045550173'
   getState = () => this.state
+  getSid = () => this.sid
   getCustomParameters = () => this.told
   getInitialConnectedTimestamp = () => undefined as Date | undefined
 }
@@ -22,6 +24,8 @@ class FakeInvite extends EventEmitter {
   }
   accept = vi.fn(async () => (this.emit('accepted', this.call), this.call))
   reject = vi.fn(async () => void this.emit('rejected'))
+  sid = `CA${Math.random()}`
+  getCallSid = () => this.sid
   getFrom = () => '+14045550173'
   getCustomParameters = () => this.told
 }
@@ -186,6 +190,20 @@ describe('a call coming in', () => {
     await phone.hold(true)
     expect(invite.call.hold).toHaveBeenCalledWith(true)
     expect(deps.hold).not.toHaveBeenCalled()
+  })
+
+  it('is one call even when the phone reports it twice', async () => {
+    const { phone } = setup()
+    const [first, again] = [new FakeInvite(), new FakeInvite()]
+    again.sid = first.sid
+    first.call.sid = again.call.sid = first.sid
+    phone.ringing(first as never)
+    phone.ringing(again as never)
+    first.emit('accepted', first.call)
+    again.emit('accepted', again.call)
+    phone.resume(again.call as never)
+    expect(first.call.disconnect).not.toHaveBeenCalled()
+    expect(phone.get()).toMatchObject({ ringing: null, call: { who: 'Taylor Reed', state: 'calling' } })
   })
 
   it('picks up a call that was answered before the app was open', () => {

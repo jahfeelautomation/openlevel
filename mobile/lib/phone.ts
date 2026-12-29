@@ -10,6 +10,7 @@ export interface PhoneLine {
   sendDigits(digits: string): Promise<void>
   getFrom(): string | undefined
   getState(): string
+  getSid(): string | undefined
   getCustomParameters(): Record<string, any>
   getInitialConnectedTimestamp(): Date | undefined
 }
@@ -17,6 +18,7 @@ export interface Ring {
   on(event: string, listener: (...args: any[]) => void): unknown
   accept(): Promise<PhoneLine>
   reject(): Promise<void>
+  getCallSid(): string
   getFrom(): string
   getCustomParameters(): Record<string, any>
 }
@@ -44,6 +46,8 @@ export type Phone = ReturnType<typeof createPhone>
 export function createPhone(deps: PhoneDeps) {
   let state: PhoneState = { call: null, ringing: null, third: null }
   let line: PhoneLine | null = null
+  /** Twilio's name for the call on `line` when it came in. The same call can be reported twice as the app opens. */
+  let lineId: string | undefined
   let invite: Ring | null = null
   let placing = false
   let stopLooking = () => {}
@@ -93,11 +97,13 @@ export function createPhone(deps: PhoneDeps) {
   }
 
   /** A call that is through on this phone, however it was answered. */
-  function takeOver(on: PhoneLine, call: LiveCall) {
-    if (line === on) return
+  function takeOver(on: PhoneLine, call: LiveCall, id: string | undefined) {
+    if (line && (line === on || (id && id === lineId))) return false
     if (line) void hangUp().catch(() => {})
+    lineId = id
     show({ call, third: null })
     follow(call, on)
+    return true
   }
 
   return {
@@ -119,7 +125,10 @@ export function createPhone(deps: PhoneDeps) {
           const on = await deps.connect(token, { To: call.number, ref: call.ref! }, call.who)
           // Hung up while it was going through.
           if (state.call?.ref !== call.ref || !live()) await on.disconnect()
-          else follow(call, on)
+          else {
+            lineId = undefined
+            follow(call, on)
+          }
         } catch (error) {
           step({ type: 'failed', why: callProblem(error) })
         }
@@ -138,7 +147,7 @@ export function createPhone(deps: PhoneDeps) {
       }
       next.on('accepted', (on: PhoneLine) => {
         quiet()
-        takeOver(on, call)
+        takeOver(on, call, next.getCallSid())
       })
       next.on('rejected', quiet)
       next.on('cancelled', quiet)
@@ -158,8 +167,7 @@ export function createPhone(deps: PhoneDeps) {
     /** A call answered while the app was closed. */
     resume(on: PhoneLine) {
       const call = incomingCall({ from: on.getFrom() ?? '', told: on.getCustomParameters() })
-      takeOver(on, call)
-      if (on.getState() === 'connected') step({ type: 'connected', at: on.getInitialConnectedTimestamp()?.getTime() ?? deps.now() })
+      if (takeOver(on, call, on.getSid()) && on.getState() === 'connected') step({ type: 'connected', at: on.getInitialConnectedTimestamp()?.getTime() ?? deps.now() })
     },
 
     hangUp,

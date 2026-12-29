@@ -4,6 +4,7 @@ import { Linking, Platform, Pressable, View } from 'react-native'
 import { Text } from '@/components/text'
 import { Toggle } from '@/components/toggle'
 import { icons } from '@/components/icons'
+import { RingHere } from '@/components/ring-here'
 import { Empty, errorText, Heading, Icon, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
 import { api } from '@/lib/api'
 import { GREEN } from '@/lib/colors'
@@ -112,6 +113,8 @@ export default function AlertSettings() {
         />
         <Row title="Morning summary" onPress={() => setPicking('summary')} right={<Value text={clockLabel(summaryAt)} />} />
       </View>
+
+      {Platform.OS !== 'web' && <RingHere />}
 
       {[...new Set(kinds.map((kind) => kind.group))].map((group) => (
         <View key={group}>

@@ -39,6 +39,13 @@ export const icons = {
   copy: icon('doc.on.doc', 'content_copy'),
   archive: icon('archivebox', 'archive'),
   close: icon('xmark', 'close'),
+  hangUp: icon('phone.down.fill', 'call_end'),
+  mute: icon('mic.slash.fill', 'mic_off'),
+  speaker: icon('speaker.wave.3.fill', 'volume_up'),
+  headset: icon('headphones', 'headphones'),
+  keypad: icon('circle.grid.3x3.fill', 'dialpad'),
+  erase: icon('delete.left', 'backspace'),
+  smaller: icon('chevron.down', 'keyboard_arrow_down'),
 }
 
 const byKind: Record<string, IconName> = {
