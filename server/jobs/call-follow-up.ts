@@ -63,13 +63,19 @@ interface Reading {
 
 const longDay = (at: Date) => new Intl.DateTimeFormat('en-US', { timeZone: safeTimezone(), dateStyle: 'full' }).format(at)
 
+/** A call written down side by side has our words in it too (workflows/call-words), and only the customer's may be quoted. */
+function theirWords(words: string): string {
+  const theirs = words.split('\n').filter((line) => line.startsWith('Customer: '))
+  return theirs.length ? theirs.map((line) => line.slice('Customer: '.length)).join('\n') : words
+}
+
 async function readCall(repo: CallFollowUpsRepo, callId: string): Promise<Reading | null> {
   const call = await repo.wordsToRead(callId)
   if (!call) return null
   const at = new Date(call.called_at)
   return {
     shown: `The ${call.direction === 'inbound' ? 'customer called the business' : 'business called the customer'} on ${longDay(at)}.\n<call>\n${call.words.slice(-MOST_WORDS)}\n</call>`,
-    said: call.words,
+    said: theirWords(call.words),
     at,
     save: (s) => repo.save(callId, s),
   }

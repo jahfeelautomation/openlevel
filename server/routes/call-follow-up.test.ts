@@ -107,6 +107,18 @@ describe('suggesting', () => {
     expect(await t.waiting()).toEqual([])
   })
 
+  test('on a call written down side by side, only the customer can be quoted', async () => {
+    const words = 'Business: We can do Tuesday at nine.\nCustomer: Can you come back on Thursday?'
+    const ours = await setup({ ...GOOD, quote: 'We can do Tuesday at nine.' })
+    await ours.call('k2', words, 'sam', 'completed')
+    await ours.suggest('k2')
+    expect((await ours.waiting())[0].quote).toBeNull()
+    const theirs = await setup()
+    await theirs.call('k2', words, 'sam', 'completed')
+    await theirs.suggest('k2')
+    expect((await theirs.waiting())[0].quote).toBe(GOOD.quote)
+  })
+
   test('a quote the caller never said is not shown', async () => {
     const t = await setup({ ...GOOD, quote: 'I will pay you double' })
     await t.suggest()

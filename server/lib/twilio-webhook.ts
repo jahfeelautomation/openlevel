@@ -21,11 +21,11 @@ export interface AdmittedTwilio {
 export async function admitTwilio(
   c: Context<AppEnv>,
   db: Database,
-  feature: PhoneFeature,
+  allowed: PhoneFeature | ((db: Database, locationId: string) => Promise<boolean>),
 ): Promise<AdmittedTwilio | Response> {
   const locationId = c.req.param('locationId') ?? ''
   const rawBody = await c.req.text()
-  if (!(await phoneFeatureOn(db, locationId, feature))) return c.json({ error: 'not found' }, 404)
+  if (!(await (typeof allowed === 'string' ? phoneFeatureOn(db, locationId, allowed) : allowed(db, locationId)))) return c.json({ error: 'not found' }, 404)
   const account = await resolveTwilioAccount(db, locationId)
   if (!account.ok) return c.json({ error: 'not found' }, 404)
   const ok = verifyTwilioSignature({

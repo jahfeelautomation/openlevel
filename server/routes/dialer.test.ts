@@ -188,7 +188,7 @@ test('a dial rings the customer from the person\'s number into a room, saves the
   const ctx = await setup()
   const r = await dial(ctx)
   expect(r.text).toContain(`<Conference startConferenceOnEnter="true" endConferenceOnExit="true" beep="false">ol-${LOC}-${REF}</Conference>`)
-  expect(ctx.tw.startCustomerLeg).toHaveBeenCalledWith({ to: CUSTOMER, from: MINE, room: `ol-${LOC}-${REF}`, statusCallback: `${ORIGIN}/api/public/voice/webhook/twilio/${LOC}` })
+  expect(ctx.tw.startCustomerLeg).toHaveBeenCalledWith({ to: CUSTOMER, from: MINE, room: `ol-${LOC}-${REF}`, statusCallback: `${ORIGIN}${HOOK}/status` })
   expect((await calls(ctx.db))[0]).toMatchObject({ id: REF, direction: 'outbound', from_number: MINE, to_number: CUSTOMER, contact_id: 'c1', placed_by: 'tm-1', external_id: 'CA_customer', status: 'ringing' })
 })
 

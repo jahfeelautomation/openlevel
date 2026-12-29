@@ -13,6 +13,7 @@ interface Settings {
   hours: Hours
   greeting: string
   record: { on: boolean; notice: string }
+  transcribe: { on: boolean }
   textBack: { on: boolean; message: string }
 }
 const ZONES = [
@@ -47,14 +48,15 @@ export default function AnsweringSettings() {
           <Field label="Voicemail greeting" value={value.greeting} onChangeText={(greeting) => page.edit({ greeting })} multiline maxLength={500} />
           <Card>
             <SwitchRow title="Record calls" detail="Callers hear a notice first" value={value.record.on} onChange={(on) => page.edit({ record: { ...value.record, on } })} />
-            {value.record.on && <Field label="Notice callers hear" value={value.record.notice} onChangeText={(notice) => page.edit({ record: { ...value.record, notice } })} multiline maxLength={500} />}
+            <SwitchRow title="Turn calls into text" detail="Calls in and out. Customers hear a notice first. Twilio charges extra by the minute." value={value.transcribe.on} onChange={(on) => page.edit({ transcribe: { on }, record: value.record })} />
+            {(value.record.on || value.transcribe.on) && <Field label="Notice customers hear" value={value.record.notice} onChangeText={(notice) => page.edit({ record: { ...value.record, notice } })} multiline maxLength={500} />}
             <SwitchRow title="Text back missed calls" detail="Needs Send texts to be on" value={value.textBack.on} onChange={(on) => page.edit({ textBack: { ...value.textBack, on } })} />
             {value.textBack.on && <Field label="Text to send" value={value.textBack.message} onChangeText={(message) => page.edit({ textBack: { ...value.textBack, message } })} multiline maxLength={320} />}
           </Card>
           <SaveBar
             page={{ ...page, changed: page.changed && owner }}
             onSave={() => void page.save((changes) => {
-              if (value.record.on && !value.record.notice.trim()) throw new Error('Write the notice callers hear before a call is recorded.')
+              if ((value.record.on || value.transcribe.on) && !value.record.notice.trim()) throw new Error('Write the notice customers hear first.')
               if (value.textBack.on && !value.textBack.message.trim()) throw new Error('Write the text to send after a missed call.')
               return { ...withNumbers(changes, { forwardTo: 'The phone to ring' }), ...(changes.greeting !== undefined && { greeting: changes.greeting }) }
             })}

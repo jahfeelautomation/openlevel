@@ -3,7 +3,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { type OnCallWords, recordFinishedCall } from '../lib/call-triggers'
-import { hangupTwiml, inboundSettings, MOST_RINGING, openNow, ringTwiml, twilioMediaUrl, voicemailTwiml } from '../lib/inbound-calls'
+import { callWordsUrl, hangupTwiml, inboundSettings, MOST_RINGING, openNow, ringTwiml, twilioMediaUrl, voicemailTwiml } from '../lib/inbound-calls'
 import { callerPhone } from '../lib/contact-match'
 import { appsToRing } from '../lib/dialer'
 import { missedCallTextback } from '../lib/missed-call-textback'
@@ -70,7 +70,7 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
           : []
         // The phone shows `name` as it rings, before any of the app's own code runs, so there is always one.
         const about = { locationId: a.locationId, name: contact?.name?.trim() || phone || 'Hidden number', ...(contact && { contactId: contact.id }) }
-        return xmlResponse(c, ringTwiml(settings, base, apps, about))
+        return xmlResponse(c, ringTwiml(settings, base, apps, about, callWordsUrl(publicOrigin(c), a.locationId)))
       }
     }
     return xmlResponse(c, voicemailTwiml(settings, base))
@@ -106,8 +106,11 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
       }
       return xmlResponse(c, hangupTwiml())
     }
+    // Nobody answered, so anything said while it rang is not part of a call.
     const settings = await inboundSettings(deps.db, a.locationId)
-    return xmlResponse(c, voicemailTwiml(settings, baseOf(c, a.locationId)))
+    const unanswered = a.params.get('CallSid')
+    if (settings.transcribe.on && unanswered) await new CallsRepo(deps.db, a.locationId).forgetWords(unanswered)
+    return xmlResponse(c, voicemailTwiml(settings, baseOf(c, a.locationId), settings.transcribe.on))
   })
 
   app.post('/twilio/:locationId/voicemail-done', async (c) => {

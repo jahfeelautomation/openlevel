@@ -171,6 +171,42 @@ export class CallsRepo extends LocationScopedRepo {
     return rows.length > 0
   }
 
+  /** Keep one sentence of a call. The same one sent twice is kept once, and one from a call we don't know is dropped. */
+  async hear(externalId: string, said: { place: number; who: 'customer' | 'business'; words: string }): Promise<void> {
+    await this.scopedWrite(
+      `INSERT INTO call_lines (call_id, place, who, words)
+       SELECT id, $3, $4, $5 FROM calls WHERE location_id = $1 AND provider = 'twilio' AND external_id = $2
+       ON CONFLICT (call_id, place) DO NOTHING`,
+      [externalId, said.place, said.who, said.words],
+    )
+  }
+
+  /**
+   * Put the sentences on the call as its transcript, in order, and return the call's id. While the call is still going
+   * (`over` false) only a call that already has them changes. A call nobody answered never gets any.
+   */
+  async writeDown(externalId: string, over: boolean): Promise<string | null> {
+    const rows = await this.scopedWrite<{ id: string }>(
+      `UPDATE calls c SET transcript = l.said
+         FROM (SELECT call_id, string_agg(CASE who WHEN 'customer' THEN 'Customer: ' ELSE 'Business: ' END || words, E'\\n' ORDER BY place) AS said
+                 FROM call_lines WHERE call_id = (SELECT id FROM calls WHERE location_id = $1 AND provider = 'twilio' AND external_id = $2)
+                GROUP BY call_id) l
+        WHERE c.location_id = $1 AND c.id = l.call_id AND c.status NOT IN ('voicemail','no-answer','busy','failed')
+          AND ($3 OR c.transcript IS NOT NULL)
+       RETURNING c.id`,
+      [externalId, over],
+    )
+    return rows[0]?.id ?? null
+  }
+
+  /** Drop what was heard on a call that turned out to have nobody on the other end. */
+  async forgetWords(externalId: string): Promise<void> {
+    await this.scopedWrite(
+      `DELETE FROM call_lines WHERE call_id = (SELECT id FROM calls WHERE location_id = $1 AND provider = 'twilio' AND external_id = $2)`,
+      [externalId],
+    )
+  }
+
   /** Attach a call to a contact it has none yet. */
   async linkContact(callId: string, contactId: string): Promise<void> {
     await this.scopedWrite(`UPDATE calls SET contact_id = $3 WHERE location_id = $1 AND id = $2 AND contact_id IS NULL`, [callId, contactId])

@@ -59,6 +59,7 @@ test('GET / returns the scoped call log plus derived stats', async () => {
 test('POST / places the call through the resolved provider and records the log row', async () => {
   const db = new FakeDatabase()
   db.enqueue([{ id: 'c1', location_id: 'locA', phones: ['+16025550123'] }]) // contact get
+  db.enqueue([{ id: 'locA', settings: {} }]) // whether the call is written down
   db.enqueue([{ id: 'call_new', location_id: 'locA', status: 'queued', external_id: 'CA_placed_1' }]) // insert
   const provider = fakeProvider('twilio')
   const seenOpts: unknown[] = []
@@ -80,7 +81,7 @@ test('POST / places the call through the resolved provider and records the log r
     /\/api\/public\/voice\/webhook\/twilio\/locA$/,
   )
   // The insert links the contact and keeps the provider's call id.
-  const insert = db.calls[1]
+  const insert = db.calls[2]
   expect(insert?.sql).toMatch(/INSERT INTO calls/i)
   expect(insert?.params?.[0]).toBe('locA')
   expect(insert?.params).toContain('c1')

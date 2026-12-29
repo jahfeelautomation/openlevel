@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { callStats } from '../lib/call-math'
+import { beforeTheyJoin, callWordsUrl, inboundSettings } from '../lib/inbound-calls'
 import { publicOrigin } from '../lib/public-origin'
 import { twilioFile } from '../lib/twilio-file'
 import { resolveVoiceProvider } from '../lib/voice/resolve'
@@ -68,9 +69,10 @@ export function callsRoute(deps: {
     })
     if (!resolved.ok) return c.json({ error: resolved.reason }, 409)
 
+    const first = beforeTheyJoin(await inboundSettings(deps.db, loc), callWordsUrl(publicOrigin(c), loc))
     let placed
     try {
-      placed = await resolved.provider.placeCall({ to })
+      placed = await resolved.provider.placeCall({ to, first })
     } catch (err) {
       // Adapter errors carry the HTTP status, never the key — safe to surface.
       return c.json({ error: err instanceof Error ? err.message : 'call failed' }, 502)

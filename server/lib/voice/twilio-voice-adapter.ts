@@ -57,7 +57,7 @@ export function createTwilioVoiceAdapter(config: TwilioVoiceAdapterConfig): Voic
       const form = new URLSearchParams({
         To: req.to,
         From: config.from,
-        Twiml: `<Response><Dial>${escapeXml(config.operatorNumber)}</Dial></Response>`,
+        Twiml: `<Response>${req.first ?? ''}<Dial>${escapeXml(config.operatorNumber)}</Dial></Response>`,
       })
       if (config.statusCallbackUrl) {
         form.set('StatusCallback', config.statusCallbackUrl)
@@ -90,22 +90,25 @@ export function createTwilioVoiceAdapter(config: TwilioVoiceAdapterConfig): Voic
       })
     },
 
-    parseEvent(rawBody: string): CallEvent {
-      const params = new URLSearchParams(rawBody)
-      const sid = params.get('CallSid')
-      const rawStatus = params.get('CallStatus')
-      if (!sid || !rawStatus) return { type: 'ignored' }
-      const durationRaw = params.get('CallDuration')
-      return {
-        type: 'call_update',
-        externalId: sid,
-        status: normalizeStatus(rawStatus),
-        direction: (params.get('Direction') ?? '').startsWith('inbound') ? 'inbound' : 'outbound',
-        from: params.get('From'),
-        to: params.get('To'),
-        durationSeconds: durationRaw !== null && /^\d+$/.test(durationRaw) ? Number(durationRaw) : null,
-        recordingUrl: params.get('RecordingUrl'),
-      }
-    },
+    parseEvent: twilioCallEvent,
+  }
+}
+
+/** What Twilio's report about a call says. */
+export function twilioCallEvent(rawBody: string): CallEvent {
+  const params = new URLSearchParams(rawBody)
+  const sid = params.get('CallSid')
+  const rawStatus = params.get('CallStatus')
+  if (!sid || !rawStatus) return { type: 'ignored' }
+  const durationRaw = params.get('CallDuration')
+  return {
+    type: 'call_update',
+    externalId: sid,
+    status: normalizeStatus(rawStatus),
+    direction: (params.get('Direction') ?? '').startsWith('inbound') ? 'inbound' : 'outbound',
+    from: params.get('From'),
+    to: params.get('To'),
+    durationSeconds: durationRaw !== null && /^\d+$/.test(durationRaw) ? Number(durationRaw) : null,
+    recordingUrl: params.get('RecordingUrl'),
   }
 }

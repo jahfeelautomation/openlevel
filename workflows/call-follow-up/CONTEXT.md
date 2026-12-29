@@ -72,7 +72,8 @@ Each proof is a test name in [call-follow-up.test.ts](../../server/routes/call-f
 
 ## Known limits
 
-- Only calls whose provider sends a transcript or summary are read. Recordings are not turned into text here.
+- Only calls with words are read: a voicemail, an AI call, or a call written down by
+  [call-words](../call-words/CONTEXT.md). Recordings are not turned into text here.
 - If the first delivery has only a summary and a transcript comes later, the suggestion may be made from the summary.
 - Only texts and the shared inbox are read. Emails, and messages from Instagram, Messenger and Beeper, are not yet.
 - Pictures are not read. A STOP or HELP text is never read on its own.

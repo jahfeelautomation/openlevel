@@ -55,6 +55,7 @@ Code enforces these. Each proof is a test name in [inbound-calls.test.ts](../../
 | 13 | Staff play a voicemail or recording through OpenLevel, never from a Twilio link | `a voicemail comes back as an mp3` in [twilio-files.test.ts](../../server/routes/twilio-files.test.ts) |
 
 A voicemail is always recorded: the caller chose to leave a message and the greeting says so. The recording switch and notice govern recording a live conversation only.
+The same notice is spoken when calls are turned into text ([call-words](../call-words/CONTEXT.md)).
 
 ## Needs Bryan (never done by this work)
 

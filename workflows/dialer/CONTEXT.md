@@ -45,6 +45,9 @@ Code enforces these. Each proof is a test name in [dialer.test.ts](../../server/
 - The same reference twice rings the customer once
 - Nobody but the placer holds, transfers or checks on a call, not even an owner
 - No secret appears in a token response or an error
+- How the call ended comes to `/status` under the same URL, so no other phone setting is needed
+  (`a call from the app is reported over to the dialer itself` in [call-words.test.ts](../../server/routes/call-words.test.ts))
+- With "Turn calls into text" on, the customer hears the notice first ([call-words](../call-words/CONTEXT.md))
 - A phone app may be rung only while Answer calls is on and that kind of phone has a Twilio push credential in the vault
   (`<slug>:twilio:push_credential_ios`, `push_credential_android`)
 - Each person decides whether calls ring their own app (`GET, PUT /dialer/ringing`). Never the agents login. Turning it

@@ -1260,6 +1260,15 @@ CREATE INDEX IF NOT EXISTS calls_by_contact
   ON calls(location_id, contact_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS calls_external_dedup
   ON calls(location_id, provider, external_id) WHERE external_id IS NOT NULL;
+-- What was said on a call, a sentence at a time, until the call is over and it becomes calls.transcript
+-- (workflows/call-words/CONTEXT.md). `place` is the provider's own order.
+CREATE TABLE IF NOT EXISTS call_lines (
+  call_id text NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
+  place   int NOT NULL,
+  who     text NOT NULL CHECK (who IN ('customer','business')),
+  words   text NOT NULL,
+  PRIMARY KEY (call_id, place)
+);
 
 -- Mobile App Push Tokens (slice 53): Stores device push tokens for Expo notifications
 CREATE TABLE IF NOT EXISTS push_tokens (

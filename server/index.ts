@@ -105,6 +105,7 @@ import { dialerWebhookRoute } from './routes/webhooks-voice-dialer'
 import { phoneNumbersRoute } from './routes/phone-numbers'
 import { metaWebhookRoute } from './routes/webhooks-meta'
 import { smsWebhookRoute } from './routes/webhooks-sms'
+import { callWordsRoute } from './routes/webhooks-call-words'
 import { voiceWebhookRoute } from './routes/webhooks-voice'
 import { workflowsRoute } from './routes/workflows'
 
@@ -205,7 +206,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/public/pay', paymentsWebhookRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Voice-provider webhooks (Twilio status callbacks / Vapi call reports).
   // Signature-verified per location; events keep the call log honest.
-  app.route('/api/public/voice/dialer', dialerWebhookRoute({ db: deps.db }))
+  app.route('/api/public/voice/dialer', dialerWebhookRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, onCallWords: deps.onCallWords }))
+  app.route('/api/public/voice/words', callWordsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, onCallWords: deps.onCallWords }))
   app.route('/api/public/voice/inbound', inboundVoiceRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, onCallWords: deps.onCallWords }))
   app.route('/api/public/voice', voiceWebhookRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, onCallWords: deps.onCallWords }))
   // Twilio text webhooks (a customer's text, and the carrier's delivery word). Signature-verified per location,
