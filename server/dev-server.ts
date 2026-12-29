@@ -15,6 +15,7 @@ import { type PushSender, sendExpoPush } from './notifications/expo-push'
 import type { Notify } from './notifications/people-alerts'
 import { runWorkflow } from './jobs/workflow-runner'
 import { startNotifySweeper } from './jobs/notify-sweeper'
+import { publishDuePosts } from './lib/social/post-due'
 import { sendReminders } from './notifications/reminders'
 import { sendSnoozed } from './notifications/snooze'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
@@ -180,7 +181,7 @@ async function main() {
   }
   const notify: Notify = (alert) => handleNotify({ db, push: phones }, { alert })
   startWorkflowSweeper({ db, notify })
-  startNotifySweeper([() => sendReminders({ db, push: phones }), () => sendSnoozed({ db, push: phones })])
+  startNotifySweeper([() => sendReminders({ db, push: phones }), () => sendSnoozed({ db, push: phones }), () => publishDuePosts({ db, notify })])
 
   const app = createApp({
     db,

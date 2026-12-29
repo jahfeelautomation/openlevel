@@ -34,6 +34,7 @@ describe('publishSocialPost', () => {
     expect(result).toEqual({
       ok: false,
       reason: 'no channels selected — add at least one channel to this post',
+      outcomes: [],
     })
   })
 
@@ -129,9 +130,10 @@ describe('publishSocialPost', () => {
         ],
       },
     )
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: false,
       reason: 'publishing to tiktok is not supported yet; publishing to youtube is not supported yet',
+      outcomes: [{ accountId: 'a1', status: 'failed' }, { accountId: 'a2', status: 'failed' }, { accountId: 'a3', status: 'failed' }],
     })
   })
 

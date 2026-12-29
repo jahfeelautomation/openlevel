@@ -24,6 +24,7 @@ import {
   platformMeta,
   publishedFirst,
   scheduledByDate,
+  stuckPosts,
   statusBadge,
 } from './social-meta'
 
@@ -114,6 +115,7 @@ export function SocialPage() {
   const calendar = groupPostsByDay(scheduled, 'scheduled_at')
   const published = publishedFirst(planner.posts)
   const drafts = draftPosts(planner.posts)
+  const stuck = stuckPosts(planner.posts)
   const nextUp = planner.queue[0]
 
   return (
@@ -162,6 +164,16 @@ export function SocialPage() {
                   </span>
                 )}
               </div>
+            )}
+
+            {stuck.length > 0 && (
+              <Section title="Did not go out" hint="Open one to see why, then schedule it again or publish it.">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {stuck.map((post) => (
+                    <PostCard key={post.id} post={post} onOpen={() => openEdit(post)} />
+                  ))}
+                </div>
+              </Section>
             )}
 
             {drafts.length > 0 && (
@@ -351,8 +363,10 @@ function PostCard({ post, onOpen }: { post: SocialPost; onOpen: () => void }) {
             <CalendarClock className="h-3 w-3" />
             <span className="tabular-nums">{formatTime(post.scheduled_at)}</span>
           </>
+        ) : post.problem ? (
+          <span className="text-rose-600">{post.problem}</span>
         ) : (
-          <span>Draft</span>
+          <span>{badge.label}</span>
         )}
       </div>
     </button>

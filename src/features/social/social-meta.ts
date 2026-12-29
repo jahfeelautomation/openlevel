@@ -55,6 +55,8 @@ export interface StatusBadge {
 export function statusBadge(status: SocialPostStatus): StatusBadge {
   if (status === 'published') return { label: 'Published', variant: 'green' }
   if (status === 'scheduled') return { label: 'Scheduled', variant: 'blue' }
+  if (status === 'publishing') return { label: 'Going out', variant: 'blue' }
+  if (status === 'failed') return { label: 'Did not go out', variant: 'rose' }
   return { label: 'Draft', variant: 'slate' }
 }
 
@@ -74,6 +76,11 @@ export function publishedFirst(posts: SocialPost[]): SocialPost[] {
 }
 
 /** Drafts not yet scheduled, newest first (posts already arrive newest-first). */
+/** Posts that need a person: they did not go out, or are going out right now. */
+export function stuckPosts(posts: SocialPost[]): SocialPost[] {
+  return posts.filter((p) => p.status === 'failed' || p.status === 'publishing')
+}
+
 export function draftPosts(posts: SocialPost[]): SocialPost[] {
   return posts.filter((p) => p.status === 'draft')
 }

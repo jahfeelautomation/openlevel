@@ -1828,7 +1828,7 @@ export type SocialPlatform =
   | 'tiktok'
   | 'x'
   | 'youtube'
-export type SocialPostStatus = 'draft' | 'scheduled' | 'published'
+export type SocialPostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed'
 
 export interface SocialAccount {
   id: string
@@ -1861,6 +1861,8 @@ export interface SocialPostRow {
   status: SocialPostStatus
   scheduled_at: string | null
   published_at: string | null
+  /** Why it did not go out, while status is 'failed'. */
+  problem: string | null
   created_at: string
   updated_at: string
 }

@@ -28,6 +28,7 @@ import type { sendChatwootMessage } from './lib/chatwoot-client'
 import { loadConfig } from './lib/config'
 import { inboundMessageEvent } from './lib/event-key'
 import { startMetaSweeper } from './lib/meta-inbox'
+import { publishDuePosts } from './lib/social/post-due'
 import type { OnCallWords } from './lib/call-triggers'
 import { notifyPush } from './lib/notify-push'
 import type { SendTextFn } from './lib/operator-tools'
@@ -358,6 +359,7 @@ async function bootstrap() {
     () => sendReminders({ db, push: sendExpoPush }),
     () => sendSnoozed({ db, push: sendExpoPush }),
     () => checkReceipts({ db }),
+    () => publishDuePosts({ db, notify }),
   ])
   // Instagram and Messenger: does nothing for a location until an owner connects it and turns it on.
   startMetaSweeper({ db })

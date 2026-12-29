@@ -18,7 +18,7 @@ export interface TargetOutcome {
 
 export type PublishSocialPostResult =
   | { ok: true; outcomes: TargetOutcome[]; publishedCount: number }
-  | { ok: false; reason: string }
+  | { ok: false; reason: string; outcomes: TargetOutcome[] }
 
 export interface PublishSocialPostDeps {
   db: Database
@@ -51,7 +51,7 @@ export async function publishSocialPost(
   input: PublishSocialPostInput,
 ): Promise<PublishSocialPostResult> {
   if (input.targets.length === 0) {
-    return { ok: false, reason: 'no channels selected — add at least one channel to this post' }
+    return { ok: false, reason: 'no channels selected — add at least one channel to this post', outcomes: [] }
   }
 
   const resolvePublisher = deps.resolvePublisher ?? resolveSocialPublisher
@@ -110,7 +110,7 @@ export async function publishSocialPost(
   const publishedCount = outcomes.filter((o) => o.status === 'published').length
   if (publishedCount === 0) {
     const reasons = [...new Set(outcomes.map((o) => o.detail).filter((d): d is string => d !== null))]
-    return { ok: false, reason: reasons.join('; ') }
+    return { ok: false, reason: reasons.join('; '), outcomes }
   }
   return { ok: true, outcomes, publishedCount }
 }

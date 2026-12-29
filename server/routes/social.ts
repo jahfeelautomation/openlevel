@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
-import { publishSocialPost } from '../lib/social/post-publish'
+import { sendPost } from '../lib/social/post-due'
 import { resolveSocialPublisher } from '../lib/social/resolve'
 import {
   accountsByPlatform,
@@ -25,6 +25,8 @@ const PLATFORMS = [
   'x',
   'youtube',
 ] as const
+
+const GOING_OUT = 'This post is going out right now. Refresh in a moment.'
 
 const createAccountSchema = z.object({
   platform: z.enum(PLATFORMS),
@@ -208,6 +210,8 @@ export function socialRoute(deps: {
     const existing = await repo.get(c.req.param('postId'))
     if (!existing) return c.json({ error: 'not found' }, 404)
 
+    if (existing.status === 'publishing') return c.json({ error: GOING_OUT }, 409)
+
     const input = c.req.valid('json')
     if (input.accountIds !== undefined) await repo.replaceTargets(existing.id, input.accountIds)
     let post = existing
@@ -228,10 +232,13 @@ export function socialRoute(deps: {
     const existing = await repo.get(c.req.param('postId'))
     if (!existing) return c.json({ error: 'not found' }, 404)
 
+    if (existing.status === 'publishing') return c.json({ error: GOING_OUT }, 409)
+
     const input = c.req.valid('json')
-    if (input.accountIds !== undefined) await repo.replaceTargets(existing.id, input.accountIds)
     const post = await repo.schedule(existing.id, input.scheduledAt)
-    return c.json({ ok: true, post: post ?? existing })
+    if (!post) return c.json({ error: 'post already published' }, 409)
+    if (input.accountIds !== undefined) await repo.replaceTargets(existing.id, input.accountIds)
+    return c.json({ ok: true, post })
   })
 
   // Honest publish: the post REALLY goes out through the location's own channel
@@ -245,27 +252,16 @@ export function socialRoute(deps: {
     if (!existing) return c.json({ error: 'not found' }, 404)
     if (existing.status === 'published') return c.json({ error: 'post already published' }, 409)
 
-    const targets = await repo.listTargets(existing.id)
-    const accounts = await new SocialAccountsRepo(deps.db, loc).list()
-    const accountsById = new Map(accounts.map((a) => [a.id, a]))
-    const result = await publishSocialPost(
+    if (!(await repo.claim(existing.id))) return c.json({ error: GOING_OUT }, 409)
+    const result = await sendPost(
       { db: deps.db, resolvePublisher: deps.resolvePublisher, throttleMs: deps.throttleMs },
-      {
-        locationId: loc,
-        post: { body: existing.body, mediaUrl: existing.media_url ?? undefined },
-        // Targets are location-scoped and FK-cascade with accounts, so every
-        // account resolves; the fallback only keeps the engine's honest-failure
-        // path total instead of crashing on an impossible miss.
-        targets: targets.map((t) => ({
-          accountId: t.account_id,
-          platform: accountsById.get(t.account_id)?.platform ?? 'unknown',
-        })),
-      },
+      existing,
     )
-    if (!result.ok) return c.json({ error: result.reason }, 409)
-
-    await repo.recordTargetOutcomes(existing.id, result.outcomes)
-    const post = await repo.publish(existing.id, new Date().toISOString())
+    if (!result.ok) {
+      await repo.release(existing)
+      return c.json({ error: result.reason }, 409)
+    }
+    const post = await repo.get(existing.id)
     return c.json({
       ok: true,
       post: post ?? existing,

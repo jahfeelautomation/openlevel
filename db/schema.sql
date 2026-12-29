@@ -1026,6 +1026,8 @@ CREATE INDEX IF NOT EXISTS social_posts_by_schedule
   ON social_posts(location_id, status, scheduled_at);
 -- Hosted image attached to the post (IG requires one; FB posts it as a photo).
 ALTER TABLE social_posts ADD COLUMN IF NOT EXISTS media_url text;
+-- Why a scheduled post did not go out. Set only while status is 'failed'.
+ALTER TABLE social_posts ADD COLUMN IF NOT EXISTS problem text;
 
 CREATE TABLE IF NOT EXISTS social_post_targets (
   id          text PRIMARY KEY,

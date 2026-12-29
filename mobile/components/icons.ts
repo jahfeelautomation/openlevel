@@ -46,6 +46,6 @@ const byKind: Record<string, IconName> = {
   new_lead: icons.addPerson, assigned: icons.person, deal_moved: icons.deal, deal_won: icons.won,
   proposal_signed: icons.signed, missed_call: icons.missed, voicemail: icons.voicemail,
   booking: icons.calendar, booking_changed: icons.calendar, booking_reminder: icons.calendar,
-  task_assigned: icons.task, task_due: icons.task, daily_summary: icons.home, payment: icons.money, review: icons.star, team_alert: icons.bell,
+  task_assigned: icons.task, task_due: icons.task, daily_summary: icons.home, payment: icons.money, review: icons.star, team_alert: icons.bell, post_failed: icons.problem,
 }
 export const kindIcon = (kind: string) => byKind[kind] ?? icons.bell
