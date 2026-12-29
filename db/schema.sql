@@ -407,6 +407,8 @@ ALTER TABLE appointments ADD COLUMN IF NOT EXISTS left_at timestamptz;
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS assignee text REFERENCES operators(id) ON DELETE SET NULL;
 -- The visits of one repeat share an id. A single visit has none.
 ALTER TABLE appointments ADD COLUMN IF NOT EXISTS series_id text;
+-- The start time its recap was last prepared for. A visit moved to another time is prepared again.
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS prepared_for timestamptz;
 CREATE INDEX IF NOT EXISTS appointments_by_series
   ON appointments(location_id, series_id) WHERE series_id IS NOT NULL;
 

@@ -3,18 +3,19 @@ import * as Haptics from 'expo-haptics'
 import * as Location from 'expo-location'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { Linking, Platform } from 'react-native'
+import { Linking, Platform, View } from 'react-native'
 import { Text } from '@/components/text'
 
 import { popUp } from '@/components/ask'
 import type { Contact } from '@/components/contact-form'
 import { icons } from '@/components/icons'
 import { Button, Card, Choices, errorText, Heading, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
+import { RecapCard } from '@/components/recap-card'
 import { useSeen } from '@/components/use-seen'
 import { type Member, teamChoices } from '@/components/tasks'
 import { When } from '@/components/when'
 import { api } from '@/lib/api'
-import { canCancelRest, checkInStep, checkInText, lengthChoices, nextSteps, statusLabel, visitPerson, type AppointmentStatus } from '@/lib/appointments'
+import { canCancelRest, canGetReady, checkInStep, checkInText, lengthChoices, nextSteps, statusLabel, visitPerson, type AppointmentStatus } from '@/lib/appointments'
 import { dayLabel, timeLabel } from '@/lib/format'
 import { addressLinks, personName, phoneLabel } from '@/lib/people'
 import { placeNow } from '@/lib/where'
@@ -172,6 +173,11 @@ export default function AppointmentScreen() {
             </>
           )}
 
+          {contact && canGetReady(visit, new Date()) && (
+            <View className="mt-4">
+              <RecapCard title="Get ready" locationId={loc} contactId={contact.id} changed={JSON.stringify([visit, contact])} />
+            </View>
+          )}
           {contact && (
             <>
               <Heading>Customer</Heading>

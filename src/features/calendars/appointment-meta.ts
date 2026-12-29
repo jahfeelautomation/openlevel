@@ -71,3 +71,7 @@ export function withSaved(list: Appointment[], saved: Appointment): Appointment[
     return a.assignee === saved.assignee ? { ...known, assignee_name, ...saved } : { ...known, ...saved }
   })
 }
+
+/** Shown until the visit ends, when there is a customer to read up on (workflows/meeting-prep/CONTEXT.md). */
+export const canGetReady = (visit: { contact_id: string | null; status: string; ends_at: string }, now: Date) =>
+  !!visit.contact_id && (visit.status === 'scheduled' || visit.status === 'confirmed') && new Date(visit.ends_at) > now

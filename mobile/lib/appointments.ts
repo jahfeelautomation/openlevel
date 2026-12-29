@@ -111,3 +111,7 @@ export const bookLabel = (every: string, times: string) => (every ? `Book ${time
 /** True when this visit is still to come and is one of a repeat. */
 export const canCancelRest = (visit: { status: string; series_id?: string | null; arrived_at: string | null }) =>
   !!visit.series_id && !visit.arrived_at && (visit.status === 'scheduled' || visit.status === 'confirmed')
+
+/** Shown until the visit ends, when there is a customer to read up on (workflows/meeting-prep/CONTEXT.md). */
+export const canGetReady = (visit: { contact_id: string | null; status: string; ends_at: string }, now: Date) =>
+  !!visit.contact_id && (visit.status === 'scheduled' || visit.status === 'confirmed') && new Date(visit.ends_at) > now

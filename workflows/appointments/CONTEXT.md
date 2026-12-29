@@ -115,6 +115,7 @@ caught. One screen break (the status not put back after a refusal) was missed at
   for each person who works at the same time as someone else.
 - A repeat has a set number of visits, up to 52. It doesn't go on forever, and moving one visit moves only that one.
 - One person per visit. The month view doesn't show who it is.
-- Change time and check-ins are on the agenda view only, not the month view.
+- Change time, check-ins and "Get ready" ([meeting-prep](../meeting-prep/CONTEXT.md)) are on the agenda view only, not
+  the month view.
 - Checking in is on the phone only. The website shows it.
 - A check-in is one moment. There is no live tracking of where staff are.

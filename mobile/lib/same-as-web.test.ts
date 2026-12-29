@@ -11,6 +11,8 @@ import * as webToday from '../../src/features/today/next-step'
 import * as webWhose from '../../src/features/today/whose'
 import { MAIN, MORE, SETTINGS } from './menu'
 import { recapNote, recapParts, sourceName, sourcePath } from './recap'
+import { canGetReady } from './appointments'
+import { canGetReady as webCanGetReady } from '../../src/features/calendars/appointment-meta'
 import { quietText } from './deals'
 import { activity } from './timeline'
 import { comingUp, dueToday, nextForContact, nextStep, sourceLine, waitingLine } from './next-step'
@@ -123,5 +125,18 @@ it('says how long ago in the website words', () => {
   for (const minutes of [0, 1, 5, 59, 60, 61, 300, 1440, 1500, 9000]) {
     const at = new Date(+now - minutes * 60_000).toISOString()
     expect(sinceText(at, now)).toBe(webSince(at, now))
+  }
+})
+
+it('offers to get ready for the same visits as the website', () => {
+  const at = (h: number) => new Date(+now + h * 3_600_000).toISOString()
+  const appt = (more: object) => ({ contact_id: 'c', status: 'scheduled', ends_at: at(1), ...more }) as never
+  const cases: [object, boolean][] = [
+    [{}, true], [{ status: 'confirmed' }, true], [{ ends_at: at(-1) }, false],
+    [{ status: 'cancelled' }, false], [{ status: 'completed' }, false], [{ status: 'no_show' }, false], [{ contact_id: null }, false],
+  ]
+  for (const [more, want] of cases) {
+    expect(canGetReady(appt(more), now)).toBe(want)
+    expect(webCanGetReady(appt(more), now)).toBe(want)
   }
 })

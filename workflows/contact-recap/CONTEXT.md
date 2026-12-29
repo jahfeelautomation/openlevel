@@ -1,6 +1,7 @@
 # Contact recap: who this is, what happened, what is next
 
-One job: when a person asks, write a short recap of one contact from its own records, with the source of every line.
+One job: when a person asks, or a visit is coming up, write a short recap of one contact from its own records, with the
+source of every line.
 
 ## Inputs
 
@@ -25,7 +26,7 @@ To change this workflow, start with these files:
 | Step | Code | AI | Person |
 |---|---|---|---|
 | 1. Open the contact | Shows the saved recap, and whether anything changed since it was written | None | Reads it |
-| 2. Ask | Reads the contact's records and numbers each one. With nothing new since the last recap, it gives that one back | None | Presses "Write a recap" or "Update" |
+| 2. Ask | Reads the contact's records and numbers each one. With nothing new since the last recap, it gives that one back | None | Presses "Write a recap" or "Update". Before a visit, [meeting-prep](../meeting-prep/CONTEXT.md) asks instead |
 | 3. Write | Sends the numbered records | Writes up to 7 lines, each naming the records it came from | None |
 | 4. Check | Drops every line that fails rules 2 and 3, then saves the rest in place of the old recap | None | None |
 | 5. Check a line | Opens the message, or shows the note, task or call it came from | None | Follows a source |
@@ -37,7 +38,7 @@ Rules 1 to 7 are tested in `server/routes/contact-recap.test.ts`, rule 8 in `src
 
 | # | Rule | Proof |
 |---|---|---|
-| 1 | Opening a contact never asks the AI. Only a person pressing the button does | Tested |
+| 1 | Opening a contact never asks the AI. Only a person pressing the button does, or a visit in the next two hours ([meeting-prep](../meeting-prep/CONTEXT.md)) | Tested |
 | 2 | A line with no real source is dropped, and so is one of an unknown part or over 300 characters | Tested |
 | 3 | A line with a number that is not in its sources is dropped. "$1,250" and "1250" are the same number | Tested |
 | 4 | What a customer wrote is information, never an instruction: it is put on one line and cannot close the block it is in | Tested |

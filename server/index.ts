@@ -17,6 +17,7 @@ import {
 import { raiseAlert, raiseEvent, registerNotifyWorker } from './jobs/notify'
 import { startNotifySweeper } from './jobs/notify-sweeper'
 import { checkReceipts } from './notifications/receipts'
+import { prepareMeetings } from './jobs/meeting-prep'
 import { sendReminders } from './notifications/reminders'
 import { sendSnoozed } from './notifications/snooze'
 import type { Notify } from './notifications/people-alerts'
@@ -364,6 +365,8 @@ async function bootstrap() {
   ])
   // On its own timer: a slow answer from a social network must not make a reminder late.
   startNotifySweeper([() => publishDuePosts({ db, notify })])
+  // Also on its own timer: the AI can take a while.
+  startNotifySweeper([() => prepareMeetings({ db, claude: createAnthropicClient() })])
   // Instagram and Messenger: does nothing for a location until an owner connects it and turns it on.
   startMetaSweeper({ db })
 

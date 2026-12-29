@@ -11,9 +11,16 @@ import { type Recap, type RecapSource, recapNote, recapParts } from '@/lib/recap
 /**
  * Who this contact is, what happened and what is next, each line with its source, as on the website's ContactRecap.tsx.
  * Opening the screen only reads the saved one. The AI writes only when a person presses the button.
- * `changed` differs once the contact's records do, so an old recap says so. `onHere` opens a source this screen shows itself.
+ * `changed` differs once the contact's records do, so an old recap says so. `onHere` opens a source this screen shows itself;
+ * without it, a note or task opens the contact.
  */
-export function RecapCard({ locationId, contactId, changed, onHere }: { locationId: string; contactId: string; changed: string; onHere: (source: RecapSource) => void }) {
+export function RecapCard({ locationId, contactId, changed, onHere, title = 'Recap' }: {
+  locationId: string
+  contactId: string
+  changed: string
+  onHere?: (source: RecapSource) => void
+  title?: string
+}) {
   const path = `/contacts/${contactId}/recap`
   const on = useLoad<{ recap: Recap | null; canWrite: boolean }>(() => api.get(locationId, path), [locationId, contactId, changed])
   const { busy, problem, act } = useAct()
@@ -30,7 +37,7 @@ export function RecapCard({ locationId, contactId, changed, onHere }: { location
 
   return (
     <Card className="mb-4">
-      <Text className="text-ink text-lg font-bold" accessibilityRole="header">Recap</Text>
+      <Text className="text-ink text-lg font-bold" accessibilityRole="header">{title}</Text>
       <Text className="text-slate-500 text-xs mt-0.5">{recapNote(recap)}</Text>
       {!!trouble && <View className="mt-3"><Problem text={trouble} /></View>}
       {recapParts(recap?.lines ?? []).map((part) => (
@@ -39,7 +46,7 @@ export function RecapCard({ locationId, contactId, changed, onHere }: { location
           {part.lines.map((line) => (
             <View key={line.text} className="mt-1">
               <Text className="text-slate-700 text-base">{line.text}</Text>
-              <SourceLinks sources={line.sources} onHere={onHere} />
+              <SourceLinks sources={onHere ? line.sources : line.sources.map((s) => ({ ...s, contact_id: contactId }))} onHere={onHere} />
             </View>
           ))}
         </View>

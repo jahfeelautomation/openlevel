@@ -1,5 +1,5 @@
 import { Sparkles } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { ApiError, api, type Recap } from '../../lib/api'
 import { recapNote, recapParts } from './recap'
@@ -9,8 +9,18 @@ import { SourceLinks } from './SourceLinks'
  * Who this contact is, what happened and what is next, each line with its source (workflows/contact-recap/CONTEXT.md).
  * Opening the page only reads the saved one. The AI writes only when a person presses the button.
  * `changed` is anything that differs once the contact's records do, so an old recap says so.
+ * `onPage` holds the activity rows this page shows. Away from the contact page leave it out, and every source opens the contact.
+ * `empty` is said when there is nothing to recap; without it the card is left out.
  */
-export function ContactRecap({ locationId, contactId, onPage, changed }: { locationId: string; contactId: string; onPage: Set<string>; changed: string }) {
+export function ContactRecap({ locationId, contactId, onPage, changed, title = 'Recap', empty }: {
+  locationId: string
+  contactId: string
+  onPage?: Set<string>
+  changed: string
+  title?: string
+  empty?: string
+}) {
+  const heading = useId()
   const [data, setData] = useState<{ recap: Recap | null; canWrite: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -48,12 +58,12 @@ export function ContactRecap({ locationId, contactId, onPage, changed }: { locat
   }
 
   const recap = data?.recap ?? null
-  if (!error && !recap && !data?.canWrite) return null
+  if (!error && !recap && !data?.canWrite) return data && empty ? <p className="text-sm text-slate-500">{empty}</p> : null
   return (
-    <section aria-labelledby="recap-heading" className="rounded-2xl border border-slate-200 bg-white p-5" data-testid="recap">
+    <section aria-labelledby={heading} className="rounded-2xl border border-slate-200 bg-white p-5" data-testid="recap">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 id="recap-heading" className="text-xl font-semibold text-slate-900">Recap</h2>
+          <h2 id={heading} className="text-xl font-semibold text-slate-900">{title}</h2>
           <p className="mt-0.5 flex items-start gap-1.5 text-xs text-slate-500">
             <Sparkles className="mt-0.5 h-3 w-3 shrink-0" /> {recapNote(recap)}
           </p>
@@ -72,7 +82,7 @@ export function ContactRecap({ locationId, contactId, onPage, changed }: { locat
             {part.lines.map((line) => (
               <li key={line.text} className="text-sm text-slate-700">
                 {line.text}
-                <SourceLinks sources={line.sources} onPage={onPage} />
+                <SourceLinks sources={onPage ? line.sources : line.sources.map((s) => ({ ...s, contact_id: contactId }))} onPage={onPage} />
               </li>
             ))}
           </ul>

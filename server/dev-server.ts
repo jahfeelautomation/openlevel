@@ -17,6 +17,7 @@ import type { Notify } from './notifications/people-alerts'
 import { runWorkflow } from './jobs/workflow-runner'
 import { startNotifySweeper } from './jobs/notify-sweeper'
 import { publishDuePosts } from './lib/social/post-due'
+import { prepareMeetings } from './jobs/meeting-prep'
 import { sendReminders } from './notifications/reminders'
 import { sendSnoozed } from './notifications/snooze'
 import { startWorkflowSweeper } from './jobs/workflow-sweeper'
@@ -239,6 +240,7 @@ async function main() {
   startWorkflowSweeper({ db, notify })
   startNotifySweeper([() => sendReminders({ db, push: phones }), () => sendSnoozed({ db, push: phones })])
   startNotifySweeper([() => publishDuePosts({ db, notify })])
+  startNotifySweeper([() => prepareMeetings({ db, claude: devClaude })])
 
   const app = createApp({
     db,
