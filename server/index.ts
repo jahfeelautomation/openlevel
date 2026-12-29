@@ -39,6 +39,7 @@ import { operatorAuth } from './middleware/auth'
 import { locationAccess } from './middleware/location-access'
 import { affiliatesRoute } from './routes/affiliates'
 import { assistantRoute } from './routes/assistant'
+import { contactCardRoute } from './routes/contact-card'
 import { contactRecapRoute } from './routes/contact-recap'
 import { authRoute } from './routes/auth'
 import { mobileAuthRoute } from './routes/auth-mobile'
@@ -246,6 +247,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
 
   app.use('/api/loc/:loc/*', operatorAuth(deps.sessionSecret))
   app.use('/api/loc/:loc/*', locationAccess(deps.db))
+  app.route('/api/loc/:loc/contacts', contactCardRoute({ db: deps.db, claude: deps.claude }))
   app.route('/api/loc/:loc/contacts', contactRecapRoute({ db: deps.db, claude: deps.claude }))
   app.route('/api/loc/:loc/contacts', contactsRoute({ db: deps.db, dispatch: deps.dispatch, notify: deps.notify, push: deps.push }))
   app.route('/api/loc/:loc/team', teamRoute({ db: deps.db }))

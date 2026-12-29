@@ -16,7 +16,8 @@ export type Contact = Person & {
   custom_fields?: Record<string, unknown> | null
 }
 
-export type ContactDraft = { name: string; phone: string; email: string }
+/** `note` is only for a new contact, and its box only shows when there is something to put in it. */
+export type ContactDraft = { name: string; phone: string; email: string; note?: string }
 
 /** Add a contact, or change the name, phone and email of one. `contact` null means a new one. */
 export function ContactSheet({
@@ -40,7 +41,7 @@ export function ContactSheet({
     setForm(
       contact
         ? { name: contact.name ?? '', phone: contact.phones?.[0] ?? '', email: contact.emails?.[0] ?? '' }
-        : (start ?? { name: '', phone: '', email: '' }),
+        : { ...(start ?? { name: '', phone: '', email: '' }) },
     )
     setProblem(null)
   }, [open, contact, start])
@@ -74,6 +75,7 @@ export function ContactSheet({
       <Field label="Name" value={form.name} onChangeText={set('name')} autoCapitalize="words" autoComplete="off" />
       <Field label="Phone" value={form.phone} onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="off" />
       <Field label="Email" value={form.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="off" />
+      {!contact && !!start?.note && <Field label="Note" value={form.note ?? ''} onChangeText={set('note')} multiline />}
       <Problem text={problem} />
       <Button title="Save" onPress={save} busy={busy} disabled={empty} />
     </Sheet>

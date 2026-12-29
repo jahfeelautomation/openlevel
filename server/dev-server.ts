@@ -78,6 +78,10 @@ const devClaude: ClaudeClient = {
       const input = { note: `Demo note: ${first}`, next_step: 'Call them back', due_on: tomorrow, quote: first }
       return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input }] }
     }
+    if (toolChoice === 'read_card') {
+      const input = { name: 'Dana Cole', phone: '(404) 555-0190', email: 'dana@coleroofing.example', company: 'Cole Roofing', other: ['Cole Roofing (demo, not read from your photo)', 'Owner'] }
+      return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input }] }
+    }
     if (toolChoice === 'write_recap') {
       // Repeats records word for word, so every line on the demo page really is in its source.
       const records = [...String(messages[0]?.content).matchAll(/^\[(\d+)\] (.*)$/gm)].map((m) => ({ n: Number(m[1]), words: m[2]! }))

@@ -241,6 +241,10 @@ export const api = {
     return file.id
   },
 
+  /** Reads a photo of a business card. Nothing is saved: the person checks it first. */
+  readCard: async (locationId: string, photo: ArrayBuffer): Promise<{ name: string; phone: string; email: string; note: string }> =>
+    (await apiFetch(locPath(locationId, 'contacts/card'), { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: photo })).card,
+
   sendMessage: async (locationId: string, conversationId: string, body: string, sendKey?: string, files?: string[]) => {
     return apiFetch(`/api/loc/${locationId}/conversations/${conversationId}/messages`, {
       method: 'POST',

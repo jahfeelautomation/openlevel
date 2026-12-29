@@ -1,6 +1,6 @@
 import { Contact as PhoneBook, ContactField } from 'expo-contacts'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Platform, Pressable, View } from 'react-native'
 import { Text } from '@/components/text'
 import { BulkSheet } from '@/components/bulk-sheet'
@@ -11,6 +11,7 @@ import { api } from '@/lib/api'
 import { toggleShown } from '@/lib/bulk'
 import { personName, phoneLabel, searchPeople } from '@/lib/people'
 import { draftFromPhone } from '@/lib/phone-contact'
+import { readablePhoto, takePhoto } from '@/lib/take-photo'
 import { useSession } from '@/app/ctx'
 import { INK } from '@/lib/colors'
 
@@ -27,19 +28,30 @@ export default function ContactsScreen() {
   const [choosing, setChoosing] = useState(false)
   const [draft, setDraft] = useState<ContactDraft | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [reading, setReading] = useState<'camera' | 'library' | null>(null)
+  const [cardProblem, setCardProblem] = useState<string | null>(null)
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
   const [changing, setChanging] = useState(false)
   const people = useMemo(() => searchPeople(on.data ?? [], search), [on.data, search])
   const shown = people.map((person) => person.id)
 
+  // Closing the box, or another way in, means the card being read is no longer wanted.
+  const scan = useRef(0)
+
   // A pick never follows someone into another business.
   useEffect(() => {
     setPicked(null)
     setChanging(false)
+    scan.current += 1
+    setReading(null)
   }, [loc])
 
   const blank = () => setDraft({ name: '', phone: '', email: '' })
-  const start = () => (Platform.OS === 'web' ? blank() : setChoosing(true))
+  const start = () => {
+    setCardProblem(null)
+    if (Platform.OS === 'web') blank()
+    else setChoosing(true)
+  }
 
   // Opened from the app icon's "Add a contact".
   useEffect(() => {
@@ -56,6 +68,30 @@ export default function ContactsScreen() {
       if (picked) setDraft(draftFromPhone(await picked.getDetails(FIELDS)))
     } catch (e) {
       setProblem(errorText(e))
+    }
+  }
+
+  const stopChoosing = () => {
+    scan.current += 1
+    setReading(null)
+    setChoosing(false)
+  }
+
+  const fromCard = async (from: 'camera' | 'library') => {
+    const mine = ++scan.current
+    setCardProblem(null)
+    setReading(from)
+    try {
+      const photo = await takePhoto(from)
+      if (!photo || scan.current !== mine) return
+      const card = await api.readCard(loc, await readablePhoto(photo.uri))
+      if (scan.current !== mine) return
+      setChoosing(false)
+      setDraft(card)
+    } catch (e) {
+      if (scan.current === mine) setCardProblem(errorText(e))
+    } finally {
+      if (scan.current === mine) setReading(null)
     }
   }
 
@@ -162,15 +198,21 @@ export default function ContactsScreen() {
           void on.reload()
         }}
       />
-      <Sheet open={choosing} title="Add a contact" onClose={() => setChoosing(false)}>
+      <Sheet open={choosing} title="Add a contact" onClose={stopChoosing}>
         <Button
           title="Type them in"
           onPress={() => {
-            setChoosing(false)
+            stopChoosing()
             blank()
           }}
         />
-        <Button title="Pick from this phone" tone="quiet" className="mt-3" onPress={() => void fromPhone()} />
+        <Button title="Scan a business card" tone="quiet" className="mt-3" busy={reading === 'camera'} disabled={!!reading} onPress={() => void fromCard('camera')} />
+        <Button title="Use a photo of a card" tone="quiet" className="mt-3" busy={reading === 'library'} disabled={!!reading} onPress={() => void fromCard('library')} />
+        <Button title="Pick from this phone" tone="quiet" className="mt-3" disabled={!!reading} onPress={() => void fromPhone()} />
+        <Text className="mt-3 text-sm text-slate-600">
+          {reading ? 'Reading the card.' : 'AI reads the card. You check the details before anything is saved.'}
+        </Text>
+        <Problem text={cardProblem} />
       </Sheet>
       <ContactSheet
         open={!!draft}

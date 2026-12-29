@@ -17,6 +17,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change how duplicate contacts are found and merged (no AI) | [workflows/contact-merge/CONTEXT.md](workflows/contact-merge/CONTEXT.md) |
 | Change how a contact's referrer is recorded (no AI) | [workflows/contact-referral/CONTEXT.md](workflows/contact-referral/CONTEXT.md) |
 | Change how many contacts are changed at once (no AI) | [workflows/contact-bulk/CONTEXT.md](workflows/contact-bulk/CONTEXT.md) |
+| Change how a photo of a business card becomes a contact | [workflows/card-scan/CONTEXT.md](workflows/card-scan/CONTEXT.md) |
 | Change how contacts are imported from a CSV file (no AI) | [workflows/contact-import/CONTEXT.md](workflows/contact-import/CONTEXT.md) |
 | Change how old messages are searched (no AI) | [workflows/message-search/CONTEXT.md](workflows/message-search/CONTEXT.md) |
 | Change text or email opt-outs, STOP and START, or how campaigns skip them (no AI) | [workflows/opt-outs/CONTEXT.md](workflows/opt-outs/CONTEXT.md) |

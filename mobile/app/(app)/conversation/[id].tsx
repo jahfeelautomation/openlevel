@@ -1,6 +1,5 @@
 import { File } from 'expo-file-system'
 import * as Haptics from 'expo-haptics'
-import * as ImagePicker from 'expo-image-picker'
 import * as Notifications from 'expo-notifications'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -19,6 +18,7 @@ import { dayLabel, timeLabel } from '@/lib/format'
 import { messageStatusLabel } from '@/lib/message-status'
 import { personName, sendKey } from '@/lib/people'
 import { type Photo, readyToSend, uploadedId } from '@/lib/photo'
+import { takePhoto } from '@/lib/take-photo'
 import { setOpenConversation } from '@/lib/push'
 import { channelLabel, isSocial, socialName } from '@/lib/social'
 
@@ -137,14 +137,7 @@ export default function ConversationScreen() {
   const pickPhoto = async (from: 'camera' | 'library') => {
     setProblem(null)
     try {
-      if (from === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-        setProblem('OpenLevel may not use the camera. You can allow it in this phone\'s settings.')
-        return
-      }
-      const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6 }
-      const picked =
-        from === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options)
-      const image = picked.assets?.[0]
+      const image = await takePhoto(from)
       if (image) setPhoto({ uri: image.uri, type: image.mimeType ?? 'image/jpeg' })
     } catch (e) {
       setProblem(errorText(e))

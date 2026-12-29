@@ -32,6 +32,8 @@ const createContactSchema = z
     name: z.string().trim().optional(),
     phone: z.string().trim().optional(),
     email: z.string().trim().optional(),
+    /** What else is known, for example the rest of a business card. Saved as a note. */
+    note: z.string().trim().max(5000).optional(),
   })
   .refine((v) => Boolean(v.name || v.phone || v.email), {
     message: 'provide a name, phone, or email',
@@ -167,7 +169,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
   // automations, which may. Rules: workflows/automation-start/CONTEXT.md.
   app.post('/', zValidator('json', createContactSchema), async (c) => {
     const loc = c.get('locationId')
-    const { name, phone, email } = c.req.valid('json')
+    const { name, phone, email, note } = c.req.valid('json')
     const repo = new ContactsRepo(deps.db, loc)
     const found = await repo.upsertByMatchReporting(
       { name: name || undefined, phone: phone || undefined, email: email || undefined },
@@ -175,6 +177,14 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
     )
     const { created } = found
     const contact = created ? found.contact : await repo.fillBlanks(found.contact, { name, email }, c.get('operatorId'))
+    if (note) {
+      const notes = new ContactNotesRepo(deps.db, loc)
+      // Saving the same card again, after a lost answer for example, does not add its note twice.
+      if (!(await notes.listByContact(contact.id)).some((saved) => saved.body === note)) {
+        const author = await new OperatorsRepo(deps.db).getById(c.get('operatorId'))
+        await notes.create({ contactId: contact.id, body: note, author: author?.name ?? null })
+      }
+    }
     if (created) {
       await deps.dispatch?.({
         locationId: loc,
