@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Switch, View } from 'react-native'
 import { useSession } from '@/app/ctx'
 import { api, BASE_URL } from '@/lib/api'
-import { addQuestion, answers, type Capture, type Content, FIELD_TYPES, move, type Question, questions, relabel, retype, slugify, type Step } from '@/lib/capture'
+import { addQuestion, answers, type Capture, type Content, FIELD_TYPES, move, type Question, questions, relabel, retype, slugify, type Step, typedSlug } from '@/lib/capture'
 import { COLORS } from '@/lib/colors'
 import { sinceText } from '@/lib/format'
 import { icons } from './icons'
@@ -32,7 +32,7 @@ export function CaptureList({ kind }: { kind: Kind }) {
   const address = slug ?? slugify(name ?? '')
   const create = () =>
     act(async () => {
-      const made = (await api.change(loc, 'POST', `${kind}s`, { name: name?.trim(), slug: address }))[kind] as Capture
+      const made = (await api.change(loc, 'POST', `${kind}s`, { name: name?.trim(), slug: slugify(address) }))[kind] as Capture
       setName(null)
       void on.reload()
       router.push(kind === 'form' ? `/forms/${made.id}` : `/surveys/${made.id}`)
@@ -53,9 +53,9 @@ export function CaptureList({ kind }: { kind: Kind }) {
       ))}
       <Sheet open={name !== null} title={`New ${kind}`} onClose={() => setName(null)}>
         <Field label="Name" value={name ?? ''} onChangeText={setName} placeholder="Get your cash offer" />
-        <Field label="Web address" value={address} onChangeText={(text) => setSlug(slugify(text))} autoCapitalize="none" autoCorrect={false} placeholder="cash-offer" />
+        <Field label="Web address" value={address} onChangeText={(text) => setSlug(typedSlug(text))} autoCapitalize="none" autoCorrect={false} placeholder="cash-offer" />
         <Problem text={problem} />
-        <Button title={`Create ${kind}`} busy={busy} disabled={!name?.trim() || !address} onPress={() => void create()} />
+        <Button title={`Create ${kind}`} busy={busy} disabled={!name?.trim() || !slugify(address)} onPress={() => void create()} />
       </Sheet>
     </Screen>
   )
@@ -140,7 +140,7 @@ export function CaptureScreen({ kind }: { kind: Kind }) {
   )
 }
 
-function Questions({ list, onChange, types }: { list: Question[]; onChange: (next: Question[]) => void; types: boolean }) {
+export function Questions({ list, onChange, types }: { list: Question[]; onChange: (next: Question[]) => void; types: boolean }) {
   const put = (at: number, next: Question) => onChange(list.map((q, i) => (i === at ? next : q)))
   return (
     <>

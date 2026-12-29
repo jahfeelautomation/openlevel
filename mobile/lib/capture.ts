@@ -68,6 +68,9 @@ export function answers(asked: Question[], values: Record<string, unknown>) {
 
 export const slugify = (text: string) => text.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 
+/** A web address while it is being typed: a dash at the end stays, so the next word can follow. */
+export const typedSlug = (text: string) => text.toLowerCase().trimStart().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '')
+
 export function blogLine(posts: { status: string; readingMinutes: number }[]) {
   const live = posts.filter((p) => p.status === 'published')
   const drafts = posts.length - live.length

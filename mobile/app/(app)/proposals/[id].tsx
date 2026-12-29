@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { popUp } from '@/components/ask'
+import { Lines, Total } from '@/components/lines'
 import { ShareLink } from '@/components/share-link'
 import { Text } from '@/components/text'
 import { Button, Card, Field, Heading, Problem, Screen, useLoad } from '@/components/ui'
@@ -37,7 +38,6 @@ export default function ProposalScreen() {
   const lines = now ? linesToSave(now.lines) : null
   const block = sendBlock(!!draft, now?.lines.length ?? 0)
   const set = (change: Partial<Draft>) => now && setDraft({ ...now, ...change })
-  const setLine = (at: number, change: Partial<LineDraft>) => now && set({ lines: now.lines.map((l, i) => (i === at ? { ...l, ...change } : l)) })
 
   const save = async () => {
     if (!p || !now || !lines) return
@@ -81,17 +81,7 @@ export default function ProposalScreen() {
               <Field label="Title" value={now.title} onChangeText={(title) => set({ title })} />
               <Field label="Opening words" value={now.intro} onChangeText={(intro) => set({ intro })} multiline />
               <Heading>What it costs</Heading>
-              {now.lines.map((line, at) => (
-                <Card key={at}>
-                  <Field label={`Line ${at + 1}`} value={line.description} onChangeText={(description) => setLine(at, { description })} />
-                  <View className="flex-row gap-3">
-                    <View className="w-24"><Field label="How many" value={line.quantity} onChangeText={(quantity) => setLine(at, { quantity })} keyboardType="decimal-pad" /></View>
-                    <View className="flex-1"><Field label="Price each ($)" value={line.price} onChangeText={(price) => setLine(at, { price })} keyboardType="decimal-pad" placeholder="0" /></View>
-                  </View>
-                  <Button title="Remove line" tone="quiet" onPress={() => set({ lines: now.lines.filter((_, i) => i !== at) })} />
-                </Card>
-              ))}
-              <Button title="Add a line" tone="quiet" onPress={() => set({ lines: [...now.lines, { description: '', quantity: '1', price: '' }] })} />
+              <Lines list={now.lines} onChange={(list) => set({ lines: list })} />
               <Total cents={lines && addUp(lines)} />
               <Field label="Terms" value={now.terms} onChangeText={(terms) => set({ terms })} multiline />
               <Problem text={problem} />
@@ -113,14 +103,5 @@ export default function ProposalScreen() {
         </>
       )}
     </Screen>
-  )
-}
-
-function Total({ cents }: { cents: number | null }) {
-  return (
-    <View className="my-4 flex-row items-center justify-between border-t border-slate-200 pt-3">
-      <Text className="text-sm font-bold text-ink">Total</Text>
-      <Text className={cents === null ? 'text-sm text-rose-600' : 'text-lg font-bold text-ink'}>{cents === null ? 'Check the prices' : money(cents)}</Text>
-    </View>
   )
 }

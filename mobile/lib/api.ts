@@ -1,6 +1,7 @@
 import { locPath } from './loc-path'
 import * as SecureStore from 'expo-secure-store'
 import { Platform } from 'react-native'
+import { refusal } from './refusal'
 
 // The live OpenLevel server. For local work set EXPO_PUBLIC_API_URL, for example
 // http://localhost:8790 (or http://10.0.2.2:8790 on the Android emulator).
@@ -106,14 +107,7 @@ async function apiFetch(endpoint: string, options: RequestInit = {}, retried = f
     onSignedOut()
   }
 
-  if (!response.ok) {
-    let errorMsg = 'An error occurred'
-    try {
-      const data = await response.json()
-      errorMsg = data.error || errorMsg
-    } catch {}
-    throw new Error(errorMsg)
-  }
+  if (!response.ok) throw refusal(response.status, await response.json().catch(() => null))
 
   return response.json()
 }
