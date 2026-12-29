@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 import { LocationScopedRepo } from './base-repo'
+import { inCharge } from './in-charge'
 import { BODY, WAS_SAID } from './said'
 
 export interface Suggestion {
@@ -118,7 +119,7 @@ export class CallFollowUpsRepo extends LocationScopedRepo {
       `SELECT f.id, f.contact_id, c.name AS contact_name, f.call_id, f.conversation_id,
               CASE WHEN f.call_id IS NULL THEN 'messages' ELSE 'call' END AS source,
               COALESCE(k.direction, 'inbound') AS direction, COALESCE(k.created_at, f.read_to) AS called_at,
-              f.note, f.next_step, f.due_on::text, f.quote,
+              f.note, f.next_step, f.due_on::text, f.quote, ${inCharge('f', 'f.contact_id')},
               CASE WHEN f.call_id IS NULL THEN (
                 SELECT right(string_agg(CASE m.direction WHEN 'inbound' THEN 'Customer: ' ELSE 'Business: ' END || ${BODY}, E'\\n' ORDER BY m.created_at, m.id), 2000)
                   FROM messages m

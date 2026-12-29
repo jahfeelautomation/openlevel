@@ -180,6 +180,15 @@ async function addQuietDeal(db: PgliteDatabase): Promise<void> {
   )
 }
 
+/** A teammate who looks after the quiet deal's contact, so Just me and My team show different work. No one can sign in as them. */
+async function addTeammate(db: PgliteDatabase): Promise<void> {
+  await db.query(
+    "INSERT INTO operators (id, email, name, role, password_hash) VALUES ('dev_al','al@example.test','Al Rivera','member','no sign-in')",
+  )
+  await db.query("INSERT INTO operator_locations (operator_id, location_id) VALUES ('dev_al','loc_alex')")
+  await db.query("UPDATE contacts SET owner_id = 'dev_al' WHERE id = 'dev_quiet'")
+}
+
 /** Alerts fill the bell here but never leave this machine, unless DEV_REAL_ALERTS=1 sends them to phones signed in here. */
 const phones: PushSender =
   process.env.DEV_REAL_ALERTS === '1'
@@ -198,6 +207,7 @@ async function main() {
   await seedDatabase(db)
   await prerunWelcomeWorkflow(db)
   await addQuietDeal(db)
+  await addTeammate(db)
   for (const call of await db.query<{ id: string }>("SELECT id FROM calls WHERE location_id = 'loc_alex' AND transcript <> ''")) {
     await suggestFollowUp({ db, claude: devClaude }, { locationId: 'loc_alex', callId: call.id })
   }

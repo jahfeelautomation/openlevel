@@ -1,6 +1,7 @@
 import { CONTACT_NAME } from './contact-name'
 import { nanoid } from 'nanoid'
 import { LocationScopedRepo } from './base-repo'
+import { inCharge } from './in-charge'
 import { QUIET_SINCE } from './quiet-since'
 
 export interface Opportunity {
@@ -53,9 +54,10 @@ export class OpportunitiesRepo extends LocationScopedRepo {
   }
 
   /** Open deals in every pipeline that nobody has been in touch about, the biggest first. */
-  quiet(): Promise<NamedOpportunity[]> {
-    return this.db.query<NamedOpportunity>(
-      `SELECT * FROM (SELECT t.*, ${CONTACT_NAME}, ${QUIET_SINCE} AS quiet_since
+  quiet(): Promise<(NamedOpportunity & { in_charge: string | null })[]> {
+    return this.db.query(
+      `SELECT * FROM (SELECT t.*, ${CONTACT_NAME}, ${QUIET_SINCE} AS quiet_since,
+                ${inCharge('t', 't.contact_id', 't.assignee')}
          FROM opportunities t WHERE t.location_id=$1 AND t.status='open') q
         WHERE quiet_since IS NOT NULL ORDER BY value_cents DESC, quiet_since, id`,
       [this.locationId],

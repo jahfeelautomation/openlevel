@@ -4,6 +4,7 @@ import { PageSpinner } from '../../components/ui/spinner'
 import { type CallFollowUp, type WaitingDraft, api } from '../../lib/api'
 import { useTenant } from '../../state/location'
 import { ReviewPanel } from '../conversations/ReviewPanel'
+import { MoreWithTeam, Who, WhoseChoice, useWhose } from '../today/WhoseChoice'
 import { CallFollowUpCard } from './CallFollowUpCard'
 
 /**
@@ -18,6 +19,7 @@ export function NeedsReviewPage() {
   const [drafts, setDrafts] = useState<WaitingDraft[] | null>(null)
   const [calls, setCalls] = useState<CallFollowUp[]>([])
   const [failed, setFailed] = useState(false)
+  const choice = useWhose(loc)
 
   const load = useCallback(async () => {
     if (!loc) return
@@ -43,9 +45,12 @@ export function NeedsReviewPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-3xl flex-col gap-5 p-5 sm:p-8">
-        <header>
-          <h1 className="text-xl font-semibold tracking-tight text-ink">Needs review</h1>
-          <p className="text-xs text-slate-500">AI replies and suggested notes waiting for you. Nothing is sent or saved until you approve it.</p>
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight text-ink">Needs review</h1>
+            <p className="text-xs text-slate-500">AI replies and suggested notes. Nothing is sent or saved until you approve it.</p>
+          </div>
+          <WhoseChoice choice={choice} />
         </header>
         {failed ? (
           <p className="text-sm text-rose-600">Could not load what needs review. Reload the page to try again.</p>
@@ -54,7 +59,7 @@ export function NeedsReviewPage() {
             Nothing is waiting for review.
           </p>
         ) : (
-          drafts.map((d) => (
+          choice.mine(drafts).map((d) => (
             <article key={d.id} className="rounded-2xl bg-surface p-4 shadow-sm" data-testid="review-item">
               <div className="mb-3 flex items-center justify-between gap-3 px-1">
                 <p className="truncate text-sm font-semibold text-ink">
@@ -66,9 +71,10 @@ export function NeedsReviewPage() {
                     (d.contact_name ?? 'Contact')
                   )}
                 </p>
+                <Who>{choice.who(d.in_charge)}</Who>
                 <Link
                   to={`/conversations/${d.conversation_id}`}
-                  className="shrink-0 text-xs font-medium text-slate-500 hover:text-ink"
+                  className="ml-auto shrink-0 text-xs font-medium text-slate-500 hover:text-ink"
                 >
                   Open conversation
                 </Link>
@@ -89,9 +95,15 @@ export function NeedsReviewPage() {
             </article>
           ))
         )}
-        {calls.map((item) => (
-          <CallFollowUpCard key={item.id} locationId={loc} item={item} onDone={() => void load()} />
+        {choice.mine(calls).map((item) => (
+          <CallFollowUpCard key={item.id} locationId={loc} item={item} who={choice.who(item.in_charge)} onDone={() => void load()} />
         ))}
+        <div>
+          {drafts.length + calls.length > 0 && choice.mine([...drafts, ...calls]).length === 0 ? (
+            <p className="text-sm text-slate-500">Nothing is waiting on you.</p>
+          ) : null}
+          <MoreWithTeam choice={choice} rows={[...drafts, ...calls]} />
+        </div>
       </div>
     </div>
   )

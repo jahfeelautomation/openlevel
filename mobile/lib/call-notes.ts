@@ -5,6 +5,7 @@ export interface CallNote {
   id: string
   contact_id: string
   contact_name: string | null
+  in_charge?: string | null
   source: 'call' | 'messages'
   conversation_id: string | null
   direction: string

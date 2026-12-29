@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid'
 import type { VisitTime } from '../lib/visit-repeat'
 import { LocationScopedRepo } from './base-repo'
+import { inCharge } from './in-charge'
 
 export interface Appointment {
   id: string
@@ -62,7 +63,8 @@ export class AppointmentsRepo extends LocationScopedRepo {
    */
   listByRangeWithContact(fromISO: string, toISO: string): Promise<AppointmentWithContact[]> {
     return this.db.query<AppointmentWithContact>(
-      `SELECT a.*, c.name AS contact_name, o.name AS arrived_by_name, s.name AS assignee_name
+      `SELECT a.*, c.name AS contact_name, o.name AS arrived_by_name, s.name AS assignee_name,
+              ${inCharge('a', 'a.contact_id', 'a.assignee')}
          FROM appointments a
          LEFT JOIN contacts c ON c.id = a.contact_id AND c.location_id = a.location_id
         LEFT JOIN operators o ON o.id = a.arrived_by

@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 import { LocationScopedRepo } from './base-repo'
+import { inCharge } from './in-charge'
 
 export interface Conversation {
   id: string
@@ -72,10 +73,11 @@ export class ConversationsRepo extends LocationScopedRepo {
    * confirmed yet does not count. Longest waiting first. workflows/design/CONTEXT.md
    */
   listUnanswered(): Promise<
-    { id: string; contact_id: string | null; contact_name: string | null; last_message: string | null; last_message_at: string }[]
+    { id: string; contact_id: string | null; contact_name: string | null; last_message: string | null; last_message_at: string; in_charge: string | null }[]
   > {
     return this.db.query(
-      `SELECT c.id, c.contact_id, ct.name AS contact_name, m.body AS last_message, m.created_at AS last_message_at
+      `SELECT c.id, c.contact_id, ct.name AS contact_name, m.body AS last_message, m.created_at AS last_message_at,
+              ${inCharge('c', 'c.contact_id', 'c.assignee')}
          FROM conversations c
          JOIN messages m ON m.location_id = c.location_id AND m.id = c.latest_inbound_id
          LEFT JOIN contacts ct ON ct.location_id = c.location_id AND ct.id = c.contact_id

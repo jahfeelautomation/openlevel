@@ -6,10 +6,11 @@ import { Input } from '../../components/ui/input'
 import { Textarea } from '../../components/ui/textarea'
 import { ApiError, type CallFollowUp, api } from '../../lib/api'
 import { dateInputToISO } from '../tasks/tasks-meta'
+import { Who } from '../today/WhoseChoice'
 import { sourceLine } from './call-follow-up'
 
 /** A note and next step suggested from one call or conversation. Nothing is saved until a person approves (workflows/call-follow-up/CONTEXT.md). */
-export function CallFollowUpCard({ locationId, item, onDone }: { locationId: string; item: CallFollowUp; onDone: () => void }) {
+export function CallFollowUpCard({ locationId, item, who, onDone }: { locationId: string; item: CallFollowUp; who?: string | null; onDone: () => void }) {
   const [note, setNote] = useState(item.note ?? '')
   const [step, setStep] = useState(item.next_step ?? '')
   const [due, setDue] = useState(item.due_on ?? '')
@@ -37,11 +38,12 @@ export function CallFollowUpCard({ locationId, item, onDone }: { locationId: str
 
   return (
     <article className="rounded-2xl bg-surface p-4 shadow-sm" data-testid="call-follow-up">
-      <div className="mb-3 flex items-center justify-between gap-3 px-1">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
         <Link to={`/contacts/${item.contact_id}`} className="truncate text-sm font-semibold text-ink hover:underline">
           {item.contact_name ?? 'Contact'}
         </Link>
-        <span className="shrink-0 text-xs text-slate-500">{sourceLine(item)}</span>
+        <Who>{who}</Who>
+        <span className="ml-auto shrink-0 text-xs text-slate-500">{sourceLine(item)}</span>
       </div>
       {item.quote ? (
         <p className="mb-3 rounded-xl bg-panel px-3 py-2 text-sm text-ink">

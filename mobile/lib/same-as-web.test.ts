@@ -8,11 +8,13 @@ import { activityOf, nextActionOf } from '../../src/features/contacts/contact-wo
 import * as webRecap from '../../src/features/contacts/recap'
 import { quietText as webQuiet } from '../../src/features/opportunities/quiet'
 import * as webToday from '../../src/features/today/next-step'
+import * as webWhose from '../../src/features/today/whose'
 import { MAIN, MORE, SETTINGS } from './menu'
 import { recapNote, recapParts, sourceName, sourcePath } from './recap'
 import { quietText } from './deals'
 import { activity } from './timeline'
 import { comingUp, dueToday, nextForContact, nextStep, sourceLine, waitingLine } from './next-step'
+import * as whose from './whose'
 
 const now = new Date('2026-12-28T15:00:00')
 const day = (n: number, hour = 9) => new Date(2026, 11, 28 + n, hour).toISOString()
@@ -35,6 +37,19 @@ describe('Today picks the same things as the website', () => {
   it('lists the same tasks that are due today or late', () => {
     expect(dueToday(tasks, 'me', now)).toEqual(webToday.dueToday(tasks, 'me', now))
     expect(dueToday(tasks, 'me', now)).toHaveLength(3)
+  })
+  it('splits just me and my team the same way, in the same words', () => {
+    const rows = [{ in_charge: 'me' }, { in_charge: 'al' }, { in_charge: null }]
+    const team = [{ id: 'me', name: 'Zoe' }, { id: 'al', name: 'Al' }]
+    for (const choice of ['me', 'team'] as const) {
+      expect(dueToday(tasks, 'me', now, choice)).toEqual(webToday.dueToday(tasks, 'me', now, choice))
+      expect(whose.pick(rows, choice, 'me')).toEqual(webWhose.pick(rows, choice, 'me'))
+      expect(whose.withTeam(rows, choice, 'me')).toBe(webWhose.withTeam(rows, choice, 'me'))
+      expect(whose.WORDS[choice]).toEqual(webWhose.WORDS[choice])
+    }
+    expect(whose.pick(rows, 'me', 'me')).toHaveLength(2)
+    expect(rows.map((r) => whose.whoHas(r.in_charge, team, 'me'))).toEqual(rows.map((r) => webWhose.whoHas(r.in_charge, team, 'me')))
+    expect(whose.whoHas('al', team, 'me')).toBe('Al')
   })
   it('lists the same bookings for the week', () => {
     expect(comingUp(visits, now)).toEqual(webToday.comingUp(visits, now))

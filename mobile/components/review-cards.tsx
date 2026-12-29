@@ -9,6 +9,7 @@ import { sourceLine } from '@/lib/next-step'
 import { Suggestion } from './cards'
 import { Button, errorText, Field, Problem } from './ui'
 import { When } from './when'
+import { Who } from './whose-choice'
 
 export interface WaitingDraft {
   id: string
@@ -17,6 +18,7 @@ export interface WaitingDraft {
   contact_name: string | null
   draft_text: string
   customer_message: string | null
+  in_charge?: string | null
 }
 
 /** Runs one decision at a time. A second tap waits for the first. */
@@ -66,7 +68,7 @@ function Source({ label, words }: { label: string; words: string }) {
 }
 
 /** An AI reply waiting for a person. The server decides whether it can still be sent (workflows/reply-approval/CONTEXT.md). */
-export function DraftCard({ draft, locationId, onDone }: { draft: WaitingDraft; locationId: string; onDone: () => void }) {
+export function DraftCard({ draft, who, locationId, onDone }: { draft: WaitingDraft; who: string | null; locationId: string; onDone: () => void }) {
   const router = useRouter()
   const [text, setText] = useState(draft.draft_text)
   const { busy, problem, decide } = useDecide(onDone)
@@ -79,6 +81,7 @@ export function DraftCard({ draft, locationId, onDone }: { draft: WaitingDraft; 
         right="Open conversation"
         onRight={() => router.push(`/conversation/${draft.conversation_id}`)}
       />
+      {!!who && <View className="mb-2 -mt-1"><Who name={who} /></View>}
       {!!draft.customer_message && <Source label="They wrote" words={draft.customer_message} />}
       <Suggestion state="Not sent" note="AI reply. Nothing is sent until you approve it.">
         <Field label="Reply" value={text} onChangeText={setText} multiline />
@@ -91,7 +94,7 @@ export function DraftCard({ draft, locationId, onDone }: { draft: WaitingDraft; 
 }
 
 /** A note and next step suggested from one call or conversation. Nothing is saved until a person approves (workflows/call-follow-up/CONTEXT.md). */
-export function CallNoteCard({ item, locationId, onDone }: { item: CallNote; locationId: string; onDone: () => void }) {
+export function CallNoteCard({ item, who, locationId, onDone }: { item: CallNote; who: string | null; locationId: string; onDone: () => void }) {
   const router = useRouter()
   const [note, setNote] = useState(item.note ?? '')
   const [step, setStep] = useState(item.next_step ?? '')
@@ -104,6 +107,7 @@ export function CallNoteCard({ item, locationId, onDone }: { item: CallNote; loc
   return (
     <View className="mb-4 rounded-2xl border border-slate-200 bg-surface p-4 pt-2">
       <Top name={item.contact_name || 'Contact'} onName={() => router.push(`/contact/${item.contact_id}`)} right={sourceLine(item)} />
+      {!!who && <View className="mb-2 -mt-1"><Who name={who} /></View>}
       {!!item.quote && <Source label={wrote ? 'They wrote' : 'From the call'} words={`“${item.quote}”`} />}
       {!!item.words && (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: whole }} onPress={() => setWhole((is) => !is)} className="mb-2 min-h-[44px] justify-center">

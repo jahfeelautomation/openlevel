@@ -445,6 +445,8 @@ export interface Unanswered {
   contact_name: string | null
   last_message: string | null
   last_message_at: string
+  /** The teammate who has it, or null for nobody. */
+  in_charge?: string | null
 }
 
 /** One message found by its words (workflows/message-search). */
@@ -465,6 +467,8 @@ export interface WaitingDraft extends ReplyDraft {
   contact_id: string | null
   contact_name: string | null
   customer_message: string | null
+  /** The teammate who has it, or null for nobody. */
+  in_charge?: string | null
 }
 
 /** A note and next step suggested from a call or a conversation, waiting on a person (Needs review). */
@@ -484,6 +488,8 @@ export interface CallFollowUp {
   due_on: string | null
   quote: string | null
   words: string
+  /** The teammate who has it, or null for nobody. */
+  in_charge?: string | null
 }
 
 /** One turn of the operator↔assistant chat (OpenLevel's "AI front door").
@@ -632,6 +638,8 @@ export interface QuietDeal extends Opportunity {
   contact_id: string
   contact_name: string | null
   quiet_since: string
+  /** The teammate who has it, or null for nobody. */
+  in_charge?: string | null
 }
 
 export interface NewOpportunity {
@@ -728,6 +736,8 @@ export interface Appointment {
   /** Who is doing the visit. */
   assignee: string | null
   assignee_name?: string | null
+  /** The teammate who has it, or null for nobody. */
+  in_charge?: string | null
 }
 
 export interface NewAppointment {

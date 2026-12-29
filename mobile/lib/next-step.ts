@@ -2,6 +2,8 @@
  * What Today shows, picked the same way as the website: src/features/today/next-step.ts,
  * tasks-meta.ts and review/call-follow-up.ts. lib/same-as-web.test.ts keeps them the same.
  */
+import type { Whose } from './whose'
+
 export interface Task {
   id: string
   title: string
@@ -21,6 +23,7 @@ export interface Visit {
   status: string
   contact_id?: string | null
   contact_name?: string | null
+  in_charge?: string | null
 }
 
 const DAY = 86_400_000
@@ -43,9 +46,9 @@ export function dueLine(task: Pick<Task, 'due_at' | 'completed_at'>, now: Date):
 const rank = { overdue: 0, today: 1, upcoming: 2, none: 3, done: 9 } as const
 
 /** Open tasks that are mine or have no owner, most urgent first. */
-function mineOrOpen(tasks: Task[], me: string | null, now: Date) {
+function mineOrOpen(tasks: Task[], me: string | null, now: Date, whose: Whose = 'me') {
   return tasks
-    .filter((t) => taskDue(t, now) !== 'done' && (!t.assignee || t.assignee === me))
+    .filter((t) => taskDue(t, now) !== 'done' && (whose === 'team' || !t.assignee || t.assignee === me))
     .sort(
       (a, b) =>
         rank[taskDue(a, now)] - rank[taskDue(b, now)] ||
@@ -63,8 +66,8 @@ export function nextForContact<T extends Pick<Task, 'due_at' | 'completed_at' | 
   return soonest ?? open.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0] ?? null
 }
 
-export const dueToday = (tasks: Task[], me: string | null, now: Date) =>
-  mineOrOpen(tasks, me, now).filter((t) => ['overdue', 'today'].includes(taskDue(t, now)))
+export const dueToday = (tasks: Task[], me: string | null, now: Date, whose: Whose = 'me') =>
+  mineOrOpen(tasks, me, now, whose).filter((t) => ['overdue', 'today'].includes(taskDue(t, now)))
 
 /** Bookings still to happen in the next 7 days, soonest first. */
 export function comingUp(visits: Visit[], now: Date) {

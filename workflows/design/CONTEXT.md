@@ -51,8 +51,8 @@ Set once in `src/index.css` under `@theme`. Screens use the token names, never r
 | Step | Code | AI | Person |
 |---|---|---|---|
 | 1. Side menu | Shows the six main jobs first: Today, Contacts, Deals, Conversations, Calendar, Needs review. Every other screen is under More, which opens by itself on those screens. Settings sits at the bottom | None | Picks a screen |
-| 2. Today (the home screen) | Picks the next step: open tasks the person owns or nobody owns, late first, then due today, then upcoming, then undated. Lists conversations where the customer wrote last and no reply was sent (longest waiting first), bookings in the next 7 days, and what is late or due today, and links to Needs review when AI replies wait. Each item says why it is there and links to its conversation or contact | None | Opens it and replies, or does the task |
-| 3. Needs review | Lists every AI reply still waiting, newest first, with who it is for and what they wrote. Replies a newer customer message made out of date are left off here; they show in their conversation | Wrote the reply earlier (reply-approval) | Approves, edits or rejects each one, with the same rules as in the conversation |
+| 2. Today (the home screen) | Picks the next step: open tasks the person owns or nobody owns, late first, then due today, then upcoming, then undated. Lists conversations where the customer wrote last and no reply was sent (longest waiting first), bookings in the next 7 days, and what is late or due today, and links to Needs review when AI replies wait. A Just me / My team choice picks whose work the lists show; the next step is always the person's own. Each item says why it is there and links to its conversation or contact | None | Opens it and replies, or does the task |
+| 3. Needs review | Lists every AI reply still waiting, newest first, with who it is for and what they wrote. Replies a newer customer message made out of date are left off here; they show in their conversation. The same Just me / My team choice as Today, remembered on the device | Wrote the reply earlier (reply-approval) | Approves, edits or rejects each one, with the same rules as in the conversation |
 | 4. Tasks | Shows the same next step as Today on top, then the tasks by urgency. On a phone the count band is hidden so the next step comes first; each section still shows its count | None | Opens the contact or checks tasks off |
 | 5. Conversations | The next step is the customer who has waited longest for a reply, from the same list as Today's Waiting for a reply. It sits above the list on a phone and in the empty thread pane on a computer. A conversation with an AI reply waiting is marked in the list in the suggestion colour | None | Opens the conversation |
 | 6. Calendar | The next step is the soonest booking still to happen in the calendar shown, on any day; cancelled and no-show bookings never show | None | Opens the contact |
@@ -71,12 +71,16 @@ Set once in `src/index.css` under `@theme`. Screens use the token names, never r
 | 7 | Tasks shows Today's next step; at most one card per screen | `src/features/today/next-step.test.ts`. App |
 | 8 | The Conversations next step is the first of Today's Waiting-for-a-reply list (open conversations, longest wait first); nothing when everyone has had a reply. A long message is cut to fit. Conversations with an AI reply waiting are marked | `src/features/conversations/inbox-view.test.ts`. App |
 | 9 | The Calendar next step is the soonest booking still to happen, never cancelled, no-show or past | `src/features/today/next-step.test.ts`. App |
+| 10 | Whoever an item was given to is in charge of it, or else the contact's owner. Nobody is in charge when neither is set, or when that person is no longer on this location's team | `server/routes/in-charge.test.ts` |
+| 11 | Just me shows mine and nobody's, and says how many more the team has, so nothing is hidden without a word. My team shows everything, with the teammate's name on their items. A task goes by the person it was given to, never the contact's owner | `src/features/today/whose.test.ts`. App |
+| 12 | The next step stays the person's own, whichever is picked | `src/features/today/whose.test.ts`. App |
+| 13 | The phone app picks, counts and words it the same way | `mobile/lib/same-as-web.test.ts` |
 
 "App" means checked in the web app with sample data (`ui-proof/design` in the private project notes).
 
 ## Check
 
-- Automated: `npx vitest run src/features/today server/routes/needs-review.test.ts server/routes/today-unanswered.test.ts`
+- Automated: `npx vitest run src/features/today server/routes/needs-review.test.ts server/routes/today-unanswered.test.ts server/routes/in-charge.test.ts mobile/lib/same-as-web.test.ts`
 - Each restyled screen is checked in the web app on desktop (1440 wide) and phone (375 wide), and the screen's older
   proofs still pass.
 - A person checks: on each screen, is the most useful thing the first thing you see?
@@ -92,4 +96,5 @@ Set once in `src/index.css` under `@theme`. Screens use the token names, never r
   Coming up shows the next 7 days only.
 - Needs review and Waiting for a reply show at most 50 each.
 - Waiting for a reply counts any sent reply, even one that does not answer the question.
-- Coming up shows every booking at this location, not only the person's own.
+- The choice does not show for someone who works alone. A list cut at 50 counts only those 50 when it says how many
+  more the team has.
