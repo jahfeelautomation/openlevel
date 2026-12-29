@@ -5,6 +5,7 @@
   "dependencies": {
     "@expo-google-fonts/lato": "^0.4.1",
     "@expo/ui": "~57.0.26",
+    "@twilio/voice-react-native-sdk": "^1.9.0",
     "expo": "~57.0.34",
     "expo-asset": "~57.0.22",
     "expo-audio": "~57.0.5",

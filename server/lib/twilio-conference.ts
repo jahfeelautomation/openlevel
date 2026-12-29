@@ -56,6 +56,11 @@ export function createDialerClient(config: DialerClientConfig) {
       return { sid: r.sid }
     },
 
+    /** Where the customer's leg is now, in Twilio's words: queued, ringing, in-progress, completed, busy, no-answer... */
+    async callStatus(callSid: string): Promise<string> {
+      return (await call<{ status?: string }>(`${base}/Calls/${encodeURIComponent(callSid)}.json`)).status ?? 'unknown'
+    },
+
     /** Puts the customer on hold, or takes them off. The team member keeps hearing the room. */
     async hold(room: string, customerCallSid: string, on: boolean): Promise<void> {
       const conf = await conferenceSid(room)

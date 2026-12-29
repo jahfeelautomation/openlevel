@@ -10,7 +10,6 @@ describe('texts for iPhone permissions the app never asks for', () => {
       'NSCalendarsFullAccessUsageDescription',
       'NSCalendarsUsageDescription',
       'NSLocationAlwaysAndWhenInUseUsageDescription',
-      'NSMicrophoneUsageDescription',
       'NSMotionUsageDescription',
       'NSRemindersFullAccessUsageDescription',
       'NSRemindersUsageDescription',
@@ -22,5 +21,21 @@ describe('texts for iPhone permissions the app never asks for', () => {
     const at = names.indexOf('./plugins/unused-permissions')
     expect(at).toBeGreaterThanOrEqual(0)
     for (const name of ['expo-audio', 'expo-image-picker', 'expo-calendar', 'expo-location']) expect(at).toBeLessThan(names.indexOf(name))
+  })
+})
+
+describe('the microphone, which calls need', () => {
+  const options = Object.fromEntries(read('app.json').expo.plugins.filter(Array.isArray))
+
+  it('is asked for in the same words by every package that can use it', () => {
+    const words = 'OpenLevel uses the microphone when you call a customer or answer a call in the app.'
+    expect(options['@twilio/voice-react-native-sdk'].microphoneUsageDescription).toBe(words)
+    expect(options['expo-audio'].microphonePermission).toBe(words)
+    // False here also takes the permission away from the whole Android app, and calls would have no sound.
+    expect(options['expo-image-picker'].microphonePermission).toBe(words)
+  })
+
+  it('is not asked for as the app opens, and a call does not open the app over the lock screen', () => {
+    expect(options['@twilio/voice-react-native-sdk']).toMatchObject({ apsEnvironment: 'production', launcherPermissionPrompt: false, launcherWindowFlags: false })
   })
 })

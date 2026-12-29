@@ -28,6 +28,7 @@ export interface DialerDeps {
  *   POST /token                    a one-hour Twilio access token for this person and a caller id
  *                                  (a phone app sends its platform, and may then be rung as well)
  *   GET, PUT /ringing              whether calls to this location ring this person's app; each person's own choice
+ *   GET  /calls/:ref               whether the customer has answered a call this person placed
  *   POST /calls/:ref/hold          hold or resume the customer on a call this person placed
  *   POST /calls/:ref/transfer      bring a third number in and let this person leave
  */
@@ -90,6 +91,16 @@ export function dialerRoute(deps: DialerDeps): Hono<AppEnv> {
     return { loc, ref, row: { ...row, external_id: row.external_id }, twilio: client({ accountSid: account.accountSid, authToken: account.authToken }) }
   }
   const failed = (c: import('hono').Context<AppEnv>) => c.json({ error: 'Twilio could not do that. The call may have ended.' }, 502)
+
+  // The person joins the room before the customer picks up, so their own side being connected says nothing about it.
+  app.get('/calls/:ref', async (c) => {
+    const own = await ownCall(c)
+    if (own instanceof Response) return own
+    try {
+      const status = await own.twilio.callStatus(own.row.external_id)
+      return c.json({ status, answered: status === 'in-progress' })
+    } catch { return failed(c) }
+  })
 
   app.post('/calls/:ref/hold', zValidator('json', holdSchema), async (c) => {
     const own = await ownCall(c)

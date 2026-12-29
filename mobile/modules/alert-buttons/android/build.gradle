@@ -22,6 +22,8 @@ android {
 def notifications = file('../../../node_modules/expo-notifications')
 def notificationsVersion = new groovy.json.JsonSlurper().parse(new File(notifications, 'package.json')).version
 
+def twilioVoice = findProject(':twilio_voice-react-native-sdk')
+
 repositories {
   maven { url = new File(notifications, 'local-maven-repo') }
 }
@@ -30,4 +32,8 @@ dependencies {
   implementation findProject(':expo-notifications') ?: "host.exp.exponent:expo.modules.notifications:$notificationsVersion"
   // The version expo-notifications uses.
   implementation 'com.google.firebase:firebase-messaging:25.0.1'
+  implementation twilioVoice
+  // The versions Twilio's package uses.
+  implementation 'com.twilio:voice-android:6.10.3'
+  implementation 'androidx.startup:startup-runtime:1.1.1'
 }

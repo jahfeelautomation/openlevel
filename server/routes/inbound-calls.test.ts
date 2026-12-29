@@ -141,6 +141,13 @@ test('a ringing app is told who is calling and which business they called', asyn
   expect(text).toContain(`<Parameter name="locationId" value="${LOC}"/>`)
 })
 
+test('a ringing app always gets words to show for the caller, even for a stranger or a hidden number', async () => {
+  const ctx = await setup()
+  await team(ctx)
+  expect((await post(ctx, BASE, ring())).text).toContain(`<Parameter name="name" value="${CALLER}"/>`)
+  expect((await post(ctx, BASE, ring({ From: 'anonymous', CallSid: 'CA' + 'e'.repeat(32) }))).text).toContain('<Parameter name="name" value="Hidden number"/>')
+})
+
 test('the app rings with no number set, and not at all after hours or with the dialer off', async () => {
   const none = await setup()
   await team(none)

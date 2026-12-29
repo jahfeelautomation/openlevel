@@ -43,6 +43,7 @@ function fakeClient() {
     startCustomerLeg: vi.fn(async () => ({ sid: 'CA_customer' })),
     hold: vi.fn(async () => undefined),
     transfer: vi.fn(async () => ({ sid: 'CA_third' })),
+    callStatus: vi.fn(async () => 'ringing'),
   }
 }
 
@@ -259,6 +260,19 @@ test('a transfer brings in a valid number from the same caller id, and a bad num
   expect(ctx.tw.transfer).toHaveBeenCalledTimes(1)
 })
 
+test('the person who placed a call can see when the customer answers, and nobody else can', async () => {
+  const ctx = await setup()
+  await placed(ctx)
+  const look = async (op: string) => { const r = await ctx.as(op).request(`/calls/${REF}`); return { status: r.status, body: await json(r) } }
+  expect(await look('tm-1')).toEqual({ status: 200, body: { status: 'ringing', answered: false } })
+  ctx.tw.callStatus.mockResolvedValueOnce('in-progress')
+  expect((await look('tm-1')).body).toEqual({ status: 'in-progress', answered: true })
+  expect(ctx.tw.callStatus).toHaveBeenLastCalledWith('CA_customer')
+  expect((await look('own')).status).toBe(404)
+  ctx.tw.callStatus.mockRejectedValueOnce(new ProviderError('twilio', 500))
+  expect((await look('tm-1')).status).toBe(502)
+})
+
 test('a Twilio failure on hold says so plainly, with no secret', async () => {
   const ctx = await setup()
   await placed(ctx)
@@ -274,6 +288,7 @@ test('the conference client sends the documented requests and never leaks the to
   const seen: { url: string; init: RequestInit }[] = []
   const fetchImpl = (async (url: string, init: RequestInit) => {
     seen.push({ url: String(url), init })
+    if (String(url).endsWith('/Calls/CA9.json')) return new Response('{"sid":"CA9","status":"in-progress"}', { status: 200 })
     if (String(url).endsWith('/Calls.json')) return new Response('{"sid":"CA9"}', { status: 201 })
     if (String(url).includes('Conferences.json?')) return new Response('{"conferences":[{"sid":"CF1"}]}', { status: 200 })
     if (String(url).endsWith('/Participants.json') && init.method === 'GET') return new Response('{"participants":[{"call_sid":"CA_customer"},{"call_sid":"CA_agent"}]}', { status: 200 })
@@ -285,6 +300,7 @@ test('the conference client sends the documented requests and never leaks the to
   const body = new URLSearchParams(String(seen[0]!.init.body))
   expect(body.get('Twiml')).toContain('<Conference startConferenceOnEnter="true" endConferenceOnExit="true" beep="false">ol-x</Conference>')
   expect(body.get('StatusCallback')).toBe('https://s.test/cb')
+  expect(await dc.callStatus('CA9')).toBe('in-progress')
   await dc.hold('ol-x', 'CA_customer', true)
   const holdCall = seen.find((s) => s.url.endsWith('/Participants/CA_customer.json'))!
   expect(String(holdCall.init.body)).toBe('Hold=true')

@@ -36,6 +36,16 @@
       "./plugins/live-alerts",
       "./plugins/unused-permissions",
       "./plugins/light-pop-ups",
+      "./plugins/calls",
+      [
+        "@twilio/voice-react-native-sdk",
+        {
+          "apsEnvironment": "production",
+          "microphoneUsageDescription": "OpenLevel uses the microphone when you call a customer or answer a call in the app.",
+          "launcherWindowFlags": false,
+          "launcherPermissionPrompt": false
+        }
+      ],
       "expo-router",
       [
         "expo-splash-screen",
@@ -67,7 +77,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": false,
+          "microphonePermission": "OpenLevel uses the microphone when you call a customer or answer a call in the app.",
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false
         }
@@ -88,7 +98,7 @@
         {
           "photosPermission": "OpenLevel uses your photos so you can send pictures to a customer or add them to a contact.",
           "cameraPermission": "OpenLevel uses the camera so you can send job photos to a customer or scan a business card.",
-          "microphonePermission": false
+          "microphonePermission": "OpenLevel uses the microphone when you call a customer or answer a call in the app."
         }
       ],
       [

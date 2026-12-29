@@ -68,7 +68,8 @@ export function inboundVoiceRoute(deps: InboundVoiceDeps): Hono<AppEnv> {
         const [contact] = apps.length && phone
           ? await deps.db.query<{ id: string; name: string | null }>('SELECT id, name FROM contacts WHERE location_id=$1 AND archived_at IS NULL AND $2::text = ANY(phones) ORDER BY created_at, id LIMIT 1', [a.locationId, phone])
           : []
-        const about = { locationId: a.locationId, ...(contact && { contactId: contact.id, name: contact.name ?? '' }) }
+        // The phone shows `name` as it rings, before any of the app's own code runs, so there is always one.
+        const about = { locationId: a.locationId, name: contact?.name?.trim() || phone || 'Hidden number', ...(contact && { contactId: contact.id }) }
         return xmlResponse(c, ringTwiml(settings, base, apps, about))
       }
     }

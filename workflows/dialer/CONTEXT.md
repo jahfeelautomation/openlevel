@@ -31,7 +31,8 @@ To change this workflow, start with these files:
 | 1. Set up | Every switch starts off. Only an owner turns on Dialer. The Voice keys and TwiML app go in the vault | None | An owner points the TwiML app's voice URL at the one below, then turns it on |
 | 2. Token | Checks the switch and team membership (the agents login also needs "AI agent may call"). Returns a one-hour token for that member only, and their caller id | None | The member opens the dialer |
 | 3. Dial | Checks the signature, the member, the number and the reference. Saves the call under the browser's reference, rings the customer into a room, joins the member | None | The member talks |
-| 4. Hold, transfer | Only the member who placed a live call, and only while the switch is on | None | The member |
+| 4. Answered? | Asks Twilio about the customer's side of a call this member placed | None | The member waits |
+| 5. Hold, transfer | Only the member who placed a live call, and only while the switch is on | None | The member |
 
 URL: `POST /api/public/voice/dialer/twilio/<location id>`.
 
@@ -42,7 +43,7 @@ Code enforces these. Each proof is a test name in [dialer.test.ts](../../server/
 - Off means 404 for Twilio and 403 for members, nothing saved or rung
 - A bad signature, an outsider, the agents login without permission, a bad number or reference ring nobody
 - The same reference twice rings the customer once
-- Nobody but the placer holds or transfers, not even an owner
+- Nobody but the placer holds, transfers or checks on a call, not even an owner
 - No secret appears in a token response or an error
 - A phone app may be rung only while Answer calls is on and that kind of phone has a Twilio push credential in the vault
   (`<slug>:twilio:push_credential_ios`, `push_credential_android`)

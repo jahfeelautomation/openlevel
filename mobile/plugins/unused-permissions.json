@@ -1,5 +1,4 @@
 {
-  "NSMicrophoneUsageDescription": "OpenLevel does not record sound. It only plays its alert sounds.",
   "NSMotionUsageDescription": "OpenLevel does not track your movement.",
   "NSLocationAlwaysAndWhenInUseUsageDescription": "OpenLevel saves where you are only when you tap \"I'm here\" at an appointment, never in the background.",
   "NSCalendarsUsageDescription": "OpenLevel can add your appointments to this phone's calendar.",
