@@ -283,6 +283,17 @@ CREATE INDEX IF NOT EXISTS contact_tasks_by_contact
 CREATE INDEX IF NOT EXISTS contact_tasks_by_location
   ON contact_tasks(location_id, completed_at, due_at);
 
+-- The recap of a contact: who they are, what happened, what is next. Each line keeps the records it came from.
+-- `read_hash` is a fingerprint of what was read, so the page can say when something changed since.
+-- See workflows/contact-recap/CONTEXT.md.
+CREATE TABLE IF NOT EXISTS contact_recaps (
+  contact_id  text PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
+  location_id text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  lines       jsonb NOT NULL,
+  read_hash   text NOT NULL,
+  written_at  timestamptz NOT NULL DEFAULT now()
+);
+
 -- Opportunities (slice 2): pipelines -> ordered stages -> opportunity cards.
 
 CREATE TABLE IF NOT EXISTS pipelines (

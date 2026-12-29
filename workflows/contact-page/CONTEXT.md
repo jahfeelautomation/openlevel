@@ -9,6 +9,8 @@ rail holds the contact's details, its deal, and the fields a person edits less o
 - This run: the contact and its timeline, its tasks, its notes, the location's pipelines and deals
 - Every run: the signed-in person and the location (sub-account) they can use
 
+- The saved recap, if there is one: [workflows/contact-recap/CONTEXT.md](../contact-recap/CONTEXT.md)
+
 Do not load: other contacts' records, message threads beyond the contact's timeline, anyone's email or role, automations.
 
 To change this workflow, start with these files:
@@ -26,7 +28,8 @@ editing the name, phone and email: [workflows/contact-edit/CONTEXT.md](../contac
 
 ## Steps
 
-No AI runs on this page. Each activity row says who made it only from what was saved with it. How that is saved
+No AI runs when the page opens. The recap card asks the AI only when a person presses its button, and has its own
+contract: [workflows/contact-recap/CONTEXT.md](../contact-recap/CONTEXT.md). Each activity row says who made it only from what was saved with it. How that is saved
 and worded has its own contract: [workflows/who-made-it/CONTEXT.md](../who-made-it/CONTEXT.md). A note shows the
 author name saved with it.
 
@@ -81,13 +84,13 @@ with sample data, in a browser (`ui-proof/contact-page` in the private project n
 
 ## Known limits
 
-- Suggestion review is not on the page. OpenLevel has nowhere to keep suggestions and no way to approve one yet. A
-  review card (the exact change, its source, Approve, Edit, Dismiss) comes back when real suggestions exist.
+- Suggestions from calls and messages are reviewed on Needs review, not on this page. See
+  [call-follow-up](../call-follow-up/CONTEXT.md).
 - A note shows twice: once in the activity, once in the Notes section where it is edited.
 - Older timeline rows and some new ones (recorded payments) name nobody. See
   [who-made-it](../who-made-it/CONTEXT.md).
-- Email and calls are not captured. The activity shows only what the app already stores: texts, notes, payments,
-  automation steps and old AI drafts.
+- A connected mailbox is not built. The activity shows only what the app already stores: texts, emails sent from
+  OpenLevel, calls on the business number, notes, payments, automation steps and old AI drafts.
 - One deal is shown. A contact with several open deals shows the most recently updated one. The deal is changed on the
   Opportunities page, not here.
 - The list page shows the list only. Opening a contact leaves the list.

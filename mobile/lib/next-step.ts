@@ -34,7 +34,7 @@ export function taskDue(task: Pick<Task, 'due_at' | 'completed_at'>, now: Date):
   return apart < 0 ? 'overdue' : apart === 0 ? 'today' : 'upcoming'
 }
 
-export function dueLine(task: Task, now: Date): string {
+export function dueLine(task: Pick<Task, 'due_at' | 'completed_at'>, now: Date): string {
   if (!task.due_at) return 'No due date'
   const day = new Date(task.due_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
   return `${taskDue(task, now) === 'overdue' ? 'Overdue since' : 'Due'} ${day}`
@@ -55,6 +55,13 @@ function mineOrOpen(tasks: Task[], me: string | null, now: Date) {
 }
 
 export const nextStep = (tasks: Task[], me: string | null, now: Date): Task | null => mineOrOpen(tasks, me, now)[0] ?? null
+
+/** One contact's next action: the open task due soonest; with none dated, the oldest open one (contact-workspace.ts). */
+export function nextForContact<T extends Pick<Task, 'due_at' | 'completed_at' | 'created_at'>>(tasks: T[]): T | null {
+  const open = tasks.filter((t) => !t.completed_at)
+  const soonest = open.filter((t) => t.due_at).sort((a, b) => Date.parse(a.due_at!) - Date.parse(b.due_at!))[0]
+  return soonest ?? open.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0] ?? null
+}
 
 export const dueToday = (tasks: Task[], me: string | null, now: Date) =>
   mineOrOpen(tasks, me, now).filter((t) => ['overdue', 'today'].includes(taskDue(t, now)))

@@ -4,15 +4,17 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, Pressable, View } from 'react-native'
 import { Text } from '@/components/text'
-import { COLORS, INK } from '@/lib/colors'
+import { INK } from '@/lib/colors'
 
 import { popUp } from '@/components/ask'
+import { NextStepCard } from '@/components/cards'
 import { ContactSheet, type Contact } from '@/components/contact-form'
 import { Recording } from '@/components/files'
 import { icons } from '@/components/icons'
 import { PickContact } from '@/components/pick-contact'
 import type { IconName } from '@/components/ui'
 import { Button, Card, Choices, Empty, errorText, Field, Heading, Icon, GREEN, Problem, Row, Screen, Sheet, useLoad } from '@/components/ui'
+import { RecapCard } from '@/components/recap-card'
 import { useSeen } from '@/components/use-seen'
 import { type Member, type Task, TaskRow, TaskSheet, teamChoices } from '@/components/tasks'
 import { api } from '@/lib/api'
@@ -21,7 +23,9 @@ import { ago } from '@/lib/format'
 import { mergeWarning } from '@/lib/merge'
 import { addressLinks, personName, phoneLabel } from '@/lib/people'
 import { type Referral, referralName, sentLine } from '@/lib/referrals'
-import { type TimelineEvent, timelineRow } from '@/lib/timeline'
+import { dueLine, nextForContact } from '@/lib/next-step'
+import type { RecapSource } from '@/lib/recap'
+import { activity, type TimelineEvent } from '@/lib/timeline'
 import { useSession } from '@/app/ctx'
 
 interface Note {
@@ -216,6 +220,23 @@ export default function ContactScreen() {
     router.push(`/contact/${contactId}`)
   }
   const openTasks = data?.tasks.filter((t) => !t.completed_at) ?? []
+  const next = nextForContact(data?.tasks ?? [])
+  const rows = data ? activity(first, data.timeline, data.notes) : []
+
+  /** Opens the task or note a recap line came from. */
+  const openSource = (source: RecapSource) => {
+    const itsTask = data?.tasks.find((t) => t.id === source.id)
+    const itsNote = data?.notes.find((n) => n.id === source.id)
+    if (itsTask) {
+      setTask(itsTask)
+      show('task')
+    } else if (itsNote) {
+      show('note')
+      setNote(itsNote)
+      setWords(itsNote.body)
+    } else popUp('It is not here any more', 'It was changed or deleted after the recap was written. Update the recap to refresh it.')
+  }
+
   return (
     <Screen
       title={contact ? personName(contact) : 'Contact'}
@@ -233,6 +254,12 @@ export default function ContactScreen() {
               <Text className="text-ink">{first} was already in your contacts, so no second contact was made.</Text>
             </Card>
           )}
+          <NextStepCard
+            label={next ? `Next action · ${dueLine(next, new Date())}` : 'Next action'}
+            title={next?.title ?? 'No next action yet'}
+            detail={next ? next.body?.trim() || 'No reason written on this task.' : 'Add a task and the one due soonest shows here.'}
+            action={{ text: next ? 'View task' : 'Add a task', go: () => { setTask(next); show('task') } }}
+          />
           <View className="flex-row gap-2 mb-4">
             <Action icon={icons.call} label="Call" onPress={() => show('call')} disabled={!links.call} />
             <Action icon={icons.message} label="Text" onPress={text} disabled={!links.text} busy={busy && !open} />
@@ -240,6 +267,50 @@ export default function ContactScreen() {
             <Action icon={icons.calendar} label="Book" onPress={() => router.push(`/appointment/new?contactId=${id}`)} />
           </View>
 
+          <RecapCard
+            locationId={loc}
+            contactId={id}
+            changed={JSON.stringify([contact, data.tasks, data.notes, data.timeline.length])}
+            onHere={openSource}
+          />
+
+          <View className="mt-2 mb-2 flex-row items-end justify-between">
+            <Text className="text-ink text-xl font-bold" accessibilityRole="header">Customer activity</Text>
+            <Text className="text-slate-500 text-sm">Newest first</Text>
+          </View>
+          {rows.length === 0 && <Empty text="Nothing has happened with this contact yet." />}
+          {rows.slice(0, shown).map((row) => (
+            <View key={row.id} className="mb-2 flex-row rounded-2xl border border-slate-200 bg-surface p-4">
+              <View className="mr-3 h-9 w-9 items-center justify-center rounded-lg bg-slate-100"><Icon name={icons[row.icon]} size={18} color={INK} /></View>
+              <View className="flex-1">
+                <Text className="text-ink text-base font-bold">{row.title}</Text>
+                {!!row.detail && <Text className="text-slate-600 text-sm mt-0.5" numberOfLines={4}>{row.detail}</Text>}
+                <Text className="text-slate-500 text-sm mt-0.5">{[row.who, ago(row.at)].filter(Boolean).join(' · ')}</Text>
+                {row.recordingOf && <Recording locationId={loc} callId={row.recordingOf} />}
+              </View>
+            </View>
+          ))}
+          {rows.length > shown && <Button title="Show more" tone="quiet" onPress={() => setShown(shown + 40)} className="mt-2" />}
+
+          <Heading>Tasks</Heading>
+          {openTasks.map((t) => (
+            <TaskRow key={t.id} task={t} locationId={loc} team={data.team} onChanged={on.reload} onPress={() => { setTask(t); show('task') }} />
+          ))}
+          <Row title="Add a task" icon={icons.add} onPress={() => { setTask(null); show('task') }} />
+
+          <Heading>Notes</Heading>
+          {data.notes.map((n) => (
+            <Row
+              key={n.id}
+              icon={icons.note}
+              title={n.body}
+              detail={[n.pinned && 'Pinned', n.author, ago(n.created_at)].filter(Boolean).join(' · ')}
+              onPress={() => { show('note'); setNote(n); setWords(n.body) }}
+            />
+          ))}
+          <Row title="Add a note" icon={icons.add} onPress={() => { show('note'); setNote(null) }} />
+
+          <Heading>Contact details</Heading>
           <Card className="mb-4">
             {contact.phones?.map((phone) => <Text key={phone} selectable className="text-ink text-base py-1">{phoneLabel(phone)}</Text>)}
             {contact.emails?.map((email) => <Text key={email} selectable className="text-ink text-base py-1">{email}</Text>)}
@@ -284,42 +355,6 @@ export default function ContactScreen() {
             icon={icons.people}
             onPress={() => show(sentBy || data.referrals.sent.length ? 'referral' : 'referrer')}
           />
-
-          <Heading>Tasks</Heading>
-          {openTasks.map((t) => (
-            <TaskRow key={t.id} task={t} locationId={loc} team={data.team} onChanged={on.reload} onPress={() => { setTask(t); show('task') }} />
-          ))}
-          <Row title="Add a task" icon={icons.add} onPress={() => { setTask(null); show('task') }} />
-
-          <Heading>Notes</Heading>
-          {data.notes.map((n) => (
-            <Row
-              key={n.id}
-              icon={icons.note}
-              title={n.body}
-              detail={[n.pinned && 'Pinned', n.author, ago(n.created_at)].filter(Boolean).join(' · ')}
-              onPress={() => { show('note'); setNote(n); setWords(n.body) }}
-            />
-          ))}
-          <Row title="Add a note" icon={icons.add} onPress={() => { show('note'); setNote(null) }} />
-
-          <Heading>History</Heading>
-          {data.timeline.length === 0 && <Empty text="Nothing has happened with this contact yet." />}
-          {data.timeline.slice(0, shown).map((event) => {
-            const row = timelineRow(event, first)
-            return (
-              <View key={row.id} className="flex-row py-3 border-b border-slate-200">
-                <View className="w-10 pt-0.5"><Icon name={icons[row.icon]} size={18} color={COLORS.slate[400]} /></View>
-                <View className="flex-1">
-                  <Text className="text-ink text-base">{row.title}</Text>
-                  {!!row.detail && <Text className="text-slate-600 text-sm mt-0.5" numberOfLines={4}>{row.detail}</Text>}
-                  <Text className="text-slate-500 text-sm mt-0.5">{[row.who, ago(row.at)].filter(Boolean).join(' · ')}</Text>
-                  {row.recordingOf && <Recording locationId={loc} callId={row.recordingOf} />}
-                </View>
-              </View>
-            )
-          })}
-          {data.timeline.length > shown && <Button title="Show more" tone="quiet" onPress={() => setShown(shown + 40)} className="mt-4" />}
 
           <ContactSheet open={open === 'edit'} contact={contact} locationId={loc} onClose={() => setOpen(null)} onSaved={on.reload} />
           <TaskSheet open={open === 'task'} task={task} contactId={id} locationId={loc} team={data.team} onClose={() => setOpen(null)} onSaved={on.reload} />

@@ -22,6 +22,7 @@ export interface Task {
   body: string | null
   due_at: string | null
   completed_at: string | null
+  created_at: string
   assignee?: string | null
   priority?: Priority
   repeat?: Repeat

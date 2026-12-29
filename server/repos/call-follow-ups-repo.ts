@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 import { LocationScopedRepo } from './base-repo'
+import { BODY, WAS_SAID } from './said'
 
 export interface Suggestion {
   note: string | null
@@ -42,11 +43,6 @@ export interface MessagesRead {
   from: string
   to: string
 }
-
-const BODY = `btrim(regexp_replace(m.body, '\\s+', ' ', 'g'))`
-/** What the customer wrote and what really went out to them. */
-const WAS_SAID = `btrim(COALESCE(m.body, '')) <> '' AND (m.direction = 'inbound'
-  OR (m.status = 'sent' AND COALESCE(m.delivery_status, '') NOT IN ('failed', 'undelivered')))`
 
 /** Notes and next steps suggested from calls and messages, waiting on a person (workflows/call-follow-up/CONTEXT.md). */
 export class CallFollowUpsRepo extends LocationScopedRepo {

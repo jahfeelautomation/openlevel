@@ -34,6 +34,8 @@ export function linkedDealOf(contactId: string, deals: Opportunity[], pipelines:
 
 export interface ActivityRow {
   id: string
+  /** The call, message or note the row is about, so a recap line can point at it. */
+  about: string
   kind: 'inbound' | 'outbound' | 'note' | 'payment' | 'draft' | 'other'
   title: string
   detail: string | null
@@ -71,7 +73,7 @@ export function madeByText(first: string, ev: TimelineEvent): string | null {
 function rowOf(first: string, ev: TimelineEvent): ActivityRow {
   const p = ev.payload as { direction?: string; channel?: unknown; body?: unknown; status?: unknown }
   const detail = typeof p.body === 'string' && p.body.trim() ? p.body : null
-  const base = { id: ev.id, detail, by: madeByText(first, ev), at: ev.occurred_at }
+  const base = { id: ev.id, about: ev.ref_id ?? ev.id, detail, by: madeByText(first, ev), at: ev.occurred_at }
   if (ev.type === 'message' && p.direction === 'inbound') {
     return { ...base, kind: 'inbound', title: `${channelWord(p.channel)} from ${first}` }
   }
@@ -142,6 +144,7 @@ export function activityOf(first: string, timeline: TimelineEvent[], notes: Cont
     ...timeline.map((ev) => rowOf(first, ev)),
     ...notes.map((n) => ({
       id: n.id,
+      about: n.id,
       kind: 'note' as const,
       title: 'Note',
       detail: n.body,

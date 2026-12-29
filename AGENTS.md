@@ -24,7 +24,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change who owns a task or how urgent it is (no AI) | [workflows/task-owner/CONTEXT.md](workflows/task-owner/CONTEXT.md) |
 | Change how a task repeats once it is done (no AI) | [workflows/task-repeat/CONTEXT.md](workflows/task-repeat/CONTEXT.md) |
 | Change the look, the side menu, Today or Needs review | [workflows/design/CONTEXT.md](workflows/design/CONTEXT.md) |
-| Change the contact page (no AI) | [workflows/contact-page/CONTEXT.md](workflows/contact-page/CONTEXT.md) |
+| Change the contact page | [workflows/contact-page/CONTEXT.md](workflows/contact-page/CONTEXT.md) |
 | Change how a timeline row records and shows who made it | [workflows/who-made-it/CONTEXT.md](workflows/who-made-it/CONTEXT.md) |
 | Change how appointments are booked, moved or change status | [workflows/appointments/CONTEXT.md](workflows/appointments/CONTEXT.md) |
 | Change how the web app words a refused request (no AI) | [workflows/error-text/CONTEXT.md](workflows/error-text/CONTEXT.md) |
@@ -36,7 +36,8 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change what the team is alerted about in the app, who gets it, or the reminders and morning summary (no AI) | [workflows/app-notifications/CONTEXT.md](workflows/app-notifications/CONTEXT.md) |
 | Change how Instagram and Messenger messages reach the inbox, how the sender is matched to a contact, or the Facebook connection (no AI) | [workflows/social-inbox/CONTEXT.md](workflows/social-inbox/CONTEXT.md) |
 | Send out a new version of the phone app (no AI) | [workflows/app-release/CONTEXT.md](workflows/app-release/CONTEXT.md) |
-| Change the note and next step suggested after a call | [workflows/call-follow-up/CONTEXT.md](workflows/call-follow-up/CONTEXT.md) |
+| Change the AI recap on a contact, or how its lines name their sources | [workflows/contact-recap/CONTEXT.md](workflows/contact-recap/CONTEXT.md) |
+| Change the note and next step suggested after a call or messages | [workflows/call-follow-up/CONTEXT.md](workflows/call-follow-up/CONTEXT.md) |
 | Change how a finished call is linked to a contact and shown on the contact page (no AI) | [workflows/call-history/CONTEXT.md](workflows/call-history/CONTEXT.md) |
 | Change how a call to a location's own number is answered: hours, voicemail, recording notice, missed-call text-back (no AI) | [workflows/inbound-calls/CONTEXT.md](workflows/inbound-calls/CONTEXT.md) |
 | Let a team member place a call from the browser or app: token, dial, hold, transfer (no AI) | [workflows/dialer/CONTEXT.md](workflows/dialer/CONTEXT.md) |

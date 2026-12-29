@@ -31,7 +31,9 @@ describe('merging two contacts', () => {
     const { db } = await openTestShop()
     const rows = await db.query<{ t: string }>(
       `SELECT conrelid::regclass::text AS t FROM pg_constraint
-        WHERE contype = 'f' AND confrelid = 'contacts'::regclass AND conrelid <> 'contacts'::regclass`,
+        WHERE contype = 'f' AND confrelid = 'contacts'::regclass AND conrelid <> 'contacts'::regclass
+          -- a recap is one per contact and is written again from the history that moved
+          AND conrelid <> 'contact_recaps'::regclass`,
     )
     expect([...LINKED_TABLES].sort()).toEqual(rows.map((r) => r.t).sort())
   })

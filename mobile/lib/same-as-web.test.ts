@@ -4,9 +4,13 @@ import { describe, expect, it } from 'vitest'
 import { sinceText as webSince } from '../../src/lib/utils'
 import { sinceText } from './format'
 import * as webReview from '../../src/features/review/call-follow-up'
+import { activityOf, nextActionOf } from '../../src/features/contacts/contact-workspace'
+import * as webRecap from '../../src/features/contacts/recap'
 import * as webToday from '../../src/features/today/next-step'
 import { MAIN, MORE, SETTINGS } from './menu'
-import { comingUp, dueToday, nextStep, sourceLine, waitingLine } from './next-step'
+import { recapNote, recapParts, sourceName, sourcePath } from './recap'
+import { activity } from './timeline'
+import { comingUp, dueToday, nextForContact, nextStep, sourceLine, waitingLine } from './next-step'
 
 const now = new Date('2026-12-28T15:00:00')
 const day = (n: number, hour = 9) => new Date(2026, 11, 28 + n, hour).toISOString()
@@ -48,6 +52,42 @@ it.each([...MAIN, ...MORE, SETTINGS])('the menu row $label opens a real screen',
   const file = path === '/' ? 'index' : path.slice(1)
   const base = join(__dirname, '../app/(app)', file)
   expect(existsSync(`${base}.tsx`) || existsSync(join(base, 'index.tsx'))).toBe(true)
+})
+
+it('words the recap the way the website does', () => {
+  const source = { kind: 'message' as const, id: 'm1', conversation_id: 'v1', label: 'Text', at: day(-9) }
+  const lines = (['next', 'who', 'happened'] as const).map((part) => ({ part, text: part, sources: [source] }))
+  expect(recapParts(lines)).toEqual(webRecap.recapParts(lines))
+  for (const at of [day(-400), day(-9), null]) expect(sourceName({ ...source, at }, now)).toBe(webRecap.sourceName({ ...source, at }, now))
+  for (const recap of [null, { lines, written_at: day(0), fresh: true }, { lines, written_at: day(0), fresh: false }, { lines: [], written_at: day(0), fresh: true }])
+    expect(recapNote(recap)).toBe(webRecap.recapNote(recap))
+})
+
+it('picks the same next action for one contact as the website', () => {
+  const task = (id: string, due_at: string | null, completed_at: string | null = null, created_at = day(-5)) => ({ id, due_at, completed_at, created_at })
+  const lists = [
+    [],
+    [task('done', day(-1), day(0))],
+    [task('later', day(3)), task('soon', day(1)), task('none', null), task('done', day(-1), day(0))],
+    [task('young', null, null, day(-1)), task('old', null, null, day(-9))],
+  ]
+  expect(lists.map((list) => nextForContact(list)?.id ?? null)).toEqual([null, null, 'soon', 'old'])
+  for (const list of lists) expect(nextForContact(list)).toEqual(nextActionOf(list as never))
+})
+
+it('shows one activity list, notes and events together, newest first, as the website does', () => {
+  const event = { id: 'e1', contact_id: 'c', type: 'message', ref_table: 'messages', ref_id: 'm1', payload: { direction: 'inbound', channel: 'sms', body: 'Hi' }, occurred_at: day(-2), actor_type: 'contact' as const, actor_name: null, approved: false, approved_by_name: null }
+  const notes = [{ id: 'n1', body: 'Newer', author: 'Alex', created_at: day(-1) }, { id: 'n2', body: 'Older', author: null, created_at: day(-3) }]
+  const mine = activity('Sam', [event], notes).map((r) => [r.id, r.title, r.detail, r.who, r.at])
+  expect(mine.map((r) => r[0])).toEqual(['n1', 'e1', 'n2'])
+  expect(mine).toEqual(activityOf('Sam', [event], notes as never).map((r) => [r.id, r.title, r.detail, r.by, r.at]))
+})
+
+it('a recap source opens its own screen, or nothing when it is already on the page', () => {
+  const path = (kind: string, id: string, more = {}) => sourcePath({ kind, id, label: '', at: null, ...more } as never)
+  expect(path('message', 'm1', { conversation_id: 'v1' })).toBe('/conversation/v1')
+  expect([path('deal', 'd1'), path('appointment', 'a1'), path('invoice', 'i1'), path('call', 'k1')]).toEqual(['/deal/d1', '/appointment/a1', '/payments/i1', '/calls'])
+  expect([path('note', 'n1'), path('task', 't1'), path('details', 'details')]).toEqual([null, null, null])
 })
 
 it('says how long ago in the website words', () => {

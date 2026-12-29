@@ -42,7 +42,7 @@ import { ProviderError } from './lib/provider-call'
 const SCHEMA = readFileSync(fileURLToPath(new URL('../db/schema.sql', import.meta.url)), 'utf8')
 
 const devClaude: ClaudeClient = {
-  // The engine speaks createMessage now. Apart from the call suggestion, this stub never emits tool_use, so the
+  // The engine speaks createMessage now. Apart from the call suggestion and the recap, this stub never emits tool_use, so the
   // tool loop returns its single text block — a canned, clearly-marked reply that
   // echoes the customer's latest message. Real Anthropic + tools run in prod.
   createMessage: async ({ messages, toolChoice }) => {
@@ -52,6 +52,14 @@ const devClaude: ClaudeClient = {
       const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
       const input = { note: `Demo note: ${first}`, next_step: 'Call them back', due_on: tomorrow, quote: first }
       return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input }] }
+    }
+    if (toolChoice === 'write_recap') {
+      // Repeats records word for word, so every line on the demo page really is in its source.
+      const records = [...String(messages[0]?.content).matchAll(/^\[(\d+)\] (.*)$/gm)].map((m) => ({ n: Number(m[1]), words: m[2]! }))
+      const pick = (part: string, like: RegExp, most: number) =>
+        records.filter((r) => like.test(r.words)).slice(0, most).map((r) => ({ part, text: `Demo: ${r.words.slice(0, 140)}`, sources: [r.n] }))
+      const lines = [...pick('who', /^Customer:/, 1), ...pick('happened', /^(Text|Email|Message|Note|The customer called)/, 3), ...pick('next', /^(Open task|Upcoming)/, 2)]
+      return { stopReason: 'tool_use', content: [{ type: 'tool_use', id: 'dev', name: toolChoice, input: { lines } }] }
     }
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')
     const ask = typeof lastUser?.content === 'string' ? lastUser.content.trim() : ''

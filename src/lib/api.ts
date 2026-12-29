@@ -505,6 +505,28 @@ export interface ProposedAction {
   summary: string
 }
 
+/** A record a recap line came from (workflows/contact-recap/CONTEXT.md). */
+export interface RecapSource {
+  kind: 'details' | 'message' | 'call' | 'note' | 'task' | 'deal' | 'appointment' | 'invoice'
+  id: string
+  conversation_id?: string
+  label: string
+  at: string | null
+}
+
+export interface RecapLine {
+  part: 'who' | 'happened' | 'next'
+  text: string
+  sources: RecapSource[]
+}
+
+export interface Recap {
+  lines: RecapLine[]
+  written_at: string
+  /** False when something about the contact changed after it was written. */
+  fresh: boolean
+}
+
 export interface TimelineEvent {
   id: string
   contact_id: string | null
@@ -2186,6 +2208,10 @@ export const api = {
     req<{ ok: true; contact: Contact }>(`/loc/${loc}/contacts/${id}/merge`, { method: 'POST', body: JSON.stringify({ fromId }) }),
   contact: (loc: string, id: string) =>
     req<{ contact: Contact; timeline: TimelineEvent[]; opt_outs?: OptOut[]; referrals?: Referrals }>(`/loc/${loc}/contacts/${id}`),
+  contactRecap: (loc: string, id: string) =>
+    req<{ recap: Recap | null; canWrite: boolean }>(`/loc/${loc}/contacts/${id}/recap`),
+  writeContactRecap: (loc: string, id: string) =>
+    req<{ recap: Recap }>(`/loc/${loc}/contacts/${id}/recap`, { method: 'POST' }),
   // Archived (soft-deleted) contacts — the "Archived" view, newest-archived first.
   archivedContacts: (loc: string) =>
     req<{ contacts: Contact[] }>(`/loc/${loc}/contacts/archived`),
