@@ -1,5 +1,4 @@
 import {
-  ArrowUpRight,
   CalendarCheck,
   ChevronDown,
   ClipboardCheck,
@@ -37,6 +36,7 @@ import {
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Avatar } from '../../components/ui/avatar'
+import { LogoMark } from '../../components/ui/logo-mark'
 import { cn } from '../../lib/utils'
 import { useAuth } from '../../state/auth'
 import { LocationSwitcher } from './LocationSwitcher'
@@ -162,9 +162,7 @@ export function AppShell() {
         )}
       >
         <div className="flex items-center gap-2.5 px-4 pb-3 pt-5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-lime text-ink" aria-hidden="true">
-            <ArrowUpRight className="h-5 w-5" />
-          </span>
+          <LogoMark className="h-9 w-9" tone="light" />
           <span className="text-[15px] font-semibold tracking-tight text-white">OpenLevel</span>
           <button
             type="button"
@@ -237,9 +235,7 @@ export function AppShell() {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-lime text-ink" aria-hidden="true">
-            <ArrowUpRight className="h-4 w-4" />
-          </span>
+          <LogoMark className="h-8 w-8" tone="dark" />
           <span className="text-sm font-semibold tracking-tight text-slate-900">OpenLevel</span>
         </header>
         <Outlet />
