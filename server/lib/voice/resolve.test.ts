@@ -24,7 +24,7 @@ function dbWithLocation(voice: Record<string, unknown>, clientSlug: string | nul
   return db
 }
 
-const twilioVoice = { provider: 'twilio', fromNumber: '+14805550111', operatorNumber: '+14809802287' }
+const twilioVoice = { provider: 'twilio', fromNumber: '+14805550111', operatorNumber: '+14805550199' }
 const vapiVoice = { provider: 'vapi', vapiAssistantId: 'asst_42', vapiPhoneNumberId: 'pn_7' }
 
 describe('resolveVoiceProvider: twilio', () => {

@@ -14,7 +14,7 @@ function adapter(overrides: Partial<Parameters<typeof createTwilioVoiceAdapter>[
     accountSid: ACCOUNT_SID,
     authToken: AUTH_TOKEN,
     from: '+14805550111',
-    operatorNumber: '+14809802287',
+    operatorNumber: '+14805550199',
     ...overrides,
   })
 }
@@ -34,7 +34,7 @@ describe('twilio voice adapter: placeCall', () => {
     const body = new URLSearchParams(String(init.body))
     expect(body.get('To')).toBe('+16025550123')
     expect(body.get('From')).toBe('+14805550111')
-    expect(body.get('Twiml')).toBe('<Response><Dial>+14809802287</Dial></Response>')
+    expect(body.get('Twiml')).toBe('<Response><Dial>+14805550199</Dial></Response>')
     // No callback configured -> none requested.
     expect(body.get('StatusCallback')).toBeNull()
   })
