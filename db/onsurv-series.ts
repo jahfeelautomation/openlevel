@@ -109,6 +109,8 @@ export interface Person {
   start_day: string
 }
 
+const DRIP_LEN: Record<string, number> = { welcome: 4, coach: 30 }
+
 export async function backfill(db: Database, people: Person[], apply: boolean, now = Date.now(), loc = LOC) {
   const workflows = await new WorkflowsRepo(db, loc).list()
   const contacts = new ContactsRepo(db, loc)
@@ -116,6 +118,15 @@ export async function backfill(db: Database, people: Person[], apply: boolean, n
   const tally: Record<string, number> = {}
   const bump = (k: string) => (tally[k] = (tally[k] ?? 0) + 1)
   console.log(apply ? 'BACKFILL (applying)' : 'BACKFILL (dry run)')
+  // Check every row before writing anything, so one bad row cannot stop the run halfway.
+  for (const p of people) {
+    if (p.state !== 'active') continue
+    const max = DRIP_LEN[p.series]
+    if (!max) throw new Error(`unknown series for ${p.email}`)
+    if (!Number.isInteger(p.last_step) || p.last_step < 0 || p.last_step + 1 > max) throw new Error(`bad last_step ${p.last_step} for ${p.email}`)
+    const day = p.last_step === 0 ? p.start_day : p.last_sent_day
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? '') || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) throw new Error(`bad date for ${p.email}`)
+  }
   for (const p of people) {
     if (p.state !== 'active') {
       bump(`${p.series}: left out (${p.state})`)
@@ -141,14 +152,15 @@ export async function backfill(db: Database, people: Person[], apply: boolean, n
       requiresLive: true,
       eventKey: `backfill:${p.series}:${contact.id}`,
       token: nanoid(),
-      claimExpiresAt: new Date(0),
+      claimExpiresAt: new Date(now + 3600e3), // held, so no sweep can take it before it is moved to its step
     })
     if (!run) bump(`${p.series}: already backfilled (skipped)`)
-    else {
+    {
+      // Also repairs a run an earlier crashed attempt left at step 0.
       await db.query(
         `UPDATE workflow_runs SET status='waiting', next_position=$3, resume_at=$4::timestamptz, claim_token=NULL, claim_expires_at=NULL, attempts=0
-         WHERE location_id=$1 AND id=$2`,
-        [loc, run.id, position, new Date(dueAt).toISOString()],
+         WHERE location_id=$1 AND event_key=$2 AND next_position=0`,
+        [loc, `backfill:${p.series}:${contact.id}`, position, new Date(dueAt).toISOString()],
       )
     }
   }

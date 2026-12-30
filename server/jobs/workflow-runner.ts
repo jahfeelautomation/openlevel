@@ -450,7 +450,7 @@ async function sendStep(
           subject: plan.subject ?? '',
           body,
           html:
-            channel === 'email' && typeof action.config.html === 'string' && action.config.html.trim()
+            channel === 'email' && typeof action.config.html === 'string' && action.config.html.includes('{{unsubscribe_url}}') // an HTML body without the unsubscribe link goes as text only
               ? renderHtmlTemplate(action.config.html, contact!, customValues, link ?? '')
               : undefined,
           headers: link ? { 'List-Unsubscribe': `<${link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined,

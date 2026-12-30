@@ -108,7 +108,10 @@ export function emailLimits(settings: Record<string, unknown> | null | undefined
   }
   const hour = (v: unknown, fallback: number) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 24 ? (v as number) : fallback)
   const cap = Number.isInteger(raw.dailyCap) && (raw.dailyCap as number) > 0 ? (raw.dailyCap as number) : null
-  return { zone: raw.zone, fromHour: hour(raw.fromHour, 0), untilHour: hour(raw.untilHour, 24), dailyCap: cap }
+  const fromHour = hour(raw.fromHour, 0)
+  const untilHour = hour(raw.untilHour, 24)
+  if (fromHour >= untilHour) return null // an empty window would hold every email forever; ignore it
+  return { zone: raw.zone, fromHour, untilHour, dailyCap: cap }
 }
 
 function localDay(at: Date, zone: string): string {

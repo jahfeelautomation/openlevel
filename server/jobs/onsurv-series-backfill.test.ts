@@ -85,3 +85,15 @@ test('people land on the right step, a draft sends nothing, and going live sends
   expect(await db.query('SELECT 1 FROM workflow_runs')).toHaveLength(4)
   expect(emails).toHaveLength(2)
 })
+
+test('a bad row stops the backfill before anything is written', async () => {
+  const db = await ready()
+  await expect(backfill(db, [person({ email: 'ok@example.test' }), person({ email: 'bad@example.test', last_step: 4 })], true, NOW, 'shop')).rejects.toThrow(/bad last_step/)
+  expect(await db.query('SELECT 1 FROM workflow_runs')).toHaveLength(0)
+  expect(await db.query('SELECT 1 FROM contacts')).toHaveLength(0)
+})
+
+test('html merge values cannot break out of an attribute', async () => {
+  const { renderHtmlTemplate } = await import('../lib/merge-fields')
+  expect(renderHtmlTemplate('<a title="{{first_name}}">x</a>', { name: 'a" onmouseover="x' } as never, {}, '')).not.toContain('" onmouseover')
+})

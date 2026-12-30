@@ -73,7 +73,7 @@ export function renderTemplate(
     .trim()
 }
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 
 /**
  * Fill the same tokens into an HTML email body. Every value is HTML-escaped, so a name or a custom value can
