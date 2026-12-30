@@ -72,3 +72,36 @@ export function renderTemplate(
     .replace(/\s+([,.!?;:])/g, '$1') // drop a space stranded before punctuation
     .trim()
 }
+
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+
+/**
+ * Fill the same tokens into an HTML email body. Every value is HTML-escaped, so a name or a custom value can
+ * never add markup, and nothing else in the HTML is touched (no space tidying, unlike renderTemplate).
+ * {{unsubscribe_url}} is the send's own unsubscribe address; an unknown token is left as it is.
+ */
+export function renderHtmlTemplate(
+  html: string,
+  contact: MergeContact | null,
+  customValues: Record<string, string> = {},
+  unsubscribeUrl = '',
+): string {
+  const words = (contact?.name ?? '').trim().split(/\s+/).filter(Boolean)
+  const values: Record<string, string> = {
+    first_name: contact?.first_name?.trim() || (words[0] ?? ''),
+    last_name: contact?.last_name?.trim() || words.slice(1).join(' '),
+    name: contact?.name ?? '',
+    full_name: contact?.name ?? '',
+  }
+  return html.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, rawKey: string) => {
+    const key = rawKey.toLowerCase()
+    if (key === 'unsubscribe_url') return unsubscribeUrl
+    const dot = key.indexOf('.')
+    if (dot !== -1) {
+      if (key.slice(0, dot) !== 'custom_values') return match
+      const vKey = key.slice(dot + 1)
+      return vKey in customValues ? escapeHtml(customValues[vKey]!) : match
+    }
+    return key in values ? escapeHtml(values[key]!) : match
+  })
+}

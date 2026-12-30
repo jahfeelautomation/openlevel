@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid'
 import type { Database } from '../db/database'
-import { renderTemplate } from '../lib/merge-fields'
+import { renderHtmlTemplate, renderTemplate } from '../lib/merge-fields'
 import { callProviderOnce } from '../lib/provider-call'
 import {
   type SendDeps,
@@ -449,6 +449,10 @@ async function sendStep(
           toName: contact!.name ?? undefined,
           subject: plan.subject ?? '',
           body,
+          html:
+            channel === 'email' && typeof action.config.html === 'string' && action.config.html.includes('{{unsubscribe_url}}') // an HTML body without the unsubscribe link goes as text only
+              ? renderHtmlTemplate(action.config.html, contact!, customValues, link ?? '')
+              : undefined,
           headers: link ? { 'List-Unsubscribe': `<${link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined,
         },
         signal,
@@ -518,6 +522,8 @@ async function executeRun(
       // never holds it: a held run is due again at once, so the sweeper would take it back forever.
       const replied = await runsRepo.stopIfReplied(claim())
       if (replied) return replied
+      const tagged = await runsRepo.stopIfTaggedOut(claim())
+      if (tagged) return tagged
 
       if (action.type === 'wait') {
         const step: WorkflowRunStep = {

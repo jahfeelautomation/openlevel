@@ -82,6 +82,70 @@ export function textingWindow(
   return { ok: false, nextAt: t }
 }
 
+// ---- Email sending hours and a daily cap (optional, per location; none set means no limit) ----
+
+/**
+ * A location may keep its automation emails inside a window and under a daily count, saved under
+ * `settings.emailLimits` (its own key, so the on/off switch never touches it). The zone is an IANA name; the hours are
+ * whole local hours, from inclusive to until exclusive. The cap counts emails already handed to the provider (or
+ * being handed) since local midnight. Both are for a shared sending account whose own daily allowance other
+ * senders also use.
+ */
+export interface EmailLimits {
+  zone: string
+  fromHour: number
+  untilHour: number
+  dailyCap: number | null
+}
+
+export function emailLimits(settings: Record<string, unknown> | null | undefined): EmailLimits | null {
+  const raw = settings?.emailLimits as Partial<EmailLimits> | undefined
+  if (!raw || typeof raw.zone !== 'string' || !raw.zone) return null
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: raw.zone })
+  } catch {
+    return null
+  }
+  const hour = (v: unknown, fallback: number) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 24 ? (v as number) : fallback)
+  const cap = Number.isInteger(raw.dailyCap) && (raw.dailyCap as number) > 0 ? (raw.dailyCap as number) : null
+  const fromHour = hour(raw.fromHour, 0)
+  const untilHour = hour(raw.untilHour, 24)
+  if (fromHour >= untilHour) return null // an empty window would hold every email forever; ignore it
+  return { zone: raw.zone, fromHour, untilHour, dailyCap: cap }
+}
+
+function localDay(at: Date, zone: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)
+}
+
+/** The next quarter hour inside the window; with `nextDay`, the first one on a later local day. */
+export function nextOpening(at: Date, l: EmailLimits, nextDay: boolean): Date {
+  const today = localDay(at, l.zone)
+  const step = 15 * 60_000
+  let t = new Date(Math.ceil(at.getTime() / step) * step)
+  for (let i = 0; i < 4 * 24 * 3; i++) {
+    const h = localHour(t, l.zone)
+    if (h >= l.fromHour && h < l.untilHour && (!nextDay || localDay(t, l.zone) !== today)) return t
+    t = new Date(t.getTime() + step)
+  }
+  return t
+}
+
+/** When an automation email may next go, or null if it may go now. Reads only. */
+export async function emailGate(db: Database, locationId: string, l: EmailLimits, at: Date): Promise<Date | null> {
+  const h = localHour(at, l.zone)
+  if (h < l.fromHour || h >= l.untilHour) return nextOpening(at, l, false)
+  if (l.dailyCap === null) return null
+  const rows = await db.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM automation_sends
+      WHERE location_id = $1 AND channel = 'email' AND status IN ('sending', 'sent', 'uncertain')
+        AND created_at >= (date_trunc('day', $3::timestamptz AT TIME ZONE $2) AT TIME ZONE $2)
+        AND created_at < ((date_trunc('day', $3::timestamptz AT TIME ZONE $2) + interval '1 day') AT TIME ZONE $2)`,
+    [locationId, l.zone, at.toISOString()],
+  )
+  return Number(rows[0]?.n ?? 0) >= l.dailyCap ? nextOpening(at, l, true) : null
+}
+
 // ---- The message as it goes out ----
 
 /** The email footer every automation email carries: who sent it, their postal address, and how to stop. */
@@ -110,7 +174,7 @@ export interface SendDeps {
 
 /** One provider call for an automation send. */
 export type AutomationSender = (
-  msg: { to: string; toName?: string; subject: string; body: string; headers?: Record<string, string> },
+  msg: { to: string; toName?: string; subject: string; body: string; html?: string; headers?: Record<string, string> },
   signal: AbortSignal,
 ) => Promise<SendResult>
 
@@ -181,11 +245,13 @@ export async function planSend(
   if (!postalAddress) return skip('no postal address is set for this business (Settings, Sending)')
   const origin = deps.publicOrigin ?? publicAppUrl()
   if (!origin) return skip('no public web address is set for unsubscribe links (PUBLIC_APP_URL)')
+  const limits = emailLimits(location?.settings as Record<string, unknown> | undefined)
+  const waitUntil = limits ? await emailGate(deps.db, locationId, limits, at) : null
   return {
     kind: 'ready', channel, address: raw, optOutKey, body: rendered.body, subject: rendered.subject ?? '',
     footer: { business: location?.name ?? 'this business', postalAddress, origin },
-    waitUntil: null,
-    send: ({ to, toName, subject, body, headers }, signal) =>
-      found.sender.sendEmail({ to, toName, subject, text: body, headers, signal }),
+    waitUntil,
+    send: ({ to, toName, subject, body, html, headers }, signal) =>
+      found.sender.sendEmail({ to, toName, subject, text: body, html, headers, signal }),
   }
 }

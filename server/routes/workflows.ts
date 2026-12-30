@@ -94,6 +94,13 @@ async function checkTriggerConfig(
     if (typeof stopOnReply !== 'boolean') return { error: NEEDS_ON_OR_OFF }
     if (!stopOnReply) config = rest
   }
+  // Any automation may end for a contact who gets an exit tag (workflows/automation-run). Empty is not saved.
+  if (config && 'stopOnTag' in config) {
+    const { stopOnTag, ...rest } = config
+    if (stopOnTag !== null && stopOnTag !== undefined && typeof stopOnTag !== 'string') return { error: NEEDS_TAG }
+    const tag = typeof stopOnTag === 'string' ? stopOnTag.trim() : ''
+    config = tag ? { ...rest, stopOnTag: tag } : rest
+  }
   if (triggerType === 'tag_added') {
     const tag = typeof config?.tag === 'string' ? config.tag.trim() : ''
     return tag ? { config: { ...config, tag } } : { error: NEEDS_TAG }

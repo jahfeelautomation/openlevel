@@ -11,6 +11,8 @@ export interface EmailMessage {
   toName?: string
   subject: string
   text: string
+  /** The same email as a web page, when the sender has one. The text stays as the fallback. */
+  html?: string
   /** Extra email headers, such as List-Unsubscribe. */
   headers?: Record<string, string>
   /** Cancels the request when the caller stops waiting. */

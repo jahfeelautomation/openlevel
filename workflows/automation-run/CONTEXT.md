@@ -66,6 +66,7 @@ says [workflow-runner.test.ts](../../server/jobs/workflow-runner.test.ts). Rules
 | 16 | Adding by hand never puts someone in twice. Once they are out they can be added again | "nobody is in it twice: not when added again, and not from two quick taps", "once they are out, they can be added again" |
 | 17 | The AI login can't add anyone, and there is no assistant or MCP tool for it | "the AI login cannot put a person into an automation" |
 | 18 | Anyone on the team can take a contact out. It ends for good and says who did it | "taking someone out ends it for good, says who did it, and only works once" |
+| 19 | With an exit tag set (`trigger_config.stopOnTag`), a contact who carries that tag (any letter case) ends the run as `stopped` ("Stopped: they left this series") before its next step, and a waiting run is ended by the sweep. With no exit tag a tag changes nothing | "an exit tag ends the run before its next email, and says why", "without an exit tag set, a tag changes nothing" (`server/jobs/email-series-limits.test.ts`) |
 
 ## Outputs
 
