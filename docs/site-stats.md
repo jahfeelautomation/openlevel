@@ -33,7 +33,7 @@ ALTER ROLE openlevel_stats SET statement_timeout = '8s';
 GRANT CONNECT ON DATABASE umami TO openlevel_stats;
 GRANT USAGE ON SCHEMA public TO openlevel_stats;
 GRANT SELECT (website_id, name, domain, created_at, deleted_at) ON website TO openlevel_stats;
-GRANT SELECT (website_id, session_id, created_at, event_type, event_name, url_path, referrer_domain)
+GRANT SELECT (website_id, session_id, created_at, event_type, event_name, url_path, referrer_domain, hostname)
   ON website_event TO openlevel_stats;
 ```
 
@@ -56,6 +56,14 @@ Leave the variable unset to keep the feature off.
 Sign in as an owner, open **Site stats**, pick the website, and save. You can also paste a link to the full Umami dashboard (a share link works), which adds a "Full dashboard" button.
 
 Only an owner can choose the website. A sub-account sees only the website chosen for it.
+
+### 4. All sites on one page (optional)
+
+An owner sees an **All sites** tab: every website in the stats install with visitors, page views, a 30-day trend, top pages and referrers. It is read once a minute at most (cached in the API).
+
+Set `SITE_STATS_EXPECTED_DOMAINS` (comma-separated, for example `example.com,shop.example.com`) to the domains that should be tracked. Any that no website receives visits for are listed as **Not tracked yet**. A website that is set up but has no visits in 30 days shows **Not tracked** too. One website can cover several domains: the card lists the hostnames that reached it.
+
+If you set up the read-only login before this feature, add the `hostname` column to its grant (the `GRANT SELECT (...) ON website_event` line above), or the overview cannot read it.
 
 ## Notes
 

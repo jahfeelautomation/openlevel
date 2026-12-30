@@ -4,7 +4,9 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import {
   type SiteStats,
+  type SiteOverview,
   type SiteStatsSource,
+  buildSiteOverview,
   contactsBySource,
   getSiteStatsSetting,
   setSiteStatsSetting,
@@ -26,8 +28,20 @@ import { OperatorsRepo } from '../repos/operators-repo'
  *        'unavailable' = the stats database did not answer, or the website is gone;
  *        'ready'     = stats are present.
  */
-export function siteStatsRoute(deps: { db: Database; siteStats?: SiteStatsSource }): Hono<AppEnv> {
+const OVERVIEW_TTL_MS = 60_000
+
+export function siteStatsRoute(deps: {
+  db: Database
+  siteStats?: SiteStatsSource
+  /** Domains the operator expects to be tracked; any that receive no visits are listed as not tracked. */
+  expectedDomains?: string[]
+  /** Test seams: the clock, and the cache the overview is kept in. */
+  now?: () => number
+  cache?: Map<string, { at: number; value: SiteOverview }>
+}): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
+  const now = deps.now ?? Date.now
+  const cache = deps.cache ?? new Map<string, { at: number; value: SiteOverview }>()
 
   const isOwner = async (operatorId: string | undefined) =>
     operatorId ? (await new OperatorsRepo(deps.db).getById(operatorId))?.role === 'owner' : false
@@ -52,6 +66,26 @@ export function siteStatsRoute(deps: { db: Database; siteStats?: SiteStatsSource
     }
 
     return c.json({ state, canConfigure, setting, stats, contactsBySource: leads })
+  })
+
+  // All websites on one page. Owner-only (it spans every business in the stats install, like the
+  // picker below) and cached for a minute so reloads do not hit the stats database again.
+  app.get('/overview', async (c) => {
+    if (!(await isOwner(c.get('operatorId')))) {
+      return c.json({ error: 'Only an owner can see every website.' }, 403)
+    }
+    const source = deps.siteStats
+    if (!source) return c.json({ state: 'no_source', sites: [], notTracked: [] })
+    const hit = cache.get('overview')
+    if (hit && now() - hit.at < OVERVIEW_TTL_MS) return c.json({ state: 'ready', ...hit.value })
+    try {
+      const value = await buildSiteOverview(source, deps.expectedDomains ?? [])
+      cache.set('overview', { at: now(), value })
+      return c.json({ state: 'ready', ...value })
+    } catch (error) {
+      console.error('site stats overview failed', error instanceof Error ? error.message : error)
+      return c.json({ state: 'unavailable', sites: [], notTracked: [] })
+    }
   })
 
   // The owner's picker: every website in the stats install.

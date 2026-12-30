@@ -10,6 +10,7 @@ import {
   api,
 } from '../../lib/api'
 import { useTenant } from '../../state/location'
+import { AllSitesOverview } from './AllSitesOverview'
 
 const fmt = (n: number) => n.toLocaleString()
 
@@ -20,6 +21,7 @@ export function SiteStatsPage() {
   const [data, setData] = useState<SiteStatsResponse | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready'>('loading')
   const [editing, setEditing] = useState(false)
+  const [view, setView] = useState<'all' | 'account'>('all')
 
   const load = useCallback(() => {
     if (!loc) return () => {}
@@ -49,6 +51,7 @@ export function SiteStatsPage() {
   if (!data) return <Empty message="Couldn't load site stats right now." />
 
   const { state, stats, setting, canConfigure } = data
+  const showAll = canConfigure && view === 'all'
   const showPicker = canConfigure && state !== 'no_source' && (editing || state !== 'ready')
 
   return (
@@ -57,11 +60,27 @@ export function SiteStatsPage() {
         <div>
           <h1 className="text-lg font-semibold text-slate-900">Site stats</h1>
           <p className="text-xs text-slate-500">
-            {stats ? `Visits to ${stats.domain || stats.name}` : `Website visits for ${current?.name ?? 'this sub-account'}`}
+            {showAll ? 'Every website, last 30 days' : stats ? `Visits to ${stats.domain || stats.name}` : `Website visits for ${current?.name ?? 'this sub-account'}`}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {canConfigure && state === 'ready' && !editing ? (
+          {canConfigure ? (
+            <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-xs font-medium" role="tablist">
+              {(['all', 'account'] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === v}
+                  onClick={() => setView(v)}
+                  className={`rounded px-3 py-1 ${view === v ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+                >
+                  {v === 'all' ? 'All sites' : 'This account'}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {canConfigure && view === 'account' && state === 'ready' && !editing ? (
             <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
               Change website
             </Button>
@@ -81,7 +100,8 @@ export function SiteStatsPage() {
 
       <div className="ol-scroll min-h-0 flex-1 overflow-y-auto bg-slate-50 px-4 py-5 sm:px-6">
         <div className="mx-auto max-w-5xl space-y-5">
-          {state === 'no_source' ? (
+          {showAll ? <AllSitesOverview loc={loc} /> : null}
+          {!showAll && state === 'no_source' ? (
             <Notice
               title="Website stats are not connected"
               body={
@@ -91,17 +111,17 @@ export function SiteStatsPage() {
               }
             />
           ) : null}
-          {state === 'no_site' && !canConfigure ? (
+          {!showAll && state === 'no_site' && !canConfigure ? (
             <Notice title="No website chosen yet" body="Ask the account owner to choose which website belongs here." />
           ) : null}
-          {state === 'unavailable' ? (
+          {!showAll && state === 'unavailable' ? (
             <Notice
               title="Stats are not available right now"
               body="The stats database did not answer, or the chosen website is no longer there. Try again in a minute."
             />
           ) : null}
 
-          {showPicker ? (
+          {!showAll && showPicker ? (
             <SitePicker
               loc={loc}
               websiteId={setting.websiteId}
@@ -114,7 +134,7 @@ export function SiteStatsPage() {
             />
           ) : null}
 
-          {stats ? (
+          {showAll ? null : stats ? (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <StatCard label="Last 24 hours" icon={Users} visitors={stats.last24h.visitors} views={stats.last24h.views} />

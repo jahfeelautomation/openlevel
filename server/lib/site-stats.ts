@@ -52,6 +52,58 @@ export interface SiteStatsSource {
   sites(): Promise<SiteStatsSite[]>
   /** Counts for one website, or null when that website is not in the install. */
   stats(websiteId: string): Promise<SiteStats | null>
+  /** Hostnames that sent visits to one website in the last 30 days (a website can cover several domains). */
+  hostnames?(websiteId: string): Promise<string[]>
+}
+
+export interface SiteOverviewEntry {
+  id: string
+  name: string
+  domain: string
+  /** 'tracked' = visits in the last 30 days; 'not_tracked' = the website exists but nothing arrived; 'unavailable' = the read failed. */
+  state: 'tracked' | 'not_tracked' | 'unavailable'
+  /** Every domain whose visits land in this website. */
+  hostnames: string[]
+  stats: SiteStats | null
+}
+
+export interface SiteOverview {
+  sites: SiteOverviewEntry[]
+  /** Expected domains that no website receives any visits for. */
+  notTracked: string[]
+}
+
+const bareHost = (host: string) => host.trim().toLowerCase().replace(/^www\./, '')
+
+/**
+ * Every website in the stats install with its numbers, plus the domains the
+ * operator expects to be tracked that no website receives. One slow or broken
+ * website never hides the others.
+ */
+export async function buildSiteOverview(source: SiteStatsSource, expectedDomains: string[]): Promise<SiteOverview> {
+  const sites = await source.sites()
+  const entries = await Promise.all(
+    sites.map(async (site): Promise<SiteOverviewEntry> => {
+      try {
+        const [stats, hostnames] = await Promise.all([
+          source.stats(site.id),
+          source.hostnames ? source.hostnames(site.id) : Promise.resolve([] as string[]),
+        ])
+        const seen = stats ? stats.last30d.visitors + stats.last30d.views : 0
+        return { ...site, state: seen > 0 ? 'tracked' : 'not_tracked', hostnames, stats }
+      } catch (error) {
+        console.error('site stats overview read failed', error instanceof Error ? error.message : error)
+        return { ...site, state: 'unavailable', hostnames: [], stats: null }
+      }
+    }),
+  )
+  const covered = new Set<string>()
+  for (const e of entries) {
+    if (e.state !== 'tracked') continue
+    for (const h of [...e.hostnames, e.domain]) if (h) covered.add(bareHost(h))
+  }
+  const notTracked = [...new Set(expectedDomains.map(bareHost).filter(Boolean))].filter((d) => !covered.has(d))
+  return { sites: entries, notTracked }
 }
 
 /** What a location stores under settings.siteStats. Both fields are public ids:
@@ -131,6 +183,16 @@ export function umamiSiteStats(db: Database): SiteStatsSource {
         `SELECT website_id::text AS id, name, domain FROM website WHERE deleted_at IS NULL ORDER BY created_at`,
       )
       return rows.map((r) => ({ id: r.id, name: r.name, domain: r.domain ?? '' }))
+    },
+
+    async hostnames(websiteId) {
+      const rows = await db.query<{ hostname: string | null }>(
+        `SELECT DISTINCT hostname FROM website_event
+          WHERE website_id = $1::uuid AND created_at > now() - interval '30 days' AND hostname IS NOT NULL AND hostname <> ''
+          ORDER BY 1 LIMIT 20`,
+        [websiteId],
+      )
+      return [...new Set(rows.map((r) => (r.hostname ?? '').trim().toLowerCase()).filter(Boolean))]
     },
 
     async stats(websiteId) {
