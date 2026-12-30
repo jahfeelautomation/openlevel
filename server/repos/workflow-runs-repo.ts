@@ -169,12 +169,32 @@ const stopSet = (reason: string) => `status = 'stopped', finished_at = now(), ${
 
 const THEY_REPLIED = 'Stopped: they replied'
 
+/**
+ * True for a run whose automation names an exit tag (trigger_config.stopOnTag) and whose contact now carries it, so a
+ * series ends for someone who has moved on, for example a buyer leaving a welcome series. Any letter case counts. Like
+ * a reply, a step whose send was already saved is left to be written down first.
+ */
+const TAGGED_OUT = `(EXISTS (
+    SELECT 1 FROM workflows w JOIN contacts c ON c.id = workflow_runs.contact_id AND c.location_id = workflow_runs.location_id
+     WHERE w.id = workflow_runs.workflow_id AND w.location_id = workflow_runs.location_id
+       AND jsonb_typeof(w.trigger_config->'stopOnTag') = 'string' AND w.trigger_config->>'stopOnTag' <> ''
+       AND lower(w.trigger_config->>'stopOnTag') = ANY (SELECT lower(t) FROM unnest(c.tags) AS t))
+  AND NOT EXISTS (
+    SELECT 1 FROM automation_sends s WHERE s.location_id = workflow_runs.location_id AND s.run_id = workflow_runs.id
+      AND s.position = workflow_runs.next_position))`
+
+const LEFT_SERIES = 'Stopped: they left this series'
+
 /** End every waiting run whose contact has replied, in any location, so nobody sits in "Waiting" for days after
  *  answering. A run that is running is left to its worker, which checks before each step. */
 export async function stopRepliedRuns(db: Database): Promise<void> {
   await db.query(
     `UPDATE workflow_runs SET ${stopSet('$1')} WHERE next_position IS NOT NULL AND status = 'waiting' AND ${REPLIED}`,
     [THEY_REPLIED],
+  )
+  await db.query(
+    `UPDATE workflow_runs SET ${stopSet('$1')} WHERE next_position IS NOT NULL AND status = 'waiting' AND ${TAGGED_OUT}`,
+    [LEFT_SERIES],
   )
 }
 
@@ -462,6 +482,15 @@ export class WorkflowRunsRepo extends LocationScopedRepo {
     const rows = await this.scopedWrite<WorkflowRun>(
       `UPDATE workflow_runs SET ${stopSet('$5')} WHERE ${HOLDS_CLAIM} AND ${REPLIED} RETURNING ${RUN_COLUMNS}`,
       [...this.claimParams(claim), THEY_REPLIED],
+    )
+    return rows[0]
+  }
+
+  /** The same check for the exit tag, asked fresh before every step. */
+  async stopIfTaggedOut(claim: RunClaim): Promise<WorkflowRun | undefined> {
+    const rows = await this.scopedWrite<WorkflowRun>(
+      `UPDATE workflow_runs SET ${stopSet('$5')} WHERE ${HOLDS_CLAIM} AND ${TAGGED_OUT} RETURNING ${RUN_COLUMNS}`,
+      [...this.claimParams(claim), LEFT_SERIES],
     )
     return rows[0]
   }

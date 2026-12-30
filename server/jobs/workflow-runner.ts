@@ -518,6 +518,8 @@ async function executeRun(
       // never holds it: a held run is due again at once, so the sweeper would take it back forever.
       const replied = await runsRepo.stopIfReplied(claim())
       if (replied) return replied
+      const tagged = await runsRepo.stopIfTaggedOut(claim())
+      if (tagged) return tagged
 
       if (action.type === 'wait') {
         const step: WorkflowRunStep = {

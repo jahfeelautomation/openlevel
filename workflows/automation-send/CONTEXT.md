@@ -57,6 +57,7 @@ No AI takes part. An automation's text is what a person wrote in the step, with 
 | 13 | The dry run says what would really be sent, with the same checks, and changes nothing | `the dry run says what would really be sent...` |
 | 14 | Only an owner can change the switch; saving the Sending page never changes it | `only an owner can turn automation sending on or off...` |
 | 15 | A step whose send was saved before sending was turned off is still recorded as that send (uncertain if unconfirmed), never as logged only, and is not sent again | `a send saved before sending was turned off...` |
+| 16 | A location may save `settings.emailLimits` (zone, fromHour, untilHour, dailyCap). Outside those local hours, or once the day's emails reach the cap, an email step holds the run until the next opening instead of sending or skipping. Nothing saved means no limit. It lives in its own key, so the on/off switch never touches it | "outside the sending hours the email waits for the next morning, then goes once", "the daily cap holds the rest until the next day, and nobody is skipped", "without limits saved, an email goes at any hour, as before" (`server/jobs/email-series-limits.test.ts`) |
 
 Tests use stand-in providers only, block every network call, and use made-up numbers (555-01xx) and `example.test`
 addresses.
