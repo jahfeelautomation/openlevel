@@ -85,9 +85,14 @@ export async function buildSiteOverview(source: SiteStatsSource, expectedDomains
   const entries = await Promise.all(
     sites.map(async (site): Promise<SiteOverviewEntry> => {
       try {
+        // The hostnames are a bonus: a read-only login set up before they existed cannot read them,
+        // and that must not turn a working website into "unavailable".
         const [stats, hostnames] = await Promise.all([
           source.stats(site.id),
-          source.hostnames ? source.hostnames(site.id) : Promise.resolve([] as string[]),
+          (source.hostnames ? source.hostnames(site.id) : Promise.resolve([] as string[])).catch((error: unknown) => {
+            console.error('site stats hostnames read failed', error instanceof Error ? error.message : error)
+            return [] as string[]
+          }),
         ])
         const seen = stats ? stats.last30d.visitors + stats.last30d.views : 0
         return { ...site, state: seen > 0 ? 'tracked' : 'not_tracked', hostnames, stats }
@@ -99,7 +104,8 @@ export async function buildSiteOverview(source: SiteStatsSource, expectedDomains
   )
   const covered = new Set<string>()
   for (const e of entries) {
-    if (e.state !== 'tracked') continue
+    // A website that could not be read might be receiving visits, so its own domain is never reported as missing.
+    if (e.state === 'not_tracked') continue
     for (const h of [...e.hostnames, e.domain]) if (h) covered.add(bareHost(h))
   }
   const notTracked = [...new Set(expectedDomains.map(bareHost).filter(Boolean))].filter((d) => !covered.has(d))

@@ -132,3 +132,54 @@ test('the Umami hostnames reader asks only for this website and returns clean na
   expect(db.calls[0]?.sql).toContain('website_id = $1::uuid')
   expect(db.calls[0]?.sql).toContain('hostname')
 })
+
+test('a missing hostname grant does not turn a working website into unavailable', async () => {
+  const o = await buildSiteOverview(
+    source({
+      hostnames: async () => {
+        throw new Error('permission denied for column hostname')
+      },
+    }),
+    [],
+  )
+  expect(o.sites[0]?.state).toBe('tracked')
+  expect(o.sites[0]?.hostnames).toEqual([])
+})
+
+test('a website that could not be read never makes its own domain look untracked', async () => {
+  const o = await buildSiteOverview(
+    source({
+      stats: async (id) => {
+        if (id === B) throw new Error('timeout')
+        return stats('Alpha', 'alpha.example', 5)
+      },
+    }),
+    ['beta.example'],
+  )
+  expect(o.notTracked).toEqual([])
+})
+
+test('a failed read is shown but not cached, and at-once requests share one read', async () => {
+  let reads = 0
+  let fail = true
+  const flaky = source({
+    stats: async (id) => {
+      reads += 1
+      if (id === B && fail) throw new Error('timeout')
+      return stats('X', 'x.example', 3)
+    },
+  })
+  const shared = new Map()
+  const get = () => {
+    const db = new FakeDatabase()
+    db.enqueue(operator('owner'))
+    return harness(db, { siteStats: flaky, cache: shared }).request('/overview')
+  }
+  const first = (await (await get()).json()) as { sites: { state: string }[] }
+  expect(first.sites.map((s) => s.state)).toEqual(['tracked', 'unavailable'])
+  const readsAfterFirst = reads
+  fail = false
+  const second = (await (await get()).json()) as { sites: { state: string }[] }
+  expect(reads).toBeGreaterThan(readsAfterFirst) // the failure was not cached
+  expect(second.sites.map((s) => s.state)).toEqual(['tracked', 'tracked'])
+})

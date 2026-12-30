@@ -41,6 +41,7 @@ export function siteStatsRoute(deps: {
 }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
   const now = deps.now ?? Date.now
+  let inflight: Promise<SiteOverview> | null = null
   const cache = deps.cache ?? new Map<string, { at: number; value: SiteOverview }>()
 
   const isOwner = async (operatorId: string | undefined) =>
@@ -79,8 +80,13 @@ export function siteStatsRoute(deps: {
     const hit = cache.get('overview')
     if (hit && now() - hit.at < OVERVIEW_TTL_MS) return c.json({ state: 'ready', ...hit.value })
     try {
-      const value = await buildSiteOverview(source, deps.expectedDomains ?? [])
-      cache.set('overview', { at: now(), value })
+      // One read at a time: a second request that arrives mid-read waits for the same answer.
+      inflight ??= buildSiteOverview(source, deps.expectedDomains ?? []).finally(() => {
+        inflight = null
+      })
+      const value = await inflight
+      // A read that failed for any website is shown but not kept, so the next load tries again.
+      if (value.sites.every((s) => s.state !== 'unavailable')) cache.set('overview', { at: now(), value })
       return c.json({ state: 'ready', ...value })
     } catch (error) {
       console.error('site stats overview failed', error instanceof Error ? error.message : error)
