@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
+import { LogoMark } from '../../components/ui/logo-mark'
 import { Label } from '../../components/ui/label'
 import { ApiError, api } from '../../lib/api'
 import { useAuth } from '../../state/auth'
@@ -94,9 +95,7 @@ export function LoginPage() {
     <div className="flex min-h-screen w-screen items-center justify-center bg-gradient-to-br from-slate-900 via-slate-900 to-brand-900 px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
-          <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-600 text-lg font-bold text-white shadow-lg">
-            OL
-          </span>
+          <LogoMark className="mb-3 h-16 w-16" tone="light" />
           <h1 className="text-2xl font-semibold tracking-tight text-white">OpenLevel</h1>
           <p className="mt-1 text-sm text-slate-400">Sign in to your operator workspace</p>
         </div>
