@@ -1003,6 +1003,30 @@ export interface SiteStatsSetting {
   websiteId: string
   dashboardUrl: string
 }
+export interface SiteStatsData {
+  name: string
+  domain: string
+  last24h: SiteStatsWindow
+  last7d: SiteStatsWindow
+  last30d: SiteStatsWindow
+  daily: SiteStatsDay[]
+  sources: SiteStatsRow[]
+  topPages: SiteStatsRow[]
+  actions: SiteStatsRow[]
+}
+export interface SiteOverviewEntry {
+  id: string
+  name: string
+  domain: string
+  state: 'tracked' | 'not_tracked' | 'unavailable'
+  hostnames: string[]
+  stats: SiteStatsData | null
+}
+export interface SiteOverviewResponse {
+  state: 'no_source' | 'unavailable' | 'ready'
+  sites: SiteOverviewEntry[]
+  notTracked: string[]
+}
 export interface SiteStatsResponse {
   state: 'no_source' | 'no_site' | 'unavailable' | 'ready'
   canConfigure: boolean
@@ -2863,6 +2887,7 @@ export const api = {
   reporting: (loc: string) => req<{ summary: ReportingSummary }>(`/loc/${loc}/reporting`),
 
   siteStats: (loc: string) => req<SiteStatsResponse>(`/loc/${loc}/site-stats`),
+  siteOverview: (loc: string) => req<SiteOverviewResponse>(`/loc/${loc}/site-stats/overview`),
   siteStatsSites: (loc: string) => req<{ sites: SiteStatsSite[] }>(`/loc/${loc}/site-stats/sites`),
   setSiteStatsSetting: (loc: string, setting: SiteStatsSetting) =>
     req<{ ok: true; setting: SiteStatsSetting }>(`/loc/${loc}/site-stats/settings`, {

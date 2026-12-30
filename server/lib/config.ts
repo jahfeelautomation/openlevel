@@ -29,6 +29,8 @@ const EnvSchema = z.object({
   // Website stats: a read-only connection string to a self-hosted Umami database.
   // Unset => the Site stats page says it is not connected. See docs/site-stats.md.
   SITE_STATS_DATABASE_URL: z.string().optional(),
+  // Comma-separated domains that should be tracked. The Site stats overview lists any that receive no visits.
+  SITE_STATS_EXPECTED_DOMAINS: z.string().optional(),
 })
 
 export type Config = z.infer<typeof EnvSchema>

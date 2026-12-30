@@ -148,6 +148,8 @@ export interface AppDeps {
   metaFetch?: typeof fetch
   /** Website visit counts (a read-only Umami database). Unset => the Site stats page says it is not connected. */
   siteStats?: SiteStatsSource
+  /** Domains that should be tracked; the overview lists any that receive no visits. */
+  siteStatsExpectedDomains?: string[]
 }
 
 /**
@@ -282,7 +284,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/campaigns', campaignsRoute({ ...deps.campaignSenders, db: deps.db, sendTimeoutMs: deps.sendTimeoutMs }))
   app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db, notify: deps.notify }))
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
-  app.route('/api/loc/:loc/site-stats', siteStatsRoute({ db: deps.db, siteStats: deps.siteStats }))
+  app.route('/api/loc/:loc/site-stats', siteStatsRoute({ db: deps.db, siteStats: deps.siteStats, expectedDomains: deps.siteStatsExpectedDomains }))
   app.route('/api/loc/:loc/funnels', funnelsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/forms', formsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/invoices', invoicesRoute({ db: deps.db, dispatch: deps.dispatch }))
@@ -387,6 +389,10 @@ async function bootstrap() {
     siteStats: config.SITE_STATS_DATABASE_URL
       ? umamiSiteStats(new PgDatabase(createPool(config.SITE_STATS_DATABASE_URL, 8_000)))
       : undefined,
+    siteStatsExpectedDomains: (config.SITE_STATS_EXPECTED_DOMAINS ?? '')
+      .split(',')
+      .map((d) => d.trim())
+      .filter(Boolean),
     claude: createAnthropicClient(),
     dispatch,
     notify,
