@@ -417,14 +417,14 @@ function voiceHarness(db: FakeDatabase, resolved: { ok: true } | { ok: false; re
 test('GET /voice returns the settings plus an honest connected readout', async () => {
   const db = new FakeDatabase()
   db.enqueue([
-    { settings: { voice: { provider: 'twilio', fromNumber: '+14805550111', operatorNumber: '+14809802287' } } },
+    { settings: { voice: { provider: 'twilio', fromNumber: '+14805550111', operatorNumber: '+14805550199' } } },
   ])
   const res = await voiceHarness(db, { ok: true }).request('/voice')
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({
     provider: 'twilio',
     fromNumber: '+14805550111',
-    operatorNumber: '+14809802287',
+    operatorNumber: '+14805550199',
     vapiAssistantId: null,
     vapiPhoneNumberId: null,
     connected: true,

@@ -171,13 +171,13 @@ test('updateSocialSettings persists the Google Business ids (Module 51)', async 
 test('getVoiceSettings parses the provider + numbers/ids and nulls what is unset (Module 52)', async () => {
   const db = new FakeDatabase()
   db.enqueue([
-    { settings: { voice: { provider: 'twilio', fromNumber: '+14805550111', operatorNumber: '+14809802287' } } },
+    { settings: { voice: { provider: 'twilio', fromNumber: '+14805550111', operatorNumber: '+14805550199' } } },
   ])
   const view = await new LocationSettingsRepo(db, 'locA').getVoiceSettings()
   expect(view).toEqual({
     provider: 'twilio',
     fromNumber: '+14805550111',
-    operatorNumber: '+14809802287',
+    operatorNumber: '+14805550199',
     vapiAssistantId: null,
     vapiPhoneNumberId: null,
   })
