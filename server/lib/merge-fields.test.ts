@@ -1,5 +1,5 @@
 import { renderTemplate as renderInEditor } from '../../src/features/templates/templates-meta'
-import { MERGE_FIELDS, renderTemplate } from './merge-fields'
+import { firstNameOrThere, MERGE_FIELDS, renderHtmlTemplate, renderTemplate } from './merge-fields'
 
 const derek = { first_name: 'Derek', last_name: 'Sull', name: 'Jordan Doe' }
 
@@ -127,3 +127,27 @@ test('the editor preview renders names the same way as the server', () => {
   for (const c of contacts) expect(renderInEditor(body, c, { x: 'y' })).toBe(renderTemplate(body, c, { x: 'y' }))
 })
 
+
+describe('first_name_or_there: the Onsurv greeting rule', () => {
+  // Expected values come from the site's own marketing_first_name, run on the same inputs.
+  const cases: Array<[string, string]> = [
+    ['john smith', 'John'], ['JOHN', 'John'], ['BOB', 'BOB'], ['bob', 'Bob'], ['McDonald Smith', 'McDonald'],
+    ['jean-luc', 'Jean-luc'], ["o'brien", "O'brien"], ['MARY-ANN', 'Mary-ann'], ['', 'there'], ['   ', 'there'],
+    ['j0hn', 'there'], ['123', 'there'], ['A.', 'A.'], ['dr. who', 'Dr.'], ['Jos\u00e9', 'Jos\u00e9'],
+    ['\u00c9MILE', '\u00c9mile'], ['x'.repeat(41), 'there'], ['MARIA LOPEZ', 'Maria'], ['d', 'D'], ['Ab', 'Ab'],
+    ['o\u2019neil', 'O\u2019neil'], ['mcdonald', 'Mcdonald'],
+  ]
+  for (const [name, want] of cases) {
+    it(`"${name.slice(0, 12)}" greets as ${want}`, () => {
+      expect(firstNameOrThere({ first_name: null, last_name: null, name })).toBe(want)
+      expect(renderTemplate('Hi {{first_name_or_there}},', { first_name: null, last_name: null, name })).toBe(`Hi ${want},`)
+      expect(renderHtmlTemplate('<p>Hi {{first_name_or_there}},</p>', { first_name: null, last_name: null, name })).toBe(`<p>Hi ${want.replace(/'/g, '&#39;')},</p>`)
+    })
+  }
+  it('says "there" with no contact at all', () => {
+    expect(renderTemplate('Hi {{first_name_or_there}},', null)).toBe('Hi there,')
+  })
+  it('leaves {{first_name}} exactly as before', () => {
+    expect(renderTemplate('Hi {{first_name}},', { first_name: null, last_name: null, name: 'bob ross' })).toBe('Hi bob,')
+  })
+})

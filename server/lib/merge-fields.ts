@@ -31,6 +31,32 @@ export const MERGE_FIELDS: readonly MergeField[] = [
 ]
 
 /**
+ * A greeting-ready first name: the first word, capitalised when it was typed all lower case or all upper case
+ * (a short all-caps word is left alone, it may be initials), and "there" when it is not a name.
+ * This is the Onsurv site's own rule, so "Hi {{first_name_or_there}}," reads the same as the old emails.
+ */
+export function firstNameOrThere(contact: MergeContact | null): string {
+  const words = (contact?.name ?? '').trim().split(/\s+/).filter(Boolean)
+  const first = contact?.first_name?.trim().split(/\s+/)[0] || (words[0] ?? '')
+  if (!first || first.length > 40 || !/^\p{L}+(?:['\u2019-]\p{L}+)*\.?$/u.test(first)) return 'there'
+  const lower = first === first.toLowerCase() && first !== first.toUpperCase()
+  const upper = first === first.toUpperCase() && first !== first.toLowerCase()
+  if (lower || (upper && first.length > 3)) return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase()
+  return first
+}
+
+function contactValues(contact: MergeContact | null): Record<string, string> {
+  const words = (contact?.name ?? '').trim().split(/\s+/).filter(Boolean)
+  return {
+    first_name: contact?.first_name?.trim() || (words[0] ?? ''),
+    last_name: contact?.last_name?.trim() || words.slice(1).join(' '),
+    first_name_or_there: firstNameOrThere(contact),
+    name: contact?.name ?? '',
+    full_name: contact?.name ?? '',
+  }
+}
+
+/**
  * Render a template body. Contact tokens ({{first_name}}, {{name}}, …) resolve
  * against `contact`; location merge tags ({{custom_values.<key>}}) resolve
  * against `customValues`, a key→value map the caller supplies for the location.
@@ -45,13 +71,7 @@ export function renderTemplate(
 ): string {
   // Most contacts have only a full name saved, so a missing first or last name comes
   // from it: the first word, then the rest.
-  const words = (contact?.name ?? '').trim().split(/\s+/).filter(Boolean)
-  const values: Record<string, string> = {
-    first_name: contact?.first_name?.trim() || (words[0] ?? ''),
-    last_name: contact?.last_name?.trim() || words.slice(1).join(' '),
-    name: contact?.name ?? '',
-    full_name: contact?.name ?? '',
-  }
+  const values = contactValues(contact)
 
   // [\w.] so a dotted custom-value token is captured in the same pass; before
   // this the dot broke the match and the token fell through to "leave as-is",
@@ -86,13 +106,7 @@ export function renderHtmlTemplate(
   customValues: Record<string, string> = {},
   unsubscribeUrl = '',
 ): string {
-  const words = (contact?.name ?? '').trim().split(/\s+/).filter(Boolean)
-  const values: Record<string, string> = {
-    first_name: contact?.first_name?.trim() || (words[0] ?? ''),
-    last_name: contact?.last_name?.trim() || words.slice(1).join(' '),
-    name: contact?.name ?? '',
-    full_name: contact?.name ?? '',
-  }
+  const values = contactValues(contact)
   return html.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, rawKey: string) => {
     const key = rawKey.toLowerCase()
     if (key === 'unsubscribe_url') return unsubscribeUrl
