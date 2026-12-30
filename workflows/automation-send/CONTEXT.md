@@ -76,3 +76,4 @@ addresses.
 - Turning sending on sends at the next text or email step of runs already waiting. Steps already passed are not sent.
 - A message whose run stops after the provider call is shown as uncertain. Nobody is told; Recent runs and the
   timeline show it.
+17. An email step may carry an `html` body beside its text `body`. It is filled with the same tokens, every value HTML-escaped, plus `{{unsubscribe_url}}` (the send's own address). The provider gets both: the page, with the text as its fallback. A step with no `html` sends text only, exactly as before.

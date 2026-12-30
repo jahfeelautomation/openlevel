@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid'
 import type { Database } from '../db/database'
-import { renderTemplate } from '../lib/merge-fields'
+import { renderHtmlTemplate, renderTemplate } from '../lib/merge-fields'
 import { callProviderOnce } from '../lib/provider-call'
 import {
   type SendDeps,
@@ -449,6 +449,10 @@ async function sendStep(
           toName: contact!.name ?? undefined,
           subject: plan.subject ?? '',
           body,
+          html:
+            channel === 'email' && typeof action.config.html === 'string' && action.config.html.trim()
+              ? renderHtmlTemplate(action.config.html, contact!, customValues, link ?? '')
+              : undefined,
           headers: link ? { 'List-Unsubscribe': `<${link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined,
         },
         signal,

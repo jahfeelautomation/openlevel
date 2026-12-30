@@ -145,3 +145,32 @@ test('the price line comes from custom values read at send time, subject and bod
   expect(t.emails[0]?.subject).toBe('My ebook, and the $37 price')
   expect(t.emails[0]?.text).toContain('It is $49')
 })
+
+test('a step with an html body sends the page and the text together, values escaped, unsubscribe filled in', async () => {
+  const t = await setup({
+    limits: null,
+    steps: [{
+      type: 'send_email',
+      config: {
+        subject: 'Hello', body: 'Hi {{first_name}}',
+        html: '<h1>Hi {{first_name}}</h1><p>{{custom_values.note}}</p><a href="{{unsubscribe_url}}">Unsubscribe</a>',
+      },
+    }],
+  })
+  await t.db.query(`UPDATE contacts SET first_name = 'A<b>' WHERE id = 'c1'`)
+  await t.db.query(
+    `INSERT INTO custom_values (id, location_id, key, name, value, position) VALUES ('cv1','shop','note','Note','Tom & Jerry',0)`,
+  )
+  await t.start('c1')
+  expect(t.emails).toHaveLength(1)
+  const sent = t.emails[0]!
+  expect(sent.html).toMatch(/^<h1>Hi A&lt;b&gt;<\/h1><p>Tom &amp; Jerry<\/p><a href="https:\/\/app\.example\.test\/api\/public\/unsubscribe\/shop\/[\w-]+">Unsubscribe<\/a>$/)
+  expect(sent.text).toContain('Hi A<b>')
+  expect(sent.text).toContain('open this link:')
+})
+
+test('a step without an html body sends text only, as before', async () => {
+  const t = await setup({ limits: null })
+  await t.start('c1')
+  expect(t.emails[0]!.html).toBeUndefined()
+})

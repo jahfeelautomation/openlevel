@@ -80,3 +80,16 @@ describe('brevo adapter: sendEmail', () => {
   })
 })
 
+
+describe('brevo adapter: html body', () => {
+  it('sends htmlContent beside textContent when the message has html, and omits it when not', async () => {
+    const fetchImpl = okFetch({ messageId: '<m1>' })
+    const brevo = createBrevoAdapter({ apiKey: API_KEY, fromEmail: 'a@example.com', fetchImpl })
+    await brevo.sendEmail({ ...msg, html: '<p>Hi</p>' })
+    await brevo.sendEmail(msg)
+    const bodies = fetchImpl.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)))
+    expect(bodies[0].htmlContent).toBe('<p>Hi</p>')
+    expect(bodies[0].textContent).toBe(msg.text)
+    expect('htmlContent' in bodies[1]).toBe(false)
+  })
+})

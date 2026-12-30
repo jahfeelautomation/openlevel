@@ -171,7 +171,7 @@ export interface SendDeps {
 
 /** One provider call for an automation send. */
 export type AutomationSender = (
-  msg: { to: string; toName?: string; subject: string; body: string; headers?: Record<string, string> },
+  msg: { to: string; toName?: string; subject: string; body: string; html?: string; headers?: Record<string, string> },
   signal: AbortSignal,
 ) => Promise<SendResult>
 
@@ -248,7 +248,7 @@ export async function planSend(
     kind: 'ready', channel, address: raw, optOutKey, body: rendered.body, subject: rendered.subject ?? '',
     footer: { business: location?.name ?? 'this business', postalAddress, origin },
     waitUntil,
-    send: ({ to, toName, subject, body, headers }, signal) =>
-      found.sender.sendEmail({ to, toName, subject, text: body, headers, signal }),
+    send: ({ to, toName, subject, body, html, headers }, signal) =>
+      found.sender.sendEmail({ to, toName, subject, text: body, html, headers, signal }),
   }
 }
