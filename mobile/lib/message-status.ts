@@ -7,6 +7,7 @@ export function messageStatusLabel(message: {
 }): string | null {
   if (message.direction !== 'outbound') return null
   if (message.status === 'draft') return 'Old draft, never sent'
+  if (message.status === 'queued') return 'Waiting to send'
   if (message.status === 'failed') return message.resolved_at ? 'Marked as not sent' : 'Not sent'
   if (message.status === 'uncertain' || message.needs_check) return 'Not confirmed'
   if (message.status === 'sending') return 'Sending…'

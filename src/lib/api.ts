@@ -414,6 +414,8 @@ export interface Conversation {
   contact_name?: string | null
   handle?: string | null
   reply_window_ends_at?: string | null
+  /** An Instagram thread copied from Beeper: a reply waits as `queued` for the relay to send it. */
+  relay_reply?: boolean
 }
 
 /** Settings, Instagram & Messenger. Never holds a token. */
@@ -443,8 +445,10 @@ export interface Message {
   attachments?: { url?: string; contentType: string | null }[] | null
   author_type: string | null
   author_id: string | null
-  /** Outbound: sending, sent, failed or uncertain. `draft` rows are from older versions. */
+  /** Outbound: queued (Instagram, waiting for the relay), sending, sent, failed or uncertain. `draft` rows are from older versions. */
   status: string
+  /** Why a send failed or was not confirmed, in plain words. */
+  delivery_error?: string | null
   /** A person must check the provider and record what happened. */
   needs_check?: boolean
   /** Set when a person recorded what happened to an unconfirmed send. */
@@ -2659,6 +2663,8 @@ export const api = {
       `/loc/${loc}/conversations/${id}/messages/${messageId}/resolve`,
       { method: 'POST', body: JSON.stringify({ outcome }) },
     ),
+  cancelMessage: (loc: string, id: string, messageId: string) =>
+    req<{ ok: true; message: Message }>(`/loc/${loc}/conversations/${id}/messages/${messageId}/cancel`, { method: 'POST' }),
   draft: (loc: string, id: string) =>
     req<{ text: string; draft: ReplyDraft }>(`/loc/${loc}/conversations/${id}/draft`, { method: 'POST' }),
   /** Open conversations where the customer wrote last and no reply was sent. Contract: workflows/design/CONTEXT.md */

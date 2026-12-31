@@ -95,7 +95,7 @@ describe('importing a thread', () => {
     expect((await db.query<Row>('SELECT status FROM conversations'))[0]!.status).toBe('closed')
   })
 
-  test('refuses a contact from another location and bad input; replying is refused', async () => {
+  test('refuses a contact from another location and bad input; a reply waits for the relay and sends nothing', async () => {
     expect((await post(thread([msg('a', 'inbound', 'x', T[0]!)], 'c2'))).status).toBe(404)
     expect((await post({ ...thread([]), channel: 'sms' })).status).toBe(400)
     expect((await post(thread([msg('a', 'inbound', 'x', 'not a time')]))).status).toBe(400)
@@ -104,8 +104,9 @@ describe('importing a thread', () => {
     const r = await app.request(`https://x.test/api/loc/${LOC}/conversations/${conv!.id}/messages`, {
       method: 'POST', headers: auth, body: JSON.stringify({ body: 'hello' }),
     })
-    expect(r.status).toBe(409)
-    expect((await db.query("SELECT 1 FROM messages WHERE direction='outbound'")).length).toBe(0)
+    expect(r.status).toBe(202)
+    expect(await db.query("SELECT status FROM messages WHERE direction='outbound'")).toEqual([{ status: 'queued' }])
+    expect(dispatched).toEqual([])
   })
 
   test('a closed thread stays closed when only older history is added; a thread keeps its contact', async () => {

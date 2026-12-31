@@ -366,6 +366,7 @@ export async function withSocialDetails<T extends { id: string; provider?: strin
   if (!ids.length) return conversations
   const rows = await db.query<{ id: string }>(
     `SELECT c.id, ct.name AS contact_name, p.handle,
+            (c.channel = 'instagram' AND c.external_id LIKE 'import|%') AS relay_reply,
             (SELECT max(m.created_at) FROM messages m
               WHERE m.location_id = c.location_id AND m.conversation_id = c.id AND m.direction = 'inbound')
               + interval '24 hours' AS reply_window_ends_at

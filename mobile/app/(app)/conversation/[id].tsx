@@ -182,7 +182,9 @@ export default function ConversationScreen() {
   const closed = conversation?.status === 'closed'
   const cannotSend =
     conversation && isSocial(conversation)
-      ? `Reply in the ${channelLabel(conversation)} app. OpenLevel cannot send this yet.`
+      ? conversation.relay_reply
+        ? 'Reply to this Instagram chat from OpenLevel on the web, or in the Instagram app.'
+        : `Reply in the ${channelLabel(conversation)} app. OpenLevel cannot send this yet.`
       : on.data?.textOptedOut
         ? 'This person texted STOP, so OpenLevel will not text them.'
         : null

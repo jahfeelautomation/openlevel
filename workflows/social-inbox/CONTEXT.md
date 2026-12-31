@@ -57,7 +57,7 @@ Code enforces these. Each proof is a test name in [meta-inbox.test.ts](../../ser
 
 | # | Rule | Proof |
 |---|---|---|
-| 1 | Nothing is ever sent to Instagram or Messenger, by a person, the assistant or an approved draft | `a person, the assistant and an approved draft are all refused`, and every test checks that no send was made |
+| 1 | OpenLevel never sends to Instagram or Messenger itself, for a person, the assistant or an approved draft. The one exception is a person's reply on an Instagram thread copied from Beeper, which waits for the relay ([ig-reply-relay](../ig-reply-relay/CONTEXT.md)) | `a person, the assistant and an approved draft are all refused`, and every test checks that no send was made |
 | 2 | Off by default, and while off nothing is saved | `starts off, and while off a signed message saves nothing` |
 | 3 | Only an owner connects, disconnects or turns it on | `only an owner turns it on`, `only an owner can start` |
 | 4 | A missing, wrong or changed signature is a 401 and saves nothing | `a missing, wrong or changed signature is a 401` |
