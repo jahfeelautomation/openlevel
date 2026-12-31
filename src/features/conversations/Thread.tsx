@@ -4,14 +4,24 @@ import { Button } from '../../components/ui/button'
 import { ApiError, type Message, api } from '../../lib/api'
 import { cn, relativeTime } from '../../lib/utils'
 
+/** The reason the server saves when a person cancels a queued Instagram reply (server/lib/ig-relay.ts). */
+const CANCELLED = 'Cancelled before it was sent.'
+
 /** What to tell the operator about an outbound message. Nothing for a normal send. */
 function statusLabel(m: Message): { text: string; className: string } | null {
   if (m.direction !== 'outbound') return null
   const bad = 'font-medium text-rose-700'
   if (m.status === 'draft') return { text: 'Old draft, never sent', className: 'font-medium text-brand-600' }
-  if (m.status === 'failed') return { text: m.resolved_at ? 'Marked as not sent' : 'Not sent', className: bad }
+  if (m.status === 'queued') return { text: 'Waiting to send. Checked every 5 minutes, 6am to 9pm.', className: 'font-medium text-slate-500' }
+  if (m.status === 'failed') {
+    if (m.delivery_error === CANCELLED) return { text: 'Cancelled, not sent', className: 'font-medium text-slate-500' }
+    if (m.resolved_at) return { text: 'Marked as not sent', className: bad }
+    const why = m.channel === 'instagram' && m.delivery_error ? `: ${m.delivery_error}` : ''
+    return { text: `Not sent${why}`, className: bad }
+  }
   if (m.status === 'uncertain' || m.needs_check) {
-    return { text: 'Not confirmed', className: 'font-medium text-amber-700' }
+    const why = m.channel === 'instagram' && m.delivery_error ? `: ${m.delivery_error}` : ''
+    return { text: `Not confirmed${why}`, className: 'font-medium text-amber-700' }
   }
   if (m.status === 'sending') return { text: 'Sending…', className: '' }
   if (m.resolved_at) return { text: 'Marked as sent', className: '' }
@@ -19,7 +29,13 @@ function statusLabel(m: Message): { text: string; className: string } | null {
 }
 
 /** Records what a person found out about an unconfirmed message. It never sends. */
-function CheckSend({ onAnswer }: { onAnswer: (outcome: 'sent' | 'not_sent') => Promise<void> }) {
+function CheckSend({
+  channel,
+  onAnswer,
+}: {
+  channel: string | null
+  onAnswer: (outcome: 'sent' | 'not_sent') => Promise<void>
+}) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busyNow = useRef(false)
@@ -42,7 +58,8 @@ function CheckSend({ onAnswer }: { onAnswer: (outcome: 'sent' | 'not_sent') => P
   return (
     <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
       <p>
-        This may or may not have reached the customer. Check your messaging provider, then record what
+        This may or may not have reached the customer.{' '}
+        {channel === 'instagram' ? 'Open this chat in Instagram' : 'Check your messaging provider'}, then record what
         happened. OpenLevel will not send it again.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -55,6 +72,37 @@ function CheckSend({ onAnswer }: { onAnswer: (outcome: 'sent' | 'not_sent') => P
       </div>
       {error ? <p className="mt-2 text-rose-700">{error}</p> : null}
     </div>
+  )
+}
+
+/** Takes back an Instagram reply the relay has not taken yet. It never sends. */
+function CancelQueued({ onCancel }: { onCancel: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const busyNow = useRef(false)
+
+  async function cancel() {
+    if (busyNow.current) return
+    busyNow.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      await onCancel()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not cancel it.')
+    } finally {
+      busyNow.current = false
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button type="button" disabled={busy} onClick={() => void cancel()} className="font-medium text-slate-600 underline">
+        Cancel
+      </button>
+      {error ? <span className="text-rose-700">{error}</span> : null}
+    </>
   )
 }
 
@@ -75,10 +123,12 @@ function Bubble({
   message,
   locationId,
   onAnswer,
+  onCancel,
 }: {
   message: Message
   locationId: string
   onAnswer: (outcome: 'sent' | 'not_sent') => Promise<void>
+  onCancel: () => Promise<void>
 }) {
   const outbound = message.direction === 'outbound'
   const isAgent = message.author_type === 'agent'
@@ -114,8 +164,9 @@ function Bubble({
           ) : null}
           {label ? <span className={label.className}>{label.text}</span> : null}
           <span>{relativeTime(message.created_at)}</span>
+          {message.status === 'queued' ? <CancelQueued onCancel={onCancel} /> : null}
         </div>
-        {message.needs_check ? <CheckSend onAnswer={onAnswer} /> : null}
+        {message.needs_check ? <CheckSend channel={message.channel} onAnswer={onAnswer} /> : null}
       </div>
     </div>
   )
@@ -141,6 +192,14 @@ export function Thread({
     }
   }
 
+  async function cancel(messageId: string) {
+    try {
+      await api.cancelMessage(locationId, conversationId, messageId)
+    } finally {
+      onChanged()
+    }
+  }
+
   const endRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
@@ -151,7 +210,15 @@ export function Thread({
       {messages.length === 0 ? (
         <p className="py-8 text-center text-sm text-slate-400">No messages yet.</p>
       ) : (
-        messages.map((m) => <Bubble key={m.id} message={m} locationId={locationId} onAnswer={(o) => answer(m.id, o)} />)
+        messages.map((m) => (
+          <Bubble
+            key={m.id}
+            message={m}
+            locationId={locationId}
+            onAnswer={(o) => answer(m.id, o)}
+            onCancel={() => cancel(m.id)}
+          />
+        ))
       )}
       <div ref={endRef} />
     </div>

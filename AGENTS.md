@@ -36,6 +36,7 @@ Open Level is one API with a web app and a mobile app. This file only points to 
 | Change how a customer's text reaches the inbox, how a reply is sent from the location's own Twilio number, or the phone switches (no AI) | [workflows/two-way-sms/CONTEXT.md](workflows/two-way-sms/CONTEXT.md) |
 | Change what the team is alerted about in the app, who gets it, or the reminders and morning summary (no AI) | [workflows/app-notifications/CONTEXT.md](workflows/app-notifications/CONTEXT.md) |
 | Change how Instagram and Messenger messages reach the inbox, how the sender is matched to a contact, or the Facebook connection (no AI) | [workflows/social-inbox/CONTEXT.md](workflows/social-inbox/CONTEXT.md) |
+| Change how a person's Instagram reply is queued, sent by the relay through Beeper, or shown as sent or failed (no AI) | [workflows/ig-reply-relay/CONTEXT.md](workflows/ig-reply-relay/CONTEXT.md) |
 | Send out a new version of the phone app (no AI) | [workflows/app-release/CONTEXT.md](workflows/app-release/CONTEXT.md) |
 | Change when an open deal counts as quiet, or where that shows (no AI) | [workflows/quiet-deals/CONTEXT.md](workflows/quiet-deals/CONTEXT.md) |
 | Change what the Assistant can look up or prepare, how it shows its sources, or how its texts go out | [workflows/assistant/CONTEXT.md](workflows/assistant/CONTEXT.md) |

@@ -4,6 +4,8 @@ interface SocialFields {
   channel?: string | null
   contact_name?: string | null
   handle?: string | null
+  /** An Instagram thread copied from Beeper, which the web app can reply to (workflows/ig-reply-relay). */
+  relay_reply?: boolean
 }
 
 export const isSocial = (c: SocialFields | null | undefined): boolean => c?.provider === 'meta'

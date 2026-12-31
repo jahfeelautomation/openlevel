@@ -7,6 +7,7 @@ import type { Database } from '../db/database'
 import type { ClaudeClient } from '../jobs/agent-reply'
 import { sendChatwootMessage } from '../lib/chatwoot-client'
 import { importThread } from '../lib/dm-import'
+import { cancelQueued, isRelayThread, PERSON_ONLY, queueRelayReply } from '../lib/ig-relay'
 import { draftConversationReply } from '../lib/draft'
 import { withSocialDetails } from '../lib/meta-inbox'
 import { approveReplyDraft, sendOutboundMessage } from '../lib/outbound'
@@ -208,6 +209,23 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
     const operatorId = c.get('operatorId')
     const id = c.req.param('id')
     const { body, sendKey, files } = c.req.valid('json')
+    // An Instagram thread copied from Beeper: a person's Send queues the reply for the relay
+    // (workflows/ig-reply-relay/CONTEXT.md). This route is the only door; the shared send path still refuses meta.
+    const conversation = await new ConversationsRepo(deps.db, loc).get(id)
+    if (conversation && isRelayThread(conversation)) {
+      const operator = await new OperatorsRepo(deps.db).getById(operatorId)
+      if (!operator || operator.role === 'agent') return c.json({ error: PERSON_ONLY }, 403)
+      if (files?.length) return c.json({ error: 'Photos cannot be sent to Instagram from OpenLevel yet.' }, 400)
+      const queued = await queueRelayReply(deps.db, loc, {
+        conversationId: id, body, operatorId, sendKey: sendKey ? `manual:${sendKey}` : null,
+      })
+      if (!queued.ok) return c.json({ error: queued.error }, queued.status)
+      // The person answered now; a customer message after this press stays waiting, however long the relay takes.
+      await markDealtWith(deps, {
+        locationId: loc, screen: 'conversation', id, kinds: ['message', 'draft_waiting'], before: queued.message.created_at,
+      })
+      return c.json({ ok: true, message: queued.message }, 202)
+    }
     const result = await sendOutboundMessage(
       deps.db,
       loc,
@@ -224,6 +242,16 @@ export function conversationsRoute(deps: ConversationsDeps): Hono<AppEnv> {
     if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status)
     await answered(deps, result.message)
     return c.json({ ok: true, message: result.message }, result.status)
+  })
+
+  // A person takes back an Instagram reply the relay has not taken yet. This never sends.
+  app.post('/:id/messages/:messageId/cancel', async (c) => {
+    const loc = c.get('locationId')
+    const operator = await new OperatorsRepo(deps.db).getById(c.get('operatorId'))
+    if (!operator || operator.role === 'agent') return c.json({ error: PERSON_ONLY }, 403)
+    const message = await cancelQueued(deps.db, loc, c.req.param('id'), c.req.param('messageId'), c.get('operatorId'))
+    if (!message) return c.json({ error: 'This reply is already on its way, so it cannot be cancelled.' }, 409)
+    return c.json({ ok: true, message })
   })
 
   // A person records what happened to an unconfirmed send. This never sends.

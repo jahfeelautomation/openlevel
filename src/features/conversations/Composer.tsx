@@ -6,15 +6,18 @@ import { Textarea } from '../../components/ui/textarea'
 import { ApiError, api } from '../../lib/api'
 
 /** Operator message composer. "Draft from agent" adds an AI reply to the review
- *  panel above it. Key it by conversation, so nothing carries over. */
+ *  panel above it. Key it by conversation, so nothing carries over. `relay` is an Instagram thread: Send queues
+ *  the reply for the relay to send (workflows/ig-reply-relay/CONTEXT.md), and there is no AI draft. */
 export function Composer({
   locationId,
   conversationId,
   onChanged,
+  relay = false,
 }: {
   locationId: string
   conversationId: string
   onChanged: () => void
+  relay?: boolean
 }) {
   const [body, setBody] = useState('')
   const [sending, setSending] = useState(false)
@@ -80,19 +83,29 @@ export function Composer({
       {error ? (
         <p className="mb-2 rounded-lg bg-rose-50 px-3 py-1.5 text-xs text-rose-700">{error}</p>
       ) : null}
+      {relay ? (
+        <p data-testid="relay-note" className="mb-2 text-xs text-slate-500">
+          Sends as an Instagram message from this account. It goes out the next time the inbox is checked, every 5
+          minutes from 6am to 9pm.
+        </p>
+      ) : null}
       <Textarea
         rows={3}
         value={body}
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={onKeyDown}
         disabled={sending}
-        placeholder="Write a reply…"
+        placeholder={relay ? 'Write an Instagram reply…' : 'Write a reply…'}
       />
       <div className="mt-2 flex items-center justify-between gap-2">
-        <Button variant="outline" size="sm" onClick={() => void draftFromAgent()} disabled={drafting}>
-          <Sparkles className={drafting ? 'h-4 w-4 animate-pulse text-brand-500' : 'h-4 w-4 text-brand-500'} />
-          {drafting ? 'Drafting…' : 'Draft from agent'}
-        </Button>
+        {relay ? (
+          <span />
+        ) : (
+          <Button variant="outline" size="sm" onClick={() => void draftFromAgent()} disabled={drafting}>
+            <Sparkles className={drafting ? 'h-4 w-4 animate-pulse text-brand-500' : 'h-4 w-4 text-brand-500'} />
+            {drafting ? 'Drafting…' : 'Draft from agent'}
+          </Button>
+        )}
         {/* keyboard hint is desktop-only — a phone has no Enter-to-send */}
         <span className="hidden text-[11px] text-slate-400 lg:inline">
           Enter to send · Shift+Enter for a new line

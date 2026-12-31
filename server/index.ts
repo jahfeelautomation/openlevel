@@ -89,6 +89,7 @@ import { publicSurveysRoute } from './routes/public-surveys'
 import { publicTriggerLinksRoute } from './routes/public-trigger-links'
 import { reportingRoute } from './routes/reporting'
 import { siteStatsRoute } from './routes/site-stats'
+import { igRelayRoute } from './routes/ig-relay'
 import { type SiteStatsSource, umamiSiteStats } from './lib/site-stats'
 import { reviewsRoute } from './routes/reviews'
 import { socialRoute } from './routes/social'
@@ -284,6 +285,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/api/loc/:loc/campaigns', campaignsRoute({ ...deps.campaignSenders, db: deps.db, sendTimeoutMs: deps.sendTimeoutMs }))
   app.route('/api/loc/:loc/workflows', workflowsRoute({ db: deps.db, notify: deps.notify }))
   app.route('/api/loc/:loc/reporting', reportingRoute({ db: deps.db }))
+  // Instagram replies a person queued, listed and reported by the relay login only (workflows/ig-reply-relay).
+  app.route('/api/loc/:loc/ig-relay', igRelayRoute({ db: deps.db, push: deps.push }))
   app.route('/api/loc/:loc/site-stats', siteStatsRoute({ db: deps.db, siteStats: deps.siteStats, expectedDomains: deps.siteStatsExpectedDomains }))
   app.route('/api/loc/:loc/funnels', funnelsRoute({ db: deps.db }))
   app.route('/api/loc/:loc/forms', formsRoute({ db: deps.db }))

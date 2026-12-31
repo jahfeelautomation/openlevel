@@ -149,10 +149,13 @@ export function InboxPage() {
     return () => clearInterval(timer)
   }, [])
 
-  // Keep checking while a message is being sent. This only reads.
+  // Keep checking while a message is being sent, and more slowly while an Instagram reply waits for the relay,
+  // so its result shows without a reload. This only reads.
   useEffect(() => {
-    if (!loc || !id || !thread?.messages.some((m) => m.status === 'sending' && !m.needs_check)) return
-    const timer = setTimeout(() => void loadThread(loc, id), 5000)
+    if (!loc || !id || !thread) return
+    const sending = thread.messages.some((m) => m.status === 'sending' && !m.needs_check)
+    if (!sending && !thread.messages.some((m) => m.status === 'queued')) return
+    const timer = setTimeout(() => void loadThread(loc, id), sending ? 5000 : 30_000)
     return () => clearTimeout(timer)
   }, [loc, id, thread, loadThread])
 
@@ -439,7 +442,15 @@ export function InboxPage() {
                 <PageSpinner />
               )}
 
-              {isSocial(selected) ? (
+              {isSocial(selected) && selected.relay_reply ? (
+                <Composer
+                  key={`composer ${key}`}
+                  locationId={loc}
+                  conversationId={selected.id}
+                  onChanged={reload}
+                  relay
+                />
+              ) : isSocial(selected) ? (
                 <div role="status" data-testid="social-reply-note" className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
                   {selectedWindow ? `${selectedWindow.text}. ` : ''}Reply in the {socialChannel(selected)} app. OpenLevel cannot send this yet.
                 </div>

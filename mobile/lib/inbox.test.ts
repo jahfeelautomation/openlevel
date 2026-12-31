@@ -28,6 +28,7 @@ describe('inboxRow', () => {
   it('flags our message that did not go out', () => {
     expect(inboxRow(chat({ last_direction: 'outbound', last_status: 'failed' })).problem).toBe('Not sent')
     expect(inboxRow(chat({ last_direction: 'outbound', last_status: 'uncertain' })).problem).toBe('Not confirmed')
+    expect(inboxRow(chat({ last_direction: 'outbound', last_status: 'queued' })).problem).toBe('Waiting to send')
   })
   it('uses the social name for Instagram and Messenger', () => {
     expect(inboxRow(chat({ provider: 'meta', channel: 'instagram', contact: null, contact_name: null, handle: 'dana' })).who).toBe('@dana')

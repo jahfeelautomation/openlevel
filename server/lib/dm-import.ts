@@ -53,6 +53,30 @@ export async function importThread(db: Database, loc: string, input: ImportInput
     return { ok: false, status: 409, error: 'this thread already belongs to another contact' }
   }
 
+  // Beeper's copy of a reply a person sent through the Instagram relay (workflows/ig-reply-relay) is that same reply,
+  // so it takes Beeper's id instead of being saved twice. Matched on the text, which ig_beeper never sends twice in
+  // one thread; one copy per reply and one reply per copy. Status and author stay as the relay and the person left them.
+  const outbound = sorted.filter((m) => m.direction === 'outbound')
+  if (outbound.length) {
+    await db.query(
+      `WITH copy AS (
+         SELECT * FROM unnest($3::text[], $4::text[]) AS t(ext, body)
+       ), pairs AS (
+         SELECT DISTINCT ON (m.id) m.id, 'import|' || copy.ext AS external
+           FROM messages m JOIN copy ON btrim(copy.body) = btrim(m.body)
+          WHERE m.location_id = $1 AND m.conversation_id = $2 AND m.direction = 'outbound' AND m.provider = 'meta'
+            AND m.author_type = 'operator' AND m.external_id IS NULL AND m.status IN ('sending', 'sent', 'uncertain')
+            AND NOT EXISTS (SELECT 1 FROM messages x
+                             WHERE x.location_id = $1 AND x.provider = 'meta' AND x.external_id = 'import|' || copy.ext)
+          ORDER BY m.id, copy.ext
+       ), one AS (
+         SELECT DISTINCT ON (external) id, external FROM pairs ORDER BY external, id
+       )
+       UPDATE messages m SET external_id = one.external FROM one WHERE m.location_id = $1 AND m.id = one.id`,
+      [loc, conversation.id, outbound.map((m) => m.id), outbound.map((m) => clean(m.body))],
+    )
+  }
+
   const saved = sorted.length
     ? await db.query<{ id: string }>(
         `WITH conv AS (
@@ -93,7 +117,8 @@ export async function importThread(db: Database, loc: string, input: ImportInput
   const [after] = await db.query<{ status: string }>(
     `WITH newest AS (
        SELECT id, direction, created_at FROM messages
-        WHERE location_id = $1 AND conversation_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1
+        WHERE location_id = $1 AND conversation_id = $2 AND status NOT IN ('queued', 'failed')
+        ORDER BY created_at DESC, id DESC LIMIT 1
      ), inbound AS (
        SELECT id FROM messages WHERE location_id = $1 AND conversation_id = $2 AND direction = 'inbound'
         ORDER BY created_at DESC, id DESC LIMIT 1

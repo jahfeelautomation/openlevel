@@ -61,6 +61,7 @@ test('thread is 404 when the conversation is not in this location', async () => 
 
 test('send saves the message, posts it to chatwoot, then saves the result', async () => {
   const db = new FakeDatabase()
+  db.enqueue([conv]) // the route: is it an Instagram thread for the relay?
   db.enqueue([conv]) // get
   db.enqueue([]) // not opted out of texts (STOP check)
   db.enqueue([
@@ -93,14 +94,14 @@ test('send saves the message, posts it to chatwoot, then saves the result', asyn
     content: 'hello back',
     signal: expect.any(AbortSignal),
   })
-  // get, the STOP check, startSend and finishSend are all location-scoped
-  expect(db.calls).toHaveLength(5)
-  for (const i of [0, 1, 3, 4]) {
+  // the relay check, get, the STOP check, startSend and finishSend are all location-scoped
+  expect(db.calls).toHaveLength(6)
+  for (const i of [0, 1, 2, 4, 5]) {
     expect(db.calls[i]?.params).toContain('locA')
   }
-  expect(db.calls[4]?.params).toEqual(expect.arrayContaining(['m-out', 'sent', 'cw-99']))
-  expect(db.calls[4]?.sql).toContain('INSERT INTO timeline_events')
-  expect(db.calls[4]?.sql).toContain('UPDATE conversations')
+  expect(db.calls[5]?.params).toEqual(expect.arrayContaining(['m-out', 'sent', 'cw-99']))
+  expect(db.calls[5]?.sql).toContain('INSERT INTO timeline_events')
+  expect(db.calls[5]?.sql).toContain('UPDATE conversations')
 })
 
 test('send is 404 when the conversation is missing', async () => {
@@ -112,6 +113,7 @@ test('send is 404 when the conversation is missing', async () => {
 
 test('send is 400 when the location has no chatwoot channel', async () => {
   const db = new FakeDatabase()
+  db.enqueue([conv]) // the route: is it an Instagram thread for the relay?
   db.enqueue([conv]) // get
   db.enqueue([]) // getForLocation -> none
   const res = await postJson(harness(db, { resolveSecret: () => 'tok' }), '/conv1/messages', { body: 'x' })
