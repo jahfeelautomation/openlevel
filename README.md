@@ -9,6 +9,15 @@ You host it, you can change any part of it, and it is an open source alternative
 
 [Try it with an agent](#try-it-with-an-agent) on made-up data, on your own computer.
 
+**Status:** actively developed. See the [CHANGELOG](CHANGELOG.md) and [Releases](https://github.com/jahfeelautomation/openlevel/releases) for what changed and when. Latest release: v0.6.0.
+
+### Recent updates
+- **v0.6.0 (Jan 2027):** reply to Instagram threads from Conversations, import Google Voice texts as history, and an All sites tab on Site stats.
+- **v0.5.0 (Dec 2026):** one OpenLevel phone app with alerts, AI follow-up and calling, plus the Instagram and Messenger inbox and the Site stats page.
+- **v0.4.0 (Dec 2026):** sign in with Google, a hosted MCP connector with no saved password, and a text to the owner for each new website lead.
+- **v0.3.0 (Dec 2026):** scripted deploys with automatic rollback, and phone calling and texting built in parts, off by default.
+- **v0.2.0 (Dec 2026):** automation texts and emails that really send behind an owner-only switch, saved contact lists, opt-outs and a new design.
+
 ## Demo
 
 [![Claude uses the OpenLevel MCP server to add a contact, a note and a task, and to move a deal. Each change then shows in the app.](docs/assets/openlevel-demo.gif)](https://github.com/jahfeelautomation/openlevel/raw/master/docs/assets/openlevel-demo.mp4)
@@ -100,7 +109,7 @@ When that happens, trust the app and not the agent's summary. Restart the API to
 
 - Taking off a tag and clearing a custom field count as edits, so the agent can do both.
 - A deal update changes one kind of thing at a time: the stage, the status, or the details. The MCP server refuses a mixed update before anything changes.
-- Creating a deal can start an automation you have turned on for new deals. SMS and email steps in automations are currently written to the contact's timeline, not delivered.
+- Creating a deal can start an automation you have turned on for new deals. Automation text and email steps can really send, but only when an owner turns on automation sending for that location. It is off by default, and while it is off those steps are only written to the contact's timeline. Texts go out on the location's own Twilio number and stop for a contact who has texted STOP and are held to texting hours (8am to 9pm in the contact's state). The agent itself still has no send tool.
 - These limits are for the MCP server. OpenLevel itself can send messages, for example when you reply in Conversations or send a campaign with a sender connected.
 
 The tests in `mcp/server.test.mjs` call every tool and check that none of them calls a delete, archive or send route. The one exception is the route that takes a tag off a contact.
