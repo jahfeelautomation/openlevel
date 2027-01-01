@@ -97,7 +97,7 @@ describe('importing a thread', () => {
 
   test('refuses a contact from another location and bad input; a reply waits for the relay and sends nothing', async () => {
     expect((await post(thread([msg('a', 'inbound', 'x', T[0]!)], 'c2'))).status).toBe(404)
-    expect((await post({ ...thread([]), channel: 'sms' })).status).toBe(400)
+    expect((await post({ ...thread([]), channel: 'email' })).status).toBe(400)
     expect((await post(thread([msg('a', 'inbound', 'x', 'not a time')]))).status).toBe(400)
     await post(thread([msg('a', 'inbound', 'x', T[0]!)]))
     const [conv] = await db.query<Row>('SELECT id FROM conversations')
@@ -121,5 +121,77 @@ describe('importing a thread', () => {
   test('needs a signed-in operator', async () => {
     const r = await app.request(`https://x.test/api/loc/${LOC}/conversations/import`, { method: 'POST', body: '{}' })
     expect(r.status).toBe(401)
+  })
+})
+
+describe('Google Voice text threads (channel sms)', () => {
+  const sms = (messages: Row[]) => ({ ...thread(messages), channel: 'sms', threadId: 'gv-chat-1' })
+
+  test('saves an sms copy as history only: no send, draft, automation or alert', async () => {
+    const r = await post(sms([msg('a', 'inbound', 'do you do inspections?', T[0]!), msg('b', 'outbound', 'yes', T[1]!)]))
+    expect(r.status).toBe(200)
+    expect(await r.json()).toMatchObject({ saved: 2, total: 2, status: 'closed' })
+    const [conv] = await db.query<Row>('SELECT * FROM conversations')
+    expect(conv).toMatchObject({ channel: 'sms', provider: 'meta', external_id: 'import|gv-chat-1', contact_id: 'c1' })
+    const msgs = await db.query<Row>('SELECT channel, provider, status FROM messages ORDER BY created_at')
+    expect(msgs).toEqual([
+      { channel: 'sms', provider: 'meta', status: 'received' },
+      { channel: 'sms', provider: 'meta', status: 'sent' },
+    ])
+    expect(dispatched).toEqual([])
+    expect(inbound).toEqual([])
+    expect(await db.query('SELECT 1 FROM reply_drafts')).toEqual([])
+    expect(await db.query('SELECT 1 FROM opt_outs')).toEqual([])
+    // a repeat run saves nothing new
+    expect(await (await post(sms([msg('a', 'inbound', 'do you do inspections?', T[0]!)]))).json()).toMatchObject({ saved: 0 })
+  })
+
+  test('a reply to an sms copy is refused: nothing is queued, sent or texted', async () => {
+    await post(sms([msg('a', 'inbound', 'hi', T[0]!)]))
+    const [conv] = await db.query<Row>('SELECT id FROM conversations')
+    const r = await app.request(`https://x.test/api/loc/${LOC}/conversations/${conv!.id}/messages`, {
+      method: 'POST', headers: auth, body: JSON.stringify({ body: 'hello' }),
+    })
+    expect(r.status).toBe(409)
+    expect((await r.json()) as Row).toMatchObject({ error: expect.stringContaining('Beeper') })
+    expect(await db.query("SELECT 1 FROM messages WHERE direction='outbound'")).toEqual([])
+    expect(dispatched).toEqual([])
+  })
+
+  test('the inbox marks the sms copy so the screen shows a read-only note and no send box', async () => {
+    await post(sms([msg('a', 'inbound', 'hi', T[0]!)]))
+    const list = await app.request(`https://x.test/api/loc/${LOC}/conversations`, { headers: auth })
+    const { conversations } = (await list.json()) as { conversations: Row[] }
+    expect(conversations[0]).toMatchObject({ channel: 'sms', provider: 'meta' })
+    expect(conversations[0]!.relay_reply).toBe(false)
+    expect(conversations[0]!.reply_window_ends_at ?? null).toBeNull()
+  })
+
+  test('a thread id saved as one channel is refused as another', async () => {
+    await post(sms([msg('a', 'inbound', 'hi', T[0]!)]))
+    expect((await post({ ...sms([msg('b', 'inbound', 'x', T[1]!)]), channel: 'instagram' })).status).toBe(409)
+  })
+
+  test('a texting thread is never started in or taken from the imported copy', async () => {
+    await post(sms([msg('a', 'inbound', 'hi', T[0]!)]))
+    const { ConversationsRepo } = await import('../repos/conversations-repo')
+    expect(await new ConversationsRepo(db, LOC).latestText('c1')).toBeUndefined()
+    await db.query(
+      "INSERT INTO conversations (id, location_id, contact_id, channel, provider, external_id, status) VALUES ('tw',$1,'c1','sms','twilio','sms|+1|+2','open')",
+      [LOC],
+    )
+    expect((await new ConversationsRepo(db, LOC).latestText('c1'))?.id).toBe('tw')
+  })
+
+  test('a quiet contact create starts no new-contact automation; a normal one does', async () => {
+    const make = (extra: Row) =>
+      app.request(`https://x.test/api/loc/${LOC}/contacts`, {
+        method: 'POST', headers: auth, body: JSON.stringify({ name: 'Lee', phone: '+15035550199', ...extra }),
+      })
+    expect((await make({ quiet: true })).status).toBe(201)
+    expect(dispatched).toEqual([])
+    await db.query("DELETE FROM contacts WHERE name = 'Lee'")
+    expect((await make({})).status).toBe(201)
+    expect(dispatched).toMatchObject([{ triggerType: 'contact_created' }])
   })
 })

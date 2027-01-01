@@ -15,7 +15,8 @@ export interface ImportedMessage {
 
 export interface ImportInput {
   contactId: string
-  channel: 'instagram'
+  /** 'sms' is a Google Voice text thread read through Beeper. It is history only, like the Instagram ones. */
+  channel: 'instagram' | 'sms'
   /** The source's own id for the whole thread. */
   threadId: string
   messages: ImportedMessage[]
@@ -44,11 +45,14 @@ export async function importThread(db: Database, loc: string, input: ImportInput
      ON CONFLICT (location_id, provider, external_id) DO NOTHING`,
     [nanoid(), loc, input.contactId, input.channel, external, last?.direction === 'inbound' ? 'open' : 'closed'],
   )
-  const [conversation] = await db.query<{ id: string; contact_id: string | null }>(
-    `SELECT id, contact_id FROM conversations WHERE location_id = $1 AND provider = 'meta' AND external_id = $2`,
+  const [conversation] = await db.query<{ id: string; contact_id: string | null; channel: string }>(
+    `SELECT id, contact_id, channel FROM conversations WHERE location_id = $1 AND provider = 'meta' AND external_id = $2`,
     [loc, external],
   )
   if (!conversation) return { ok: false, status: 404, error: 'conversation not found' }
+  if (conversation.channel !== input.channel) {
+    return { ok: false, status: 409, error: 'this thread was saved as another kind of chat' }
+  }
   if (conversation.contact_id !== input.contactId) {
     return { ok: false, status: 409, error: 'this thread already belongs to another contact' }
   }

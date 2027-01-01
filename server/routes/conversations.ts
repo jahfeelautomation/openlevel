@@ -64,7 +64,7 @@ const sendSchema = z
   .refine((m) => m.body.length > 0 || Boolean(m.files?.length), 'Write a message or add a photo.')
 const importSchema = z.object({
   contactId: z.string().min(1).max(100),
-  channel: z.literal('instagram'),
+  channel: z.enum(['instagram', 'sms']),
   threadId: z.string().min(1).max(300),
   messages: z
     .array(

@@ -15,7 +15,7 @@ import { type InboxFilter, conversationsWithDrafts, countText, filterConversatio
 import { Composer } from './Composer'
 import { foundRow, wordsToFind } from './message-search'
 import { ReviewPanel } from './ReviewPanel'
-import { inboxWarning, isSocial, replyWindow, socialChannel, socialName } from './social-view'
+import { inboxWarning, isSocial, isTextCopy, replyWindow, socialChannel, socialName } from './social-view'
 import { Thread } from './Thread'
 
 interface LoadedThread {
@@ -450,6 +450,10 @@ export function InboxPage() {
                   onChanged={reload}
                   relay
                 />
+              ) : isTextCopy(selected) ? (
+                <div role="status" data-testid="text-copy-note" className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                  Google Voice text. Reply from Beeper for now. OpenLevel only keeps a copy here.
+                </div>
               ) : isSocial(selected) ? (
                 <div role="status" data-testid="social-reply-note" className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
                   {selectedWindow ? `${selectedWindow.text}. ` : ''}Reply in the {socialChannel(selected)} app. OpenLevel cannot send this yet.

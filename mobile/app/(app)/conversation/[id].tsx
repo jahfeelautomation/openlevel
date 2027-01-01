@@ -182,7 +182,9 @@ export default function ConversationScreen() {
   const closed = conversation?.status === 'closed'
   const cannotSend =
     conversation && isSocial(conversation)
-      ? conversation.relay_reply
+      ? conversation.channel === 'sms'
+        ? 'Google Voice text. Reply from Beeper for now.'
+        : conversation.relay_reply
         ? 'Reply to this Instagram chat from OpenLevel on the web, or in the Instagram app.'
         : `Reply in the ${channelLabel(conversation)} app. OpenLevel cannot send this yet.`
       : on.data?.textOptedOut

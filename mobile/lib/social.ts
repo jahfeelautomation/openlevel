@@ -11,7 +11,7 @@ interface SocialFields {
 export const isSocial = (c: SocialFields | null | undefined): boolean => c?.provider === 'meta'
 
 export function channelLabel(c: SocialFields): string {
-  if (isSocial(c)) return c.channel === 'messenger' ? 'Messenger' : 'Instagram'
+  if (isSocial(c)) return c.channel === 'messenger' ? 'Messenger' : c.channel === 'sms' ? 'Google Voice text' : 'Instagram'
   return c.channel === 'sms' ? 'Text message' : 'Message'
 }
 

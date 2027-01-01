@@ -36,6 +36,8 @@ const createContactSchema = z
     email: z.string().trim().optional(),
     /** What else is known, for example the rest of a business card. Saved as a note. */
     note: z.string().trim().max(5000).optional(),
+    /** A history importer (Google Voice texts) adds the person without starting any "New contact created" automation. */
+    quiet: z.boolean().optional(),
   })
   .refine((v) => Boolean(v.name || v.phone || v.email), {
     message: 'provide a name, phone, or email',
@@ -171,7 +173,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
   // automations, which may. Rules: workflows/automation-start/CONTEXT.md.
   app.post('/', zValidator('json', createContactSchema), async (c) => {
     const loc = c.get('locationId')
-    const { name, phone, email, note } = c.req.valid('json')
+    const { name, phone, email, note, quiet } = c.req.valid('json')
     const repo = new ContactsRepo(deps.db, loc)
     const found = await repo.upsertByMatchReporting(
       { name: name || undefined, phone: phone || undefined, email: email || undefined },
@@ -187,7 +189,7 @@ export function contactsRoute(deps: { db: Database; dispatch?: WorkflowDispatch;
         await notes.create({ contactId: contact.id, body: note, author: author?.name ?? null })
       }
     }
-    if (created) {
+    if (created && !quiet) {
       await deps.dispatch?.({
         locationId: loc,
         triggerType: 'contact_created',

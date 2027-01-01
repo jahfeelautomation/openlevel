@@ -115,10 +115,10 @@ export class ConversationsRepo extends LocationScopedRepo {
     return rows[0]!
   }
 
-  /** The newest text thread with a contact. */
+  /** The newest text thread with a contact. A Google Voice copy (provider meta) is history only, never a thread to send in. */
   async latestText(contactId: string): Promise<Conversation | undefined> {
     const rows = await this.db.query<Conversation>(
-      `SELECT * FROM conversations WHERE location_id=$1 AND contact_id=$2 AND channel='sms'
+      `SELECT * FROM conversations WHERE location_id=$1 AND contact_id=$2 AND channel='sms' AND provider <> 'meta'
         ORDER BY last_message_at DESC NULLS LAST LIMIT 1`,
       [this.locationId, contactId],
     )
