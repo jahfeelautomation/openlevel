@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in OpenLevel does not work the way it should.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please use made-up data only: no real customer records, phone numbers, passwords or keys.
+        A security problem goes through the Security tab, not here (see SECURITY.md).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen?
+      options:
+        - Web app
+        - Phone app
+        - MCP server (an AI agent using OpenLevel)
+        - API or server
+        - Install or setup
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected to see instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: A release tag such as v0.6.0, or a commit from the default branch.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error messages or logs
+      description: Paste any error text. Remove anything private first.
+      render: text

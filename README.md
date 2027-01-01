@@ -1,5 +1,10 @@
 # OpenLevel
 
+[![License: MIT](https://img.shields.io/github/license/jahfeelautomation/openlevel)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/jahfeelautomation/openlevel)](https://github.com/jahfeelautomation/openlevel/releases)
+[![Last commit](https://img.shields.io/github/last-commit/jahfeelautomation/openlevel/master)](https://github.com/jahfeelautomation/openlevel/commits/master)
+[![Discussions](https://img.shields.io/github/discussions/jahfeelautomation/openlevel)](https://github.com/jahfeelautomation/openlevel/discussions)
+
 **The open source CRM your AI agent can work.**
 
 OpenLevel is for people who run follow-up for one or more service businesses and want an AI agent to do the CRM data entry.
@@ -179,6 +184,31 @@ claude mcp add openlevel -e OPENLEVEL_URL=https://your-openlevel.example.com -e 
 The password is read from the file at each login and kept out of the environment, tool arguments and logs.
 Sessions last 8 hours and the server logs in again by itself when one runs out.
 Run its tests with `npm test` inside `mcp/`.
+
+## How OpenLevel compares
+
+OpenLevel learns first from the AI CRMs, [Lightfield](https://lightfield.com/), [Attio](https://attio.com/) and [folk](https://www.folk.app/), and then from [GoHighLevel](https://www.gohighlevel.com/).
+All four are hosted, commercial products with full teams behind them, and all four are more mature than OpenLevel.
+OpenLevel is a small, pre-1.0 project, so any release can change how things work.
+
+Where OpenLevel is different:
+- The code is open source under the MIT license. You can read it, host it yourself and change any part of it.
+- Your records live in the Postgres database you run. [Where your data goes](#where-your-data-goes) lists what connected services and AI providers receive.
+- An AI agent works it through the MCP server in `mcp/`, with its own operator login that only sees the locations you give it.
+- Features that send messages or touch outside accounts ship off by default.
+
+If you want a polished hosted CRM today, those products are good choices.
+If you want to own the code and the data and let your own agent do the CRM work, try OpenLevel.
+
+## Roadmap
+
+This is the direction, not a promise, and the order can change.
+Tell us what matters to you in [Discussions](https://github.com/jahfeelautomation/openlevel/discussions).
+
+- **Learning from Lightfield:** keep each contact's record up to date from the conversations OpenLevel can see, so less depends on someone typing notes. Lightfield describes doing this from every email, meeting and call.
+- **Learning from Attio and folk:** short summaries of a contact or deal, and more that an agent can do in one step through MCP. Both publish changelogs showing this kind of work ([Attio](https://attio.com/changelog), [folk](https://www.folk.app/changelog)).
+- **Learning from GoHighLevel:** more automation triggers and actions, and the rest of its everyday feature list, written as original code.
+- **Every release:** a dated entry in the [CHANGELOG](CHANGELOG.md) and a GitHub release.
 
 ## License
 MIT
