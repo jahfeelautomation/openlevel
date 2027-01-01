@@ -10,6 +10,7 @@ import {
   type EmailProvider,
   type SendingSettings,
   type SmsProvider,
+  ApiError,
   api,
 } from '../../lib/api'
 import { cn } from '../../lib/utils'
@@ -121,8 +122,9 @@ export function SendingSettingsPage() {
       setForm(f)
       setView(updated)
       setSaved(true)
-    } catch {
-      setError('Could not save the sending settings.')
+    } catch (e) {
+      // An owner-only change is refused with a sentence that says so; anything else keeps the plain message.
+      setError(e instanceof ApiError && e.status === 403 ? e.message : 'Could not save the sending settings.')
     } finally {
       setBusy(false)
     }

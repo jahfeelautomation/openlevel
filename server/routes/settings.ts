@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
@@ -137,6 +137,12 @@ export function settingsRoute(deps: {
   const resolveReviews = deps.resolveReviews ?? resolveReviewSource
   const resolveVoice = deps.resolveVoice ?? resolveVoiceProvider
 
+  async function isOwner(c: Context<AppEnv>): Promise<boolean> {
+    const operatorId = c.get('operatorId')
+    const operator = operatorId ? await new OperatorsRepo(deps.db).getById(operatorId) : undefined
+    return operator?.role === 'owner'
+  }
+
   /** Per-channel honest readout: connected only when the chosen provider's
    *  keys actually resolve, with the refusal reason when they don't. */
   async function sendingStatus(loc: string) {
@@ -156,7 +162,14 @@ export function settingsRoute(deps: {
   app.patch('/agent', zValidator('json', agentPatchSchema), async (c) => {
     const loc = c.get('locationId')
     const input = c.req.valid('json')
-    const view = await new LocationSettingsRepo(deps.db, loc).updateAgentSettings(input)
+    const repo = new LocationSettingsRepo(deps.db, loc)
+    // Letting the assistant answer customers by itself removes the person who approves each reply, so only an owner
+    // can turn it on (the same rule as automation sending). Anyone can turn it back to approve-first, and saving the
+    // page with the mode unchanged is never refused.
+    if (input.replyMode === 'autonomous' && (await repo.getAgentSettings()).replyMode !== 'autonomous' && !(await isOwner(c))) {
+      return c.json({ error: 'Only an owner can let the assistant reply to customers by itself.' }, 403)
+    }
+    const view = await repo.updateAgentSettings(input)
     return c.json({ ok: true, ...view })
   })
 
@@ -188,7 +201,23 @@ export function settingsRoute(deps: {
   app.patch('/sending', zValidator('json', sendingPatchSchema), async (c) => {
     const loc = c.get('locationId')
     const input = c.req.valid('json')
-    const view = await new LocationSettingsRepo(deps.db, loc).updateSendingSettings(input)
+    const repo = new LocationSettingsRepo(deps.db, loc)
+    // Which provider carries this business's texts and emails, and the number and address they come from, decide
+    // what goes out in the business's name, so only an owner can change them. Saving the page with them unchanged
+    // (or changing the sender name, postal address or alert number) is never refused.
+    const guarded = [input.emailProvider, input.smsProvider, input.fromEmail, input.smsFrom].some((v) => v !== undefined)
+    const current = guarded ? await repo.getSendingSettings() : undefined
+    const same = (a: string | null | undefined, b: string | null) => a === undefined || (a || null) === (b?.trim() || null)
+    const changesSender =
+      current !== undefined &&
+      (!same(input.emailProvider, current.emailProvider) ||
+      !same(input.smsProvider, current.smsProvider) ||
+      !same(input.fromEmail, current.fromEmail) ||
+      !same(input.smsFrom, current.smsFrom))
+    if (changesSender && !(await isOwner(c))) {
+      return c.json({ error: 'Only an owner can change which service sends texts and emails, or the number and address they come from.' }, 403)
+    }
+    const view = await repo.updateSendingSettings(input)
     return c.json({ ok: true, ...view, ...(await sendingStatus(loc)) })
   })
 
