@@ -109,7 +109,7 @@ When that happens, trust the app and not the agent's summary. Restart the API to
 
 - Taking off a tag and clearing a custom field count as edits, so the agent can do both.
 - A deal update changes one kind of thing at a time: the stage, the status, or the details. The MCP server refuses a mixed update before anything changes.
-- Creating a deal can start an automation you have turned on for new deals. Automation text and email steps can really send, but only when an owner turns on automation sending for that location. It is off by default, and while it is off those steps are only written to the contact's timeline. Texts go out on the location's own Twilio number and stop for anyone who has texted STOP. The agent itself still has no send tool.
+- Creating a deal can start an automation you have turned on for new deals. Automation text and email steps can really send, but only when an owner turns on automation sending for that location. It is off by default, and while it is off those steps are only written to the contact's timeline. Texts go out on the location's own Twilio number and stop for a contact who has texted STOP and are held to texting hours (8am to 9pm in the contact's state). The agent itself still has no send tool.
 - These limits are for the MCP server. OpenLevel itself can send messages, for example when you reply in Conversations or send a campaign with a sender connected.
 
 The tests in `mcp/server.test.mjs` call every tool and check that none of them calls a delete, archive or send route. The one exception is the route that takes a tag off a contact.
