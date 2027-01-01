@@ -205,13 +205,15 @@ export function settingsRoute(deps: {
     // Which provider carries this business's texts and emails, and the number and address they come from, decide
     // what goes out in the business's name, so only an owner can change them. Saving the page with them unchanged
     // (or changing the sender name, postal address or alert number) is never refused.
-    const current = await repo.getSendingSettings()
-    const same = (a: string | null | undefined, b: string | null) => a === undefined || (a || null) === b
+    const guarded = [input.emailProvider, input.smsProvider, input.fromEmail, input.smsFrom].some((v) => v !== undefined)
+    const current = guarded ? await repo.getSendingSettings() : undefined
+    const same = (a: string | null | undefined, b: string | null) => a === undefined || (a || null) === (b?.trim() || null)
     const changesSender =
-      !same(input.emailProvider, current.emailProvider) ||
+      current !== undefined &&
+      (!same(input.emailProvider, current.emailProvider) ||
       !same(input.smsProvider, current.smsProvider) ||
       !same(input.fromEmail, current.fromEmail) ||
-      !same(input.smsFrom, current.smsFrom)
+      !same(input.smsFrom, current.smsFrom))
     if (changesSender && !(await isOwner(c))) {
       return c.json({ error: 'Only an owner can change which service sends texts and emails, or the number and address they come from.' }, 403)
     }

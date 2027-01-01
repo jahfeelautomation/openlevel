@@ -46,6 +46,8 @@ test('GET /agent defaults to approve-first for a fresh location', async () => {
 
 test('PATCH /agent persists a change and echoes the merged view', async () => {
   const db = new FakeDatabase()
+  db.enqueue([{ settings: { replyMode: 'approve-first' } }]) // the current mode: turning autonomy on is owner-only
+  db.enqueue([{ id: 'op1', role: 'owner' }]) // the caller is an owner
   db.enqueue([{ settings: { replyMode: 'autonomous', agent: { persona: 'Ada', enabled: true } } }]) // RETURNING
   const res = await sendJson(harness(db), '/agent', 'PATCH', {
     replyMode: 'autonomous',
@@ -60,9 +62,10 @@ test('PATCH /agent persists a change and echoes the merged view', async () => {
     agent: { persona: 'Ada', enabled: true },
   })
   // the write was scoped and split root vs agent patch
-  expect(db.calls[0]?.params[0]).toBe('locA')
-  expect(JSON.parse(db.calls[0]?.params[1] as string)).toEqual({ replyMode: 'autonomous' })
-  expect(JSON.parse(db.calls[0]?.params[2] as string)).toEqual({ enabled: true, persona: 'Ada' })
+  const write = db.calls.find((q) => /UPDATE locations/.test(q.sql))
+  expect(write?.params[0]).toBe('locA')
+  expect(JSON.parse(write?.params[1] as string)).toEqual({ replyMode: 'autonomous' })
+  expect(JSON.parse(write?.params[2] as string)).toEqual({ enabled: true, persona: 'Ada' })
 })
 
 test('PATCH /agent drops blank facts rows rather than rejecting them', async () => {
@@ -231,6 +234,8 @@ test('GET /sending defaults to none on both channels for a fresh location', asyn
 
 test('PATCH /sending persists the choice under {sending} atomically', async () => {
   const db = new FakeDatabase()
+  db.enqueue([{ settings: {} }]) // the current sender: changing it is owner-only
+  db.enqueue([{ id: 'op1', role: 'owner' }]) // the caller is an owner
   db.enqueue([{ settings: { sending: { smsProvider: 'twilio', smsFrom: '+16025550100' } } }]) // RETURNING
   const res = await sendJson(sendingHarness(db, EMAIL_OFF, SMS_OK), '/sending', 'PATCH', {
     smsProvider: 'twilio',
@@ -244,10 +249,11 @@ test('PATCH /sending persists the choice under {sending} atomically', async () =
     smsFrom: '+16025550100',
     sms: { connected: true },
   })
-  expect(db.calls[0]?.sql).toMatch(/jsonb_set/)
-  expect(db.calls[0]?.sql).toMatch(/\{sending\}/)
-  expect(db.calls[0]?.params[0]).toBe('locA')
-  expect(JSON.parse(db.calls[0]?.params[1] as string)).toEqual({ smsProvider: 'twilio', smsFrom: '+16025550100' })
+  const write = db.calls.find((q) => /UPDATE locations/.test(q.sql))
+  expect(write?.sql).toMatch(/jsonb_set/)
+  expect(write?.sql).toMatch(/\{sending\}/)
+  expect(write?.params[0]).toBe('locA')
+  expect(JSON.parse(write?.params[1] as string)).toEqual({ smsProvider: 'twilio', smsFrom: '+16025550100' })
 })
 
 test('PATCH /sending rejects an unknown provider (400) without touching the DB', async () => {
@@ -261,14 +267,16 @@ test('PATCH /sending rejects an unknown provider (400) without touching the DB',
 
 test('PATCH /sending never accepts raw keys — unknown fields are simply dropped', async () => {
   const db = new FakeDatabase()
-  db.enqueue([{ settings: { sending: { emailProvider: 'brevo' } } }])
+  db.enqueue([{ settings: { sending: { emailProvider: 'brevo' } } }]) // the current sender, unchanged by this save
+  db.enqueue([{ settings: { sending: { emailProvider: 'brevo' } } }]) // RETURNING
   const res = await sendJson(sendingHarness(db, EMAIL_OK, SMS_OFF), '/sending', 'PATCH', {
     emailProvider: 'brevo',
     apiKey: 'xkeysib-should-never-land',
   })
   expect(res.status).toBe(200)
   // the write contains only the whitelisted fields — no credential ever lands in settings
-  expect(JSON.parse(db.calls[0]?.params[1] as string)).toEqual({ emailProvider: 'brevo' })
+  const write = db.calls.find((q) => /UPDATE locations/.test(q.sql))
+  expect(JSON.parse(write?.params[1] as string)).toEqual({ emailProvider: 'brevo' })
 })
 
 // ---- /social (Module 50: the channels this location publishes through)

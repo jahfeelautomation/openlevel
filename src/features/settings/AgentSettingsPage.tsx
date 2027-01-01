@@ -18,7 +18,7 @@ import { Label } from '../../components/ui/label'
 import { PageSpinner } from '../../components/ui/spinner'
 import { Toggle } from '../../components/ui/toggle'
 import { Textarea } from '../../components/ui/textarea'
-import { type AgentSettings, type ReplyMode, api } from '../../lib/api'
+import { type AgentSettings, type ReplyMode, ApiError, api } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 
@@ -122,8 +122,9 @@ export function AgentSettingsPage() {
       setBase(f)
       setForm(f)
       setSaved(true)
-    } catch {
-      setError('Could not save the agent settings.')
+    } catch (e) {
+      // An owner-only change is refused with a sentence that says so; anything else keeps the plain message.
+      setError(e instanceof ApiError && e.status === 403 ? e.message : 'Could not save the agent settings.')
     } finally {
       setBusy(false)
     }
