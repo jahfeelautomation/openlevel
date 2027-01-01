@@ -188,7 +188,7 @@ Run its tests with `npm test` inside `mcp/`.
 ## How OpenLevel compares
 
 OpenLevel learns first from the AI CRMs, [Lightfield](https://lightfield.com/), [Attio](https://attio.com/) and [folk](https://www.folk.app/), and then from [GoHighLevel](https://www.gohighlevel.com/).
-All four are hosted, commercial products with full teams behind them, and all four are more mature than OpenLevel.
+All four are hosted, commercial products.
 OpenLevel is a small, pre-1.0 project, so any release can change how things work.
 
 Where OpenLevel is different:
