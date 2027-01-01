@@ -6,6 +6,13 @@ Versions are cut by date from the merged pull requests, and each one is also a [
 OpenLevel is pre-1.0, so any release can change how things work.
 Features that send messages or touch outside accounts ship off by default.
 
+## [0.6.1] - 2027-01-01
+
+### Fixed
+- The assistant no longer texts anyone outside legal texting hours (8am to 9pm where they live) or when their state is unknown. A reply it could not send is kept as a draft for a person to approve (#55).
+- Automations and alerts no longer queue up behind each other. A busy moment used to delay them by up to half a minute, and a large bulk tag could hold them for over 15 minutes (#56).
+- Only an owner can let the assistant reply to customers by itself, or change which service sends texts and emails and the number and address they come from (#57).
+
 ## [0.6.0] - 2027-01-01
 
 ### Added
@@ -97,6 +104,7 @@ Features that send messages or touch outside accounts ship off by default.
 ### Changed
 - Automations survive restarts, pauses and errors (#2).
 
+[0.6.1]: https://github.com/jahfeelautomation/openlevel/releases/tag/v0.6.1
 [0.6.0]: https://github.com/jahfeelautomation/openlevel/releases/tag/v0.6.0
 [0.5.0]: https://github.com/jahfeelautomation/openlevel/releases/tag/v0.5.0
 [0.4.0]: https://github.com/jahfeelautomation/openlevel/releases/tag/v0.4.0

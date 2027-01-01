@@ -14,9 +14,10 @@ You host it, you can change any part of it, and it is an open source alternative
 
 [Try it with an agent](#try-it-with-an-agent) on made-up data, on your own computer.
 
-**Status:** actively developed. See the [CHANGELOG](CHANGELOG.md) and [Releases](https://github.com/jahfeelautomation/openlevel/releases) for what changed and when. Latest release: v0.6.0.
+**Status:** actively developed. See the [CHANGELOG](CHANGELOG.md) and [Releases](https://github.com/jahfeelautomation/openlevel/releases) for what changed and when. Latest release: v0.6.1.
 
 ### Recent updates
+- **v0.6.1 (Jan 2027):** the assistant keeps legal texting hours, automations no longer wait in a queue, and only an owner can let the assistant reply by itself.
 - **v0.6.0 (Jan 2027):** reply to Instagram threads from Conversations, import Google Voice texts as history, and an All sites tab on Site stats.
 - **v0.5.0 (Dec 2026):** one OpenLevel phone app with alerts, AI follow-up and calling, plus the Instagram and Messenger inbox and the Site stats page.
 - **v0.4.0 (Dec 2026):** sign in with Google, a hosted MCP connector with no saved password, and a text to the owner for each new website lead.
