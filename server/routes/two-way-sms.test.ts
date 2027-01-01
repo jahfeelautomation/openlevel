@@ -10,6 +10,7 @@ import { PgliteDatabase } from '../db/pglite-database'
 import type { WorkflowEvent } from '../jobs/workflow-dispatcher'
 import { AGENT_MAY_NOT_TEXT, AGENT_OUTSIDE_HOURS, AGENT_STATE_UNKNOWN, TEXTING_OFF, sendOutboundMessage } from '../lib/outbound'
 import { saveCompliance } from '../lib/phone-compliance'
+import { handleAgentReply } from '../jobs/agent-reply'
 import { phoneSettings, setPhoneFeature } from '../lib/phone-settings'
 import { createApp } from '../index'
 import { settingsRoute } from './settings'
@@ -270,6 +271,30 @@ test('the assistant does not text someone whose state is unknown, because their 
   const r = await sendOutboundMessage(ctx.db, LOC, { conversationId: id, body: 'auto', authorType: 'agent', authorId: null }, { fetchImpl, now: () => AZ_NOON })
   expect(r).toMatchObject({ ok: false, status: 409, error: AGENT_STATE_UNKNOWN })
   expect(fetchImpl).not.toHaveBeenCalled()
+})
+
+test('an autonomous reply held by the texting hours waits as a draft for a person, and nothing is sent', async () => {
+  const ctx = await setup()
+  const id = await conversationWithCustomer(ctx)
+  await setPhoneFeature(ctx.db, LOC, 'agent_may_text', true, 'own')
+  await ctx.db.query("UPDATE contacts SET state = 'AZ'")
+  await ctx.db.query(`UPDATE locations SET settings = settings || '{"replyMode":"autonomous"}'::jsonb WHERE id = $1`, [LOC])
+  const contactId = (await ctx.db.query<{ id: string }>('SELECT id FROM contacts'))[0]!.id
+  const fetchSpy = vi.spyOn(globalThis, 'fetch')
+  const claude = {
+    createMessage: async () => ({ stopReason: 'end_turn', content: [{ type: 'text', text: 'We open at 8, see you then.' }] }),
+  }
+  const res = await handleAgentReply(
+    { db: ctx.db, claude: claude as never, resolveSecret: () => 'sk-ant-test', now: () => AZ_LATE },
+    { locationId: LOC, conversationId: id, contactId },
+  )
+  expect(res).toMatchObject({ mode: 'autonomous', drafted: true })
+  expect(fetchSpy).not.toHaveBeenCalled()
+  fetchSpy.mockRestore()
+  expect(await count(ctx.db, "SELECT 1 FROM messages WHERE direction = 'outbound'")).toBe(0)
+  const drafts = await ctx.db.query<{ body: string }>('SELECT * FROM reply_drafts')
+  expect(drafts).toHaveLength(1)
+  expect(JSON.stringify(drafts[0])).toContain('We open at 8')
 })
 
 test("the location's quiet hours narrow the assistant's window too", async () => {
