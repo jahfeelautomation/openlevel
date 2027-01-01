@@ -3,7 +3,11 @@ import type { Conversation, SocialInboxStatus } from '../../lib/api'
 /** How an Instagram or Messenger conversation reads in the inbox (workflows/social-inbox/CONTEXT.md). */
 export const isSocial = (conv: Conversation): boolean => conv.provider === 'meta'
 
-export const socialChannel = (conv: Conversation): string => (conv.channel === 'messenger' ? 'Messenger' : 'Instagram')
+export const socialChannel = (conv: Conversation): string =>
+  conv.channel === 'messenger' ? 'Messenger' : conv.channel === 'sms' ? 'Google Voice text' : 'Instagram'
+
+/** A Google Voice text thread copied from Beeper: history only. */
+export const isTextCopy = (conv: Conversation): boolean => conv.provider === 'meta' && conv.channel === 'sms'
 
 export const socialName = (conv: Conversation): string =>
   conv.contact_name || (conv.handle ? `@${conv.handle}` : `Someone on ${socialChannel(conv)}`)

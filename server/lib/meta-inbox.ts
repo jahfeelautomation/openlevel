@@ -368,7 +368,7 @@ export async function withSocialDetails<T extends { id: string; provider?: strin
     `SELECT c.id, ct.name AS contact_name, p.handle,
             (c.channel = 'instagram' AND c.external_id LIKE 'import|%') AS relay_reply,
             (SELECT max(m.created_at) FROM messages m
-              WHERE m.location_id = c.location_id AND m.conversation_id = c.id AND m.direction = 'inbound')
+              WHERE m.location_id = c.location_id AND m.conversation_id = c.id AND m.direction = 'inbound' AND c.channel <> 'sms')
               + interval '24 hours' AS reply_window_ends_at
        FROM conversations c
        LEFT JOIN contacts ct ON ct.location_id = c.location_id AND ct.id = c.contact_id

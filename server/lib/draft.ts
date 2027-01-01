@@ -47,7 +47,7 @@ export async function draftConversationReply(
   if (!conversation) return { ok: false, status: 404, error: 'conversation not found' }
   // Receive only (workflows/social-inbox/CONTEXT.md): a draft here could never be sent.
   if (conversation.provider === 'meta') {
-    return { ok: false, status: 409, error: 'Reply in the Instagram or Messenger app. OpenLevel cannot send this yet.' }
+    return { ok: false, status: 409, error: conversation.channel === 'sms' ? 'This is a Google Voice copy. Reply from Beeper for now.' : 'Reply in the Instagram or Messenger app. OpenLevel cannot send this yet.' }
   }
 
   const inboundId = conversation.latest_inbound_id

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { Conversation, SocialInboxStatus } from '../../lib/api'
-import { inboxWarning, isSocial, replyWindow, socialName } from './social-view'
+import { inboxWarning, isSocial, isTextCopy, replyWindow, socialChannel, socialName } from './social-view'
 
 const NOW = new Date('2026-12-23T12:00:00Z')
 const conv = (over: Partial<Conversation> = {}) =>
@@ -16,6 +16,14 @@ const status = (over: Partial<SocialInboxStatus> = {}): SocialInboxStatus => ({
 describe('Instagram and Messenger in the inbox', () => {
   test('knows which conversations came from Meta', () => {
     expect([conv(), conv({ channel: 'messenger' }), conv({ channel: 'sms', provider: 'twilio' })].map(isSocial)).toEqual([true, true, false])
+  })
+
+  test('a Google Voice text copy is labelled as a text and is read only', () => {
+    const gv = conv({ channel: 'sms' })
+    expect(socialChannel(gv)).toBe('Google Voice text')
+    expect(isTextCopy(gv)).toBe(true)
+    expect(isTextCopy(conv())).toBe(false)
+    expect(isTextCopy(conv({ channel: 'sms', provider: 'twilio' }))).toBe(false)
   })
 
   test('says how long is left to reply', () => {
