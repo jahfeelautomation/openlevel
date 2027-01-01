@@ -46,7 +46,8 @@ export async function sendAssistantText(
       authorId: operatorId ?? null,
       sendKey: `assistant:${text.nonce}`,
     },
-    outbound,
+    // The same clock decides the hours here and in the outbound check.
+    { now, ...outbound },
   )
   if (!result.ok) return result.status === 422 ? result.error! : `${result.error} Nothing was sent.`
   return result.status === 200

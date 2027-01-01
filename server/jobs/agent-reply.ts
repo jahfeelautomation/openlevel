@@ -1,6 +1,6 @@
 import type { sendChatwootMessage } from '../lib/chatwoot-client'
 import { generateAgentText } from '../lib/agent-engine'
-import { sendOutboundMessage } from '../lib/outbound'
+import { AGENT_OUTSIDE_HOURS, AGENT_STATE_UNKNOWN, sendOutboundMessage } from '../lib/outbound'
 import { textsBlocked } from '../lib/text-opt-out'
 import { resolveSecret as defaultResolveSecret } from '../lib/vault'
 import type { Database } from '../db/database'
@@ -122,13 +122,19 @@ export async function handleAgentReply(
       db,
       payload.locationId,
       { conversationId: payload.conversationId, body: text, authorType: 'agent', authorId: null, sendKey },
-      { sendMessage: deps.sendMessage, resolveSecret: getSecret, sendTimeoutMs: deps.sendTimeoutMs },
+      { sendMessage: deps.sendMessage, resolveSecret: getSecret, sendTimeoutMs: deps.sendTimeoutMs, now: deps.now },
     )
-    return { mode, sent: result.status === 200, text }
+    // Outside legal texting hours, or with no state to check them by, the assistant may not text by itself.
+    // The reply is kept as a draft for a person to approve instead of being lost.
+    const held = !result.ok && (result.error === AGENT_OUTSIDE_HOURS || result.error === AGENT_STATE_UNKNOWN)
+    if (!held) return { mode, sent: result.status === 200, text }
+    const conversation = await new ConversationsRepo(db, payload.locationId).get(payload.conversationId)
+    inboundId = payload.messageId ?? conversation?.latest_inbound_id ?? null
+    if (!inboundId) return { mode, sent: false, text, skipped: result.error }
   }
 
-  // approve-first (DEFAULT): save a draft for review. Nothing is sent, and the
-  // draft stays out of messages and the timeline.
+  // approve-first (DEFAULT), or an autonomous reply held by the texting hours: save a draft for review.
+  // Nothing is sent, and the draft stays out of messages and the timeline.
   const draft = await new ReplyDraftsRepo(db, payload.locationId).create(
     payload.conversationId,
     inboundId!,

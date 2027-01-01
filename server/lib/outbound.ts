@@ -7,8 +7,10 @@ import { MessageFilesRepo } from '../repos/message-files-repo'
 import { type Message, MessagesRepo } from '../repos/messages-repo'
 import { ReplyDraftsRepo } from '../repos/reply-drafts-repo'
 import { sendChatwootMessage } from './chatwoot-client'
+import { complianceFor } from './phone-compliance'
 import { phoneSettings } from './phone-settings'
 import { callProviderOnce } from './provider-call'
+import { textingWindow } from './sending/automation-send'
 import { createTwilioAdapter } from './sending/twilio-adapter'
 import { resolveTwilioAccount } from './sending/twilio-account'
 import { TEXTS_BLOCKED, textsBlocked } from './text-opt-out'
@@ -23,6 +25,8 @@ export interface OutboundDeps {
   sendTimeoutMs?: number
   /** Injectable for tests: the HTTP call to Twilio. */
   fetchImpl?: typeof fetch
+  /** Injectable for tests: the time the texting-hours rule is checked against. */
+  now?: () => Date
 }
 
 export interface OutboundInput {
@@ -64,6 +68,11 @@ type Target = {
 /** What a person sees when the location has not switched texting on. */
 export const TEXTING_OFF = 'Texting is switched off for this location.'
 export const AGENT_MAY_NOT_TEXT = 'The assistant may not text from this location. A person must send it.'
+/** The assistant texts only inside legal hours where the customer is, the same rule automations and confirmed texts keep. */
+export const AGENT_STATE_UNKNOWN =
+  "The assistant can't text this person: their state isn't on the contact, so the legal texting hours (8am to 9pm where they are) can't be checked. Nothing was sent."
+export const AGENT_OUTSIDE_HOURS =
+  "It's outside legal texting hours where this person is (8am to 9pm), so the assistant did not text them. Nothing was sent."
 
 const publicOrigin = () => (process.env.PUBLIC_APP_URL ?? '').trim().replace(/\/+$/, '')
 
@@ -107,10 +116,16 @@ async function findTwilioTarget(
   let isAgent = authorType === 'agent'
   if (!isAgent && authorId) isAgent = (await new OperatorsRepo(db).getById(authorId))?.role === 'agent'
   if (isAgent && !phone.agent_may_text.on) return { ok: false, status: 409, error: AGENT_MAY_NOT_TEXT }
+  const contact = conversation.contact_id ? await new ContactsRepo(db, locationId).get(conversation.contact_id) : undefined
+  // A text the assistant sends by itself keeps the same legal hours as automations and confirmed Assistant texts:
+  // 8am to 9pm in the customer's own state, narrowed by the location's quiet hours. Code decides, never the model.
+  if (isAgent) {
+    const window = textingWindow(contact?.state, (deps.now ?? (() => new Date()))(), (await complianceFor(db, locationId)).hours)
+    if (!window.ok) return { ok: false, status: 409, error: 'unknownState' in window ? AGENT_STATE_UNKNOWN : AGENT_OUTSIDE_HOURS }
+  }
   const account = await resolveTwilioAccount(db, locationId)
   if (!account.ok) return { ok: false, status: 400, error: `texting is not set up: ${account.reason}` }
   const [customer, ourNumber] = (conversation.external_id ?? '').split('|')
-  const contact = conversation.contact_id ? await new ContactsRepo(db, locationId).get(conversation.contact_id) : undefined
   const to = customer || contact?.phones?.[0]
   const from = ourNumber || account.number
   if (!to || !from) return { ok: false, status: 400, error: 'texting is not set up: no number to text from or to' }

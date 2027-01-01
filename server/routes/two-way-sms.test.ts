@@ -8,7 +8,9 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { PgliteDatabase } from '../db/pglite-database'
 import type { WorkflowEvent } from '../jobs/workflow-dispatcher'
-import { AGENT_MAY_NOT_TEXT, TEXTING_OFF, sendOutboundMessage } from '../lib/outbound'
+import { AGENT_MAY_NOT_TEXT, AGENT_OUTSIDE_HOURS, AGENT_STATE_UNKNOWN, TEXTING_OFF, sendOutboundMessage } from '../lib/outbound'
+import { saveCompliance } from '../lib/phone-compliance'
+import { handleAgentReply } from '../jobs/agent-reply'
 import { phoneSettings, setPhoneFeature } from '../lib/phone-settings'
 import { createApp } from '../index'
 import { settingsRoute } from './settings'
@@ -234,9 +236,77 @@ test('the AI agent cannot text unless the location lets it, and a person still c
   expect(refused).toMatchObject({ ok: false, status: 409, error: AGENT_MAY_NOT_TEXT })
   expect(fetchImpl).not.toHaveBeenCalled()
   await setPhoneFeature(ctx.db, LOC, 'agent_may_text', true, 'own')
-  const allowed = await sendOutboundMessage(ctx.db, LOC, { conversationId: id, body: 'auto', authorType: 'agent', authorId: null }, { fetchImpl })
+  await ctx.db.query("UPDATE contacts SET state = 'AZ'")
+  const allowed = await sendOutboundMessage(ctx.db, LOC, { conversationId: id, body: 'auto', authorType: 'agent', authorId: null }, { fetchImpl, now: () => AZ_NOON })
   expect(allowed).toMatchObject({ ok: true, status: 200 })
   expect(fetchImpl).toHaveBeenCalledTimes(1)
+})
+
+// 2027-01-05 19:00Z is noon in Arizona (UTC-7 all year); 05:30Z is 10:30pm the night before.
+const AZ_NOON = new Date('2027-01-05T19:00:00Z')
+const AZ_LATE = new Date('2027-01-05T05:30:00Z')
+
+test('the assistant texts only inside 8am to 9pm where the customer is; a person is not held by it', async () => {
+  const ctx = await setup()
+  const id = await conversationWithCustomer(ctx)
+  await setPhoneFeature(ctx.db, LOC, 'agent_may_text', true, 'own')
+  await ctx.db.query("UPDATE contacts SET state = 'AZ'")
+  const fetchImpl = twilioFetch()
+  const late = await sendOutboundMessage(ctx.db, LOC, { conversationId: id, body: 'auto', authorType: 'agent', authorId: null }, { fetchImpl, now: () => AZ_LATE })
+  expect(late).toMatchObject({ ok: false, status: 409, error: AGENT_OUTSIDE_HOURS })
+  // The agents login counts as the assistant too, so it cannot walk around the hours.
+  const viaLogin = await sendOutboundMessage(ctx.db, LOC, { conversationId: id, body: 'x', authorType: 'operator', authorId: 'agt' }, { fetchImpl, now: () => AZ_LATE })
+  expect(viaLogin).toMatchObject({ ok: false, status: 409, error: AGENT_OUTSIDE_HOURS })
+  expect(fetchImpl).not.toHaveBeenCalled()
+  expect(await count(ctx.db, "SELECT 1 FROM messages WHERE direction = 'outbound'")).toBe(0)
+  const person = await sendOutboundMessage(ctx.db, LOC, { conversationId: id, body: 'typed', authorType: 'operator', authorId: 'own' }, { fetchImpl, now: () => AZ_LATE })
+  expect(person).toMatchObject({ ok: true, status: 200 })
+})
+
+test('the assistant does not text someone whose state is unknown, because their legal hours cannot be checked', async () => {
+  const ctx = await setup()
+  const id = await conversationWithCustomer(ctx)
+  await setPhoneFeature(ctx.db, LOC, 'agent_may_text', true, 'own')
+  const fetchImpl = twilioFetch()
+  const r = await sendOutboundMessage(ctx.db, LOC, { conversationId: id, body: 'auto', authorType: 'agent', authorId: null }, { fetchImpl, now: () => AZ_NOON })
+  expect(r).toMatchObject({ ok: false, status: 409, error: AGENT_STATE_UNKNOWN })
+  expect(fetchImpl).not.toHaveBeenCalled()
+})
+
+test('an autonomous reply held by the texting hours waits as a draft for a person, and nothing is sent', async () => {
+  const ctx = await setup()
+  const id = await conversationWithCustomer(ctx)
+  await setPhoneFeature(ctx.db, LOC, 'agent_may_text', true, 'own')
+  await ctx.db.query("UPDATE contacts SET state = 'AZ'")
+  await ctx.db.query(`UPDATE locations SET settings = settings || '{"replyMode":"autonomous"}'::jsonb WHERE id = $1`, [LOC])
+  const contactId = (await ctx.db.query<{ id: string }>('SELECT id FROM contacts'))[0]!.id
+  const fetchSpy = vi.spyOn(globalThis, 'fetch')
+  const claude = {
+    createMessage: async () => ({ stopReason: 'end_turn', content: [{ type: 'text', text: 'We open at 8, see you then.' }] }),
+  }
+  const res = await handleAgentReply(
+    { db: ctx.db, claude: claude as never, resolveSecret: () => 'sk-ant-test', now: () => AZ_LATE },
+    { locationId: LOC, conversationId: id, contactId },
+  )
+  expect(res).toMatchObject({ mode: 'autonomous', drafted: true })
+  expect(fetchSpy).not.toHaveBeenCalled()
+  fetchSpy.mockRestore()
+  expect(await count(ctx.db, "SELECT 1 FROM messages WHERE direction = 'outbound'")).toBe(0)
+  const drafts = await ctx.db.query<{ body: string }>('SELECT * FROM reply_drafts')
+  expect(drafts).toHaveLength(1)
+  expect(JSON.stringify(drafts[0])).toContain('We open at 8')
+})
+
+test("the location's quiet hours narrow the assistant's window too", async () => {
+  const ctx = await setup()
+  const id = await conversationWithCustomer(ctx)
+  await setPhoneFeature(ctx.db, LOC, 'agent_may_text', true, 'own')
+  await ctx.db.query("UPDATE contacts SET state = 'AZ'")
+  await saveCompliance(ctx.db, LOC, { quietFrom: 9, quietUntil: 11 })
+  const fetchImpl = twilioFetch()
+  const r = await sendOutboundMessage(ctx.db, LOC, { conversationId: id, body: 'auto', authorType: 'agent', authorId: null }, { fetchImpl, now: () => AZ_NOON })
+  expect(r).toMatchObject({ ok: false, status: 409, error: AGENT_OUTSIDE_HOURS })
+  expect(fetchImpl).not.toHaveBeenCalled()
 })
 
 test('a text through the agents login is the assistant text, and refused unless the location allows it', async () => {
