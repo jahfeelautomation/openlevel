@@ -99,6 +99,7 @@ async function fakeQueue(db: Database) {
       handler = h
       return 'worker'
     },
+    notifyWorker: () => {},
   } as unknown as PgBoss
   await registerWorkflowDispatchWorker(queue, { db, now: at(0) })
   const deliver = async () => {
@@ -262,6 +263,7 @@ describe('retries', () => {
         deliver = handler
         return 'worker'
       },
+      notifyWorker: () => {},
     }
     await registerWorkflowDispatchWorker(boss as unknown as PgBoss, { db, now: at(0) })
 

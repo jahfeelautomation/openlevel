@@ -49,6 +49,30 @@ export const RESILIENT_RETRY = {
 export const SINGLE_JOB = { batchSize: 1 } as const
 
 /**
+ * Work a queue one job per fetch (SINGLE_JOB), and while there is a backlog fetch the next job straight away.
+ * pg-boss waits its polling interval (2 seconds) after every fetch, so at one job per fetch each queue ran at
+ * most about 30 jobs a minute: a bulk tag of 500 contacts held every automation and alert behind it for over
+ * 15 minutes (seen live: a burst of 20 events made the last one wait 34 seconds). Asking our own worker to
+ * skip the wait whenever it has just taken a job drains a backlog at the speed of the work, while an idle
+ * queue still polls every 2 seconds. Order and one-job-per-fetch failure isolation are unchanged.
+ */
+export async function workEachJob<T>(
+  boss: Pick<PgBoss, 'work' | 'notifyWorker'>,
+  queue: string,
+  handle: (job: { id: string; data: T }) => Promise<unknown>,
+): Promise<string> {
+  // A let, not a const: a job arriving before work() returns (it cannot, as that needs a database fetch) would then
+  // only miss one skip instead of throwing.
+  let workerId: string | undefined
+  workerId = await boss.work<T>(queue, SINGLE_JOB, async (jobs) => {
+    // A job was fetched, so more may be waiting: skip the poll wait after this one, whether it succeeds or throws.
+    if (workerId) boss.notifyWorker(workerId)
+    for (const job of jobs) await handle(job)
+  })
+  return workerId
+}
+
+/**
  * Create every queue this app uses, each with its durability policy. The
  * dead-letter queues are created first because a queue's `deadLetter` must name a
  * queue that already exists. Split out from `startBoss` so the wiring (does the
@@ -79,11 +103,7 @@ export async function startBoss(connectionString: string): Promise<PgBoss> {
  *  (no key, unknown location) into a `skipped` return so they complete cleanly
  *  rather than burning retries. */
 export async function registerAgentReplyWorker(boss: PgBoss, deps: AgentReplyDeps): Promise<void> {
-  await boss.work<AgentReplyPayload>(AGENT_REPLY_QUEUE, SINGLE_JOB, async (jobs) => {
-    for (const job of jobs) {
-      await handleAgentReply(deps, job.data)
-    }
-  })
+  await workEachJob<AgentReplyPayload>(boss, AGENT_REPLY_QUEUE, (job) => handleAgentReply(deps, job.data))
 }
 
 /** Enqueue an agent-reply job — called by the webhook's onInbound hook. */
@@ -92,9 +112,7 @@ export async function enqueueAgentReply(boss: PgBoss, payload: AgentReplyPayload
 }
 
 export async function registerCallFollowUpWorker(boss: PgBoss, deps: CallFollowUpDeps): Promise<void> {
-  await boss.work<WordsToRead>(CALL_FOLLOW_UP_QUEUE, SINGLE_JOB, async (jobs) => {
-    for (const job of jobs) await suggestFollowUp(deps, job.data)
-  })
+  await workEachJob<WordsToRead>(boss, CALL_FOLLOW_UP_QUEUE, (job) => suggestFollowUp(deps, job.data))
 }
 
 /** People write in several short messages, so a conversation is read once the customer has been quiet this long. */
@@ -116,11 +134,9 @@ export async function registerWorkflowDispatchWorker(
   boss: PgBoss,
   deps: WorkflowRunnerDeps,
 ): Promise<void> {
-  await boss.work<QueuedWorkflowEvent>(WORKFLOW_DISPATCH_QUEUE, SINGLE_JOB, async (jobs) => {
-    for (const job of jobs) {
-      await dispatchWorkflowEvent(deps, job.data, { eventKey: job.id })
-    }
-  })
+  await workEachJob<QueuedWorkflowEvent>(boss, WORKFLOW_DISPATCH_QUEUE, (job) =>
+    dispatchWorkflowEvent(deps, job.data, { eventKey: job.id }),
+  )
 }
 
 /** Enqueue a workflow event — called by routes/webhooks when a trigger fires. */
