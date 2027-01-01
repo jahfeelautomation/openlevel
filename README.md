@@ -28,23 +28,23 @@ You host it, you can change any part of it, and it is an open source alternative
 
 [![Claude uses the OpenLevel MCP server to add a contact, a note and a task, and to move a deal. Each change then shows in the app.](docs/assets/openlevel-demo.gif)](https://github.com/jahfeelautomation/openlevel/raw/master/docs/assets/openlevel-demo.mp4)
 
-A real Claude run on made-up demo data, sped up with details shortened. Click it to download the full-quality video (42 seconds, no sound, 2.5 MB).
+A real Claude run on made-up demo data, sped up with details shortened. Click it to download the full-quality video (38 seconds, no sound, 1.5 MB).
 
 ## Screenshots
 
 These show the app a person uses, with the same demo data.
 
 ### Conversations
-![Conversations inbox](docs/assets/conversations.jpg)
+![Conversations inbox with a Sam Smith thread open](docs/assets/conversations.jpg)
 
 ### Deals
 ![Deals board with the 482 Oakland Ave deal in Contacted](docs/assets/deals.jpg)
 
 ### Calendar
-![Calendar agenda](docs/assets/calendar.jpg)
+![Calendar agenda with the next booking](docs/assets/calendar.jpg)
 
 ### Automations
-![An automation in the workflow builder](docs/assets/automations.jpg)
+![The New lead welcome automation in the workflow builder, with its recent runs](docs/assets/automations.jpg)
 
 ## What is in it
 

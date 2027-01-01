@@ -6,6 +6,11 @@ Versions are cut by date from the merged pull requests, and each one is also a [
 OpenLevel is pre-1.0, so any release can change how things work.
 Features that send messages or touch outside accounts ship off by default.
 
+## [Unreleased]
+
+### Changed
+- The README demo video and every screenshot in docs/assets now show the current design (the rising steps logo, the green sidebar and the Today, Contacts, Deals, Conversations and Calendar menu). The demo is a new real Claude run on made-up demo data.
+
 ## [0.6.1] - 2027-01-01
 
 ### Fixed
