@@ -22,7 +22,9 @@ async function work(data: unknown) {
       expect(name).toBe(NOTIFY_QUEUE)
       options = opts
       handler = h
+      return 'notify-worker'
     },
+    notifyWorker: () => {},
   }
   await registerNotifyWorker(boss as never, { db: shop.db, push: shop.push })
   expect(options.batchSize).toBe(1)

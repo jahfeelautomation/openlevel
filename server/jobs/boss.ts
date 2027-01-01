@@ -61,6 +61,8 @@ export async function workEachJob<T>(
   queue: string,
   handle: (job: { id: string; data: T }) => Promise<unknown>,
 ): Promise<string> {
+  // A let, not a const: a job arriving before work() returns (it cannot, as that needs a database fetch) would then
+  // only miss one skip instead of throwing.
   let workerId: string | undefined
   workerId = await boss.work<T>(queue, SINGLE_JOB, async (jobs) => {
     // A job was fetched, so more may be waiting: skip the poll wait after this one, whether it succeeds or throws.
