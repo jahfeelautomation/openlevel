@@ -1,7 +1,7 @@
 import type { PgBoss } from 'pg-boss'
 import { type Alert, type DeliverDeps, deliverAlert } from '../notifications/deliver'
 import { alertForEvent } from '../notifications/from-event'
-import { NOTIFY_QUEUE, SINGLE_JOB, enqueueWorkflowEvent } from './boss'
+import { NOTIFY_QUEUE, enqueueWorkflowEvent, workEachJob } from './boss'
 import type { WorkflowEvent } from './workflow-dispatcher'
 
 /** Something happened (we work out who to tell and what to say), or an alert already written. */
@@ -13,9 +13,7 @@ export async function handleNotify(deps: DeliverDeps, job: NotifyJob): Promise<v
 }
 
 export async function registerNotifyWorker(boss: PgBoss, deps: DeliverDeps): Promise<void> {
-  await boss.work<NotifyJob>(NOTIFY_QUEUE, SINGLE_JOB, async (jobs) => {
-    for (const job of jobs) await handleNotify(deps, job.data)
-  })
+  await workEachJob<NotifyJob>(boss, NOTIFY_QUEUE, (job) => handleNotify(deps, job.data))
 }
 
 /** Queues a job. A failure is logged and swallowed: a missed alert must never undo the booking or text behind it. */

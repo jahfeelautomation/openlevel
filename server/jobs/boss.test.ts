@@ -8,6 +8,7 @@ import {
   ensureQueues,
   registerAgentReplyWorker,
   registerWorkflowDispatchWorker,
+  workEachJob,
 } from './boss'
 
 type CreatedQueue = { name: string; options?: Record<string, unknown> }
@@ -73,6 +74,7 @@ test('both workers register at one job per fetch so a failure cannot poison its 
       works.push({ name, options })
       return name
     },
+    notifyWorker: () => {},
   }
   // deps are never touched — the handler is captured, not invoked
   await registerAgentReplyWorker(boss as never, {} as never)
@@ -89,6 +91,7 @@ test('the registered reply handler runs handleAgentReply for each job in the bat
       handler = h
       return 'wid'
     },
+    notifyWorker: () => {},
   }
   // A deps whose only exercised member is the location lookup, which returns
   // none → handleAgentReply takes its `skipped` path without needing a model.
@@ -111,4 +114,45 @@ test('the registered reply handler runs handleAgentReply for each job in the bat
   await handler!([{ data: { locationId: 'locZ', conversationId: 'conv', contactId: null } }])
   expect(seen).toHaveLength(1)
   expect(seen[0]).toMatchObject({ params: expect.arrayContaining(['locZ']) })
+})
+
+test('a worker that has just taken a job fetches the next at once, so a backlog drains without the 2-second poll wait', async () => {
+  let handler: ((jobs: { id: string; data: unknown }[]) => Promise<unknown>) | undefined
+  const notified: string[] = []
+  const handled: unknown[] = []
+  const boss = {
+    work: async (_name: string, options: Record<string, unknown>, h: typeof handler) => {
+      expect(options.batchSize).toBe(1)
+      handler = h
+      return 'worker-1'
+    },
+    notifyWorker: (id: string) => void notified.push(id),
+  }
+  const id = await workEachJob(boss as never, 'q', async (job) => void handled.push(job))
+  expect(id).toBe('worker-1')
+  await handler!([{ id: 'j1', data: { n: 1 } }])
+  expect(handled).toEqual([{ id: 'j1', data: { n: 1 } }])
+  expect(notified).toEqual(['worker-1'])
+  // A job that throws still skips the wait (its retry is pg-boss's backoff, not our poll), and the throw reaches pg-boss.
+  const failing = await workEachJob(boss as never, 'q', async () => {
+    throw new Error('boom')
+  })
+  await expect(handler!([{ id: 'j2', data: null }])).rejects.toThrow('boom')
+  expect(notified).toEqual(['worker-1', failing])
+})
+
+test('the workflow dispatcher still hands each event its job id as the fallback event key', async () => {
+  let handler: ((jobs: { id: string; data: unknown }[]) => Promise<unknown>) | undefined
+  const boss = {
+    work: async (_n: string, _o: unknown, h: typeof handler) => {
+      handler = h
+      return 'w'
+    },
+    notifyWorker: () => {},
+  }
+  const queries: unknown[][] = []
+  const deps = { db: { query: async (_sql: string, params: unknown[]) => (queries.push(params), []) } }
+  await registerWorkflowDispatchWorker(boss as never, deps as never)
+  await handler!([{ id: 'job-7', data: { locationId: 'locW', triggerType: 'contact_created', contactId: 'c1' } }])
+  expect(queries[0]).toEqual(expect.arrayContaining(['locW', 'contact_created']))
 })
