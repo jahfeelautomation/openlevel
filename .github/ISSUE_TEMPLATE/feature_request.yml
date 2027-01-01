@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest something OpenLevel should do.
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. For an open-ended idea or a question, a Discussion is often a better place to start.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to get done?
+      description: The job or the problem, in plain words. Who runs into it and how often?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like OpenLevel to do?
+    validations:
+      required: true
+  - type: textarea
+    id: elsewhere
+    attributes:
+      label: How do other tools handle it?
+      description: If another CRM already does this well, tell us which one and how.
